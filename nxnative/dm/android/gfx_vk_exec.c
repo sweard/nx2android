@@ -7,6 +7,7 @@
 #include "gfx_vk_slot.h"
 #include "nvn_hmap.h"
 #include "game_profile.h"
+#include "android_profile.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,11 @@ int prog_key(const prog_t *p, unsigned st, uint8_t key[8]);
 #include "gfx_vk_exec_formats.inc"   // formats and enums: NVN to Vulkan
 #include "gfx_vk_exec_pipelines.inc"   // programs and pipelines: creation, the prewarm record, the per-thread build note for crash dumps
 #include "gfx_vk_exec_descriptors.inc"   // descriptors: sets, the descriptor hash, texture and sampler handles
+#ifdef DM_SGSR2_BUILD
+#include "gfx_vk_exec_gsr2.inc"
+#else
+int vk_sgsr2_available(void) { return 0; }
+#endif
 #include "gfx_vk_exec_draws.inc"   // draws: vertex input, index and indirect draws, the BC stand-in draw
 #include "gfx_vk_exec_xfb.inc"   // transform feedback and the geometry-shader split
 #include "gfx_vk_exec_copies.inc"   // copies and clears

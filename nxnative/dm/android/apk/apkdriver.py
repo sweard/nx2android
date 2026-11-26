@@ -43,6 +43,9 @@ def rebuild(src, driver=KEEP, host=None, assets=None):
         entries.append((i.filename, data, 16384 if i.filename.startswith(ABI) else 4))   # libraries page-aligned, as mkapk.py writes them (extracted, or mapped in place)
     have = {e for e, _, _ in entries}
     entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, f in assets.items() if f'assets/{n}' not in have]   # stored, as mkapk.py writes them: AAsset reads them in place
+    if host and "META-INF/sgsr2-LICENSE.txt" not in have:
+        with open(os.path.join(os.path.dirname(__file__), "sgsr2-LICENSE.txt"), "rb") as notice:
+            entries.append(("META-INF/sgsr2-LICENSE.txt", notice.read(), 4))
     if driver is KEEP: return entries, dropped, kept
     added = ''
     if driver:

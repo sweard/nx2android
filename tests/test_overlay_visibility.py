@@ -26,7 +26,8 @@ class OverlayVisibility(unittest.TestCase):
         visible = csrc.between(front, 'int dm_overlay_visible(void)', 'int dm_overlay_layout(void)')
         hidden = csrc.between(front, 'int dm_overlay_hidden(', 'float dm_overlay_opacity(')
         hit = csrc.between(front, 'static int ctl_at(', '// dragging the menu button:')
-        menu = csrc.between(front, 'static void menu_do(', 'static void menu_touch(')
+        sr = csrc.between(front, 'static int menu_sr(void)', 'int dm_menu_state(void)')
+        menu = sr + csrc.between(front, 'static void menu_do(', 'static void menu_touch(')
         zone = csrc.between(front, 'static int zone_stick(', 'static void touch_event(AInputEvent *e) {')   # Stick area half screen (issue #589)
         events = csrc.between(front, 'static void touch_event(AInputEvent *e) {', 'static int on_input(')
         harness = r'''
@@ -41,7 +42,8 @@ class OverlayVisibility(unittest.TestCase):
 static _Atomic int g_set_overlay, g_overlay, g_pads, g_edit, g_menu_btn = 1;
 static _Atomic int g_cust[2][2][OV_N][4];
 static _Atomic int g_set_rumble, g_set_fps, g_set_sr, g_set_labels, g_menu_tab, g_sv_st, g_set_zone, g_fps_ver, g_stick_at[2][2];
-static int layout, saves;
+static int layout, saves, temporal;
+int vk_sgsr2_available(void) { return temporal; }
 int dm_overlay_layout(void) { return layout; }
 float dm_overlay_scale(void) { return 1; }
 int dm_external_active(void) { return 0; }
@@ -385,6 +387,15 @@ static void edge_stick(void) {
 
 int main(int argc, char **argv) {
     assert(argc == 2); int test = atoi(argv[1]);
+    if (test == 12) {
+        g_set_sr = 2; assert(menu_sr() == 0); menu_do(OVM_SR); assert(g_set_sr == 1); menu_do(OVM_SR);
+        for (temporal = 0; temporal <= 1; temporal++) {
+            menu_do(OVM_SR); assert(g_set_sr == 1);
+            if (temporal) { menu_do(OVM_SR); assert(g_set_sr == 2); }
+            menu_do(OVM_SR); assert(g_set_sr == 0);
+        }
+        return 0;
+    }
     if (test == 10) { players(); return 0; }
     if (test == 11) { for (layout = 0; layout < 2; layout++) edge_stick(); return 0; }
     if (test == 9) { for (layout = 0; layout < 2; layout++) no_menu_button(); return 0; }
@@ -435,6 +446,9 @@ int main(int argc, char **argv) {
 
     def test_stick_edges_reach_full_output_with_fixed_sensitivity(self):
         self.run_case(11)
+
+    def test_super_resolution_modes_follow_scene_support(self):
+        self.run_case(12)
 
     def test_hidden_controls_are_omitted_in_play_and_selectable_in_editor(self):
         self.run_case(8)

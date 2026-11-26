@@ -402,6 +402,8 @@ static void cv_button(const ov_canvas *cv, const float b[4], const char *l, int 
 }
 // The pause menu (overlay_layout.h: the rows, the tabs, the slider's track), in the raster's panel rectangle. Its letters are as large as a row allows (0.30 of
 // its height, about 2.7 mm on a 6.7" phone and 3.6 mm on the 8.8" tablet) and smaller only when the widest row would not fit beside its control
+int vk_sgsr2_available(void);
+__attribute__((weak)) int dm_sgsr2_selected(void) { return 0; }
 static const char *ovm_label(int it) {
     switch (it) {
     case OVM_OVERLAY: return TR("Show gamepad", "显示手柄");
@@ -526,6 +528,9 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position) {
             cv_rrect(target, x0, cy - hh / 2, x1, cy + hh / 2, hh / 2, C_OFF);
             cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
             for (int k = 0; k < 2; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(seg[k], is)) / 2, cy, seg[k], is, k == cur ? C_WHITE : C_DIM);
+        } else if (it == OVM_SR && vk_sgsr2_available()) {
+            const char *mode = dm_sgsr2_selected() ? "SGSR 2" : (st >> 23 & 1) ? "SGSR 1" : TR("Off", "关");
+            cv_text(target, x1 - cv_text_w(mode, is), cy, mode, is, C_WHITE);
         } else {   // a switch
             int on = it >= OVM_ROW_FPS && it <= OVM_ROW_GRAPH ? fpso_rows(fo) >> (it - OVM_ROW_FPS) & 1 : st >> ovm_bit(it) & 1; float sx0 = x1 - sw;
             cv_rrect(target, sx0, cy - sh / 2, x1, cy + sh / 2, sh / 2, on ? C_ACCENT : C_OFF);
