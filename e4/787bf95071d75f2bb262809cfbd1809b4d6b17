@@ -1,0 +1,25 @@
+nxnative/dm/android/front_android.c
+  s_919a1f3e0286bf::t_8ecc0fc744db1e 90,251-260,1801-1802
+nxnative/dm/android/gfx_vk_present.c
+  s_919a1f3e0286bf::t_c33ed912a1c81c 105,1684-1695,1702,1871
+nxnative/dm/android/java/org/nx2a/GameActivity.java
+  s_919a1f3e0286bf::t_bae2c2ccbbd823 5-6,14-44,77-80
+tests/test_vk_present_timing.py
+  s_919a1f3e0286bf::t_ff78bf31a390d4 108-109,131,138-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4787bf95071d75f2bb262809cfbd1809b4d6b17",
+  "prompts": {},
+  "sessions": {
+    "s_919a1f3e0286bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2169c-e769-7d70-b468-862ddbcd5ee3",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
