@@ -110,6 +110,21 @@ def app_stem(g, name):   # the file name of the APK and the data pack: the profi
     return ipa[:-4] if ipa.endswith('.ipa') else ipa
 
 
+# A progress line of the shader export (shader_vk.py): "progress: <step>: <done>/<total> shaders (<tail>)". The step is the name of the pass (translating, compressing),
+# the tail is what the tool has to add (the batch and the time). The porter turns it into the stage's own count, so the build shows how far the export has come
+SHADER_PROGRESS_RX = re.compile(r'^progress: (.+): (\d+)/(\d+) shaders(?: \((.*)\))?$')
+
+
+def shader_progress(line):
+    """A shader export's progress line → (step, done, total, note), or None for any other line.
+    The note carries the count (the build shows the fraction of the stage, not the numbers) and the tool's own tail"""
+    m = SHADER_PROGRESS_RX.match(line)
+    if not m: return None
+    step, done, total, tail = m.group(1), int(m.group(2)), int(m.group(3)), m.group(4)
+    note = f'{done:,} of {total:,} shaders' + (f' ({tail})' if tail else '')
+    return step, done, total, note
+
+
 # --touch: the pause menu's first-launch defaults for a game played by touch. The gamepad's controls take every touch that goes down on them or near them (front_android.c ctl_at,
 # overlay_layout.h ov_reach: about a quarter of a tablet's screen, at its sides); hidden, only the menu button does and every other touch is the game's, in both modes (hle_hid.c
 # touch_on). As Unpacking's profile (setting overlay=0); the pause menu's Gamepad item shows it again, and a controller works either way
@@ -524,7 +539,7 @@ class Port:
         uld = self.g.get('ue_legacy_decode', '')
         if uld not in ('', 'device'): raise BuildError(f'{self.g.id}: ue_legacy_decode must be device or absent: {uld}')
         self.uel_why = src['ue_legacy'][1] if src['ue_legacy'][0] and uld == 'device' else ''
-        uel_cached = self.uel_why and all(self.uel_stamp_ok(v) for v in self.versions)
+        uel_cached = self.uel_why and all(self.uel_stamp_ok(rom, dst) for _, rom, dst in self.uel_roots())
         # Already decoded UE archives need no device: rebuilding an APK's keyboard or host must also work after the player disconnects adb.
         ue_cached = self.ue_why and all((self.dirs[v] / 'ue_shaders/stamp').is_file() and
                                       (self.dirs[v] / 'ue_shaders/stamp').read_text() == nsp.ue_stamp(self.dirs[v]) for v in self.versions)
@@ -735,23 +750,31 @@ class Port:
         return {'DM_GFPAK_DECODED': str(dec)}
     # ---- legacy Unreal paks (version 4) with LZ5 blocks, decoded by the game's own LZ5 on the device (DRAGON QUEST XI S; the Mac serves the split through its host, DM_OODLE_SERVE) ----
     UEL_JOB = 1 << 30   # compressed bytes per job: the device holds one job and its output at a time
-    def uel_stamp(self, v):
-        return ''.join(f'{p.relative_to(self.dirs[v] / "RomFS").as_posix()}\t{p.stat().st_size}\n' for p in sorted((self.dirs[v] / 'RomFS').rglob('*.pak')))
-    def uel_stamp_ok(self, v):
-        st = self.dirs[v] / 'ue_legacy/stamp'
-        return st.is_file() and st.read_text(encoding='utf-8') == self.uel_stamp(v)
+    def uel_roots(self):
+        """(label, pak root, output dir) for each tree device_ue_legacy decodes: each version's RomFS into <version dir>/ue_legacy, and the DLC (aoc/<index>/: DRAGON QUEST XI S's
+        PresentItem_0N.pak are LZ5 too) into <id>_build/aoc_ue_legacy, outside aoc/ so the decoded files are neither pushed to the device nor scanned as DLC content (shader_split.py ue_legacy_decoded)"""
+        roots = [(v, self.dirs[v] / 'RomFS', self.dirs[v] / 'ue_legacy') for v in self.versions]
+        aoc = getattr(self, 'aoc', None)
+        if aoc and aoc.is_dir(): roots.append(('DLC', aoc, self.work / 'aoc_ue_legacy'))
+        return roots
+    @staticmethod
+    def uel_stamp(root):
+        return ''.join(f'{p.relative_to(root).as_posix()}\t{p.stat().st_size}\n' for p in sorted(root.rglob('*.pak')))
+    def uel_stamp_ok(self, root, dst):
+        st = dst / 'stamp'
+        return st.is_file() and st.read_text(encoding='utf-8') == self.uel_stamp(root)
     def device_ue_legacy(self):
         """DRAGON QUEST XI S keeps its shaders inline in the cooked packages of four version 4 paks whose files are LZ5 2.0 blocks (13.8 GB, 24 GB decoded), and only the game's own
         LZ5_decompress_safe decodes them. Every LZ5 file goes to the device in grouped jobs (hle_oodle.c ue_group_job, "DMOG": one group per file, its blocks as records) of about UEL_JOB bytes;
         the host decodes each file and sends back only the ones that can hold a shader record (ue_has_shader). They land in <version dir>/ue_legacy/<pak path with / as __>.dec, which
         shader_split.py ue_legacy_decoded reads; an LZ5 file not there holds no shader record"""
         import struct
-        todo = [v for v in self.versions if not self.uel_stamp_ok(v)]
+        todo = [(v, rom, dst) for v, rom, dst in self.uel_roots() if not self.uel_stamp_ok(rom, dst)]
         if not todo: return
         PROG.add(1); PROG.stage('UE legacy decode', step='the LZ5 files of the paks')
         tmp = self.work / 'tmp/uel'; kept_all = files_all = 0
-        for v in todo:
-            rom = self.dirs[v] / 'RomFS'; out = self.dirs[v] / 'ue_legacy.partial'; nsp.rmtree(out); out.mkdir(parents=True)
+        for v, rom, dst in todo:
+            out = dst.with_name(dst.name + '.partial'); nsp.rmtree(out); out.mkdir(parents=True)
             for pp in sorted(rom.rglob('*.pak')):
                 with open(pp, 'rb') as f: ver = uepak.pak_version(f)
                 if ver != 4: continue
@@ -790,8 +813,8 @@ class Port:
                     df.seek(12); df.write(struct.pack('<I', kept))
                 say(f'{v}: {rel}: {len(names):,} LZ5 files decoded on the device, {kept:,} can hold shaders')
                 kept_all += kept; files_all += len(names)
-            (out / 'stamp').write_text(self.uel_stamp(v), encoding='utf-8')
-            nsp.swap_in(out, self.dirs[v] / 'ue_legacy')
+            (out / 'stamp').write_text(self.uel_stamp(rom), encoding='utf-8')
+            nsp.swap_in(out, dst)
         nsp.rmtree(tmp)
         PROG.end(f'{files_all:,} LZ5 files decoded on the device, {kept_all:,} can hold shaders')
 
@@ -953,7 +976,8 @@ class Port:
         tmp = self.dmsv.with_name('shaders.dmsv.partial'); nsp.rmtree(tmp)
         report = Path(str(tmp) + '.report.json'); nsp.rmtree(report)
         def line(s):
-            if m := re.match(r'(translating|compressing) (\d+) shaders', s): PROG.set(step=f'{m.group(1)} {int(m.group(2)):,} shaders')   # compressing: the bundle's SPIR-V (dmsv.py)
+            if p := shader_progress(s): PROG.set(step=p[0], done=p[1], total=p[2], note=p[3])   # the export's own count: the stage shows how far it has come
+            elif m := re.match(r'(translating|compressing) (\d+) shaders', s): PROG.set(step=f'{m.group(1)} {int(m.group(2)):,} shaders')   # compressing: the bundle's SPIR-V (dmsv.py)
             elif s.startswith('[RED] '): say(s)
         nsp.run([PY, DM / 'android/tools/shader_vk.py', pkg, tmp, '--jobs', str(self.o.jobs), '--dotnet', self.tools['dotnet'], '--xlate', xlate, '--capture', cap, '--report', report],
                 self.logs / 'android_shaders.log', env=self.env, on_line=line)
