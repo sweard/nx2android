@@ -1,0 +1,44 @@
+probes/totk_fsr4/framegen.patch
+  s_c84cb0b533a36d::t_9a044adfdf1976 243-244
+  s_919a1f3e0286bf::t_c7922ed336db05 4-14,17-21,23-27,29-34,67-70,72-88,97-101,103-108,110-117,119-139,141-150,152-156,158-163,172,176-180,182-186,188-194,196-202,234,332
+  s_919a1f3e0286bf::t_2bfa769e81a7c1 3,15-16,22,28,35,60,71,89,102,109,118,140,151,157,166,175,181,187,195,203,251,260,282,292,312,319,328
+probes/totk_fsr4/build.py
+  s_c84cb0b533a36d::t_53f956c6e9d5f5 140
+probes/totk_fsr4/game_fsr4.h
+  s_c84cb0b533a36d::t_5c7bce5c937dc9 47
+  s_c84cb0b533a36d::t_73ad59542d0e9b 40
+probes/totk_fsr4/game_framegen.inc
+  s_c84cb0b533a36d::t_73ad59542d0e9b 157,233-235,261-274,315
+  s_c84cb0b533a36d::t_5c7bce5c937dc9 189,191,275-276
+probes/totk_fsr4/game_fsr4.cpp
+  s_c84cb0b533a36d::t_5c7bce5c937dc9 9,70-73,244-252,263
+  s_c84cb0b533a36d::t_73ad59542d0e9b 11,68-69,259-262
+probes/totk_fsr4/README.md
+  s_c84cb0b533a36d::t_5338a7b5fc0442 45
+  s_c84cb0b533a36d::t_53f956c6e9d5f5 47-49
+  s_c84cb0b533a36d::t_8d0bae3574ea05 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "33c564d6cd12f257384ea23a01570bcf88a13694",
+  "prompts": {},
+  "sessions": {
+    "s_919a1f3e0286bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2169c-e769-7d70-b468-862ddbcd5ee3",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c84cb0b533a36d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2169c-e769-7d70-b468-862ddbcd5ee3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
