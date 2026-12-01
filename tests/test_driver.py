@@ -6,7 +6,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 os.environ.setdefault('NX2A_HOME', tempfile.mkdtemp(prefix='nx2a_test_home_'))
-from porter import datapack, driver, paths   # noqa: E402
+from porter import datapack, driver, fsr4, paths   # noqa: E402
 from porter.adb import Adb                     # noqa: E402
 from porter.upstream import BuildError         # noqa: E402
 
@@ -48,9 +48,9 @@ class DriverTest(unittest.TestCase):
         self.t = Path(tempfile.mkdtemp(prefix='nx2a_driver_test_'))
         self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
 
-    def apk(self, with_driver=True):   # a port's APK as porter makes it: the host, the old driver (Mr Purple's T30) and adrenotools' libraries
+    def apk(self, with_driver=True, extra_libs=()):   # a port's APK as porter makes it: the host, the old driver (Mr Purple's T30) and adrenotools' libraries
         extra = []
-        for n in (('libvulkan.purple.so',) + HOOKS if with_driver else ()):
+        for n in (('libvulkan.purple.so',) + HOOKS if with_driver else ()) + extra_libs:
             (self.t / n).write_bytes(n.encode() * 50); extra += ['--extra-so', str(self.t / n)]
         so = self.t / 'libdmhost.so'; so.write_bytes(b'\x7fELF' + b'\0' * 60)
         subprocess.run([sys.executable, str(APK / 'mkapk.py'), str(so), str(self.t / 'a.apk'), str(paths.signing_key()), '--lib', 'dmhost', '--release'] + extra, check=True, capture_output=True)
@@ -88,6 +88,15 @@ class DriverTest(unittest.TestCase):
         apk = self.t / 'installed.apk'; apk.write_bytes(dev.installed_apk); self.assertIn('libvulkan_freedreno.so', libs(apk))
         self.assertEqual(dev.ops, ['shell', 'pull', 'shell', 'install', 'shell', 'push'])   # pm path, pull, force-stop, install, cat env.txt, push it
         with self.assertRaises(BuildError): driver.swap(dev, PKG, self.t / 'missing.so')
+
+    def test_driver_removal_keeps_fsr4_runtime(self):
+        original = self.apk(extra_libs=fsr4.LIBRARIES)
+        output = self.t / 'system.apk'
+        result = self.tool(original, output, paths.signing_key(), '--system')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = libs(original)
+        del expected['libvulkan.purple.so']
+        self.assertEqual(libs(output), expected)
 
     def test_host_swap(self):   # apkdriver.py --host: libdmhost.so replaced, the driver library kept
         so = self.t / 'new_host.so'; so.write_bytes(b'\x7fELF new host' * 10)

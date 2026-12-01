@@ -10,11 +10,12 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
+ADAPTER = REPO/'nxnative/dm/adapters/totk_fsr4'
 BASE = '684e2e28fb4f0c6a8cc80f60f97f4dbe70224b7f'
 TITLE = '0100F2C0115B6000'
 PACKAGE = 'org.nx2a.zeldatearsofthekingdom.fsr4probe'
-QNN_LIBRARIES = ('libQnnSystem.so', 'libQnnHtp.so', 'libQnnHtpV81.so',
-                 'libQnnHtpV81Stub.so', 'libQnnHtpV81Skel.so', 'libQairtHtpV81Skel.so')
+sys.path.insert(0, str(REPO/'nxnative/dm/android/apk'))
+from fsr4_config import QNN_LIBRARIES
 MODELS = ('nf4_k1h_360.bin', 'nf4_k1h.bin')
 FG_MODEL_SHA256 = {
     '694dff1717361c451803ce18f1c69f3e8aebb20e07c35240a8323fb79af4e109',  # package 22 v81 480
@@ -33,7 +34,7 @@ def run(*args, **kwargs):
 
 def apply_patches(source, *names):
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(source.parent))
-    run('git', 'apply', *(HERE/name for name in names), cwd=source, env=env)
+    run('git', 'apply', '-C1', *((ADAPTER/name if (ADAPTER/name).is_file() else HERE/name) for name in names), cwd=source, env=env)
 
 
 def prepare_host(source):
@@ -44,18 +45,18 @@ def prepare_host(source):
             raise RuntimeError(f'Could not export host base {BASE}')
     apply_patches(source, 'host.patch', 'apk.patch')
     apply_patches(source, 'settings.patch')
-    apply_patches(source, 'framegen.patch')
+    apply_patches(source, 'framegen.patch', 'capture.patch')
     android = source/'nxnative/dm/android'
-    for name in ('totk_fsr4.inc', 'totk_motion_probe.inc'):
-        shutil.copyfile(HERE/name, android/name)
-    shutil.copyfile(HERE/'game_fsr4.h', android/'totk_fsr4.h')
+    shutil.copyfile(ADAPTER/'totk_fsr4.inc', android/'totk_fsr4.inc')
+    shutil.copyfile(HERE/'totk_motion_probe.inc', android/'totk_motion_probe.inc')
+    shutil.copyfile(ADAPTER/'game_fsr4.h', android/'totk_fsr4.h')
     return android
 
 
 def prepare_bridge(source, vela):
     source.mkdir()
     for name in ('game_fsr4.cpp', 'game_fsr4.h', 'game_framegen.inc', 'vk_functions.inc', 'vulkan_htp_bridge.cpp'):
-        shutil.copyfile(HERE/name, source/name)
+        shutil.copyfile((ADAPTER if name == 'game_fsr4.h' else HERE)/name, source/name)
     vendor = source/'vendor'
     for line in (HERE/'provider-files.tsv').read_text().splitlines():
         digest, original, relative = line.split('\t')
@@ -73,7 +74,7 @@ def ndk_tool(ndk, location, name):
     return next((path for path in (ndk/location).glob(f'*/{binary}') if path.is_file()), None)
 
 
-def build_bridge(source, out, args):
+def build_bridge(source, out, args, *, probe=True):
     cxx = ndk_tool(args.bridge_ndk, 'toolchains/llvm/prebuilt', 'bin/aarch64-linux-android31-clang++')
     glslc = ndk_tool(args.bridge_ndk, 'shader-tools', 'glslc')
     if cxx is None or glslc is None:
@@ -82,7 +83,8 @@ def build_bridge(source, out, args):
              '-fvisibility=hidden', '-static-libstdc++', '-Wl,--no-undefined',
              '-I', args.vulkan_headers/'include', '-I', args.qnn_sdk/'include/QNN')
     run(cxx, *flags, source/'game_fsr4.cpp', '-ldl', '-llog', '-o', out/'libgame_fsr4.so')
-    run(cxx, *flags, '-DBUILD_AS_APP', source/'vulkan_htp_bridge.cpp',
+    if probe:
+        run(cxx, *flags, '-DBUILD_AS_APP', source/'vulkan_htp_bridge.cpp',
         '-landroid', '-ldl', '-llog', '-o', out/'libfsr4_bridge_probe.so')
     return glslc
 

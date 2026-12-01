@@ -11,9 +11,9 @@ sys.path.insert(0, str(REPO / 'tests'))
 import host_cc             # noqa: E402
 
 
-def core_sources():
-    for p in sorted(DM.rglob('*')):
-        rel = p.relative_to(DM).as_posix()
+def core_sources(root=DM):
+    for p in sorted(root.rglob('*')):
+        rel = p.relative_to(root).as_posix()
         if p.suffix in ('.c', '.h', '.inc', '.m') and not rel.startswith(('third_party/', 'games/')) and '/tests/' not in f'/{rel}' and p.is_file():
             yield rel, p.read_text(encoding='utf-8', errors='replace')
 
@@ -23,6 +23,11 @@ class SettingsRegistry(unittest.TestCase):
     def setUpClass(cls):
         cls.reg = settings_registry.load()
         cls.src = dict(core_sources())
+        from nxnative.dm.adapters.totk_fsr4 import overlay
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            overlay.prepare(DM, root)
+            cls.src.update(('totk-fsr4/' + rel, source) for rel, source in core_sources(root))
 
     def test_rows_parse_and_are_sorted(self):
         names = [l.split('\t', 1)[0] for l in settings_registry.PATH.read_text(encoding='utf-8').splitlines() if l.startswith('DM_')]

@@ -6,6 +6,19 @@ The Vulkan replay locates the game's scene color and depth before the HUD pass. 
 
 The frame-step patch uses actual presentation history across statistics windows and avoids sustained 20 FPS holds after isolated work spikes. On cold entry the first asynchronous submission starts a fresh two-vsync trial. The host retains real-time compensation and can still try one vsync when recent work fits, or hold three when overload persists.
 
+## Regular 1.4.3 APK
+
+The ordinary Android Vulkan port uses the current checkout's host and the regular game's package, signing key and data directory. The adapter is selected for title `0100F2C0115B6000` and main build `277178b7dba1b6d4949a84778d4abc58` when its local runtime is installed. Prepare the runtime once on the build machine using the dependency revisions below.
+
+```sh
+python3 probes/totk_fsr4/prepare_runtime.py \
+  --bridge-ndk /path/to/ndk/28.2.13676358 --vulkan-headers /path/to/Vulkan-Headers \
+  --vela-provider /path/to/vela/provider --qnn-sdk /path/to/qairt/2.47.0.260601 \
+  --qnn-runtime /path/to/htp-v81-runtime
+```
+
+The default output is `runtimes/totk-fsr4` in the nx2android user directory. For another location, pass `--out DIR` and set `NX2A_FSR4_RUNTIME=DIR` when porting. The regular port includes the bridge and QNN libraries in the APK and installs the models and shaders under `files/fsr4/` with the data pack. A host-only refresh retains the adapter on existing FSR4 builds. Open **Game → FSR 4 (NPU)** to enable upscaling. Lossless remains the default frame-generation backend. To prepare the optional FSR4 ML backend as well, supply the two frame-generation inputs described below.
+
 ## Build
 
 Use the Android NDK r27c for the host and r28.2 for the bridge, Vulkan-Headers at `9fbc2a782ee3f8a4db64e7d991e23da75e893f44`, and QAIRT `2.47.0.260601`. Point `--vela-provider` at the `provider` directory from Vela `647dab6a95fc0f62e2b4be22aa42fb86bafb9c1a`. The file manifest checks all provider sources before applying the asynchronous bridge patch. [Vela project and licence](https://github.com/zrprod9-cmyk/vela) · [Provider sources](https://github.com/zrprod9-cmyk/vela/tree/647dab6a95fc0f62e2b4be22aa42fb86bafb9c1a/provider)

@@ -40,6 +40,8 @@ DM_FPS_TARGET	int		profile	?	hle_fpslock.c loader.c	the frame rate the game is h
 DM_FS	str		debug	?	main.c	
 DM_FSLOG	str		debug	?	hle_fs.c	line-buffered: runs end at the time-limit alarm or a crash, which never flush stdio
 DM_FSLOG_HASH	str		debug	?	hle_fs.c	DM_FSLOG_HASH=1: append a column with the FNV-1a 64 of the content read (to compare whether the bytes read from two resource packs match)
+DM_FSTEP_RECOVER_30	int	7	debug	live	hle_nvn.c	async upscaling experiment: 0 stock, 1 windowed retry, 2 host cadence, 3 short screen window, 4 reporting-limited window, 5 continuous window, 6 qualify short bursts, 7 qualify gameplay trials
+DM_FSTEP_TRACE	bool	0	debug	live	hle_nvn.c	log the cost and decision input for every frame-step tick
 DM_FULLSCREEN	str		debug,ios	?	front_mac.m	start in fullscreen
 DM_GAME_ARGS_ADD	str		debug	start	main.c	more arguments after the profile's `game_args`, split at spaces: an engine's own options tried without a new port. A shipping Unreal build ignores `-dpcvars=` and `-ini:` (Final Fantasy Resonance: `r.ScreenPercentage=25` changed nothing)
 DM_GAME_ENV	str		debug	?	hle_os.c	
@@ -250,6 +252,10 @@ DM_TEST_UP_LOST	int		debug,ios	?	nvn_mtl.m
 DM_THR	str		debug	?	main.c	
 DM_THRCPU	str		debug,ios	?	memstat.m	
 DM_TIME_OFFSET	str		debug	start	hle_time.c	the user clocks run that many seconds from the device's time (a test jumps to the next day or hour without changing the device's clock); the steady clock is unchanged
+DM_TOTK_FSR4	int	0	debug	live	front_android.c	Tears of the Kingdom 1.4.3: 0 off, 1 synchronous, 2 asynchronous before a saved menu choice
+DM_TOTK_FSR4_FG	bool	0	debug	live	front_android.c	Tears of the Kingdom 1.4.3: route the Frame generation switch to the FSR4 ML backend
+DM_TOTK_FSR4_FG_CONCURRENT	bool	1	debug	start	front_android.c	Tears of the Kingdom 1.4.3: 0 for serial dispatch before a saved menu choice
+DM_TOTK_FSR4_FRAMELOG	bool	0	debug	live	gfx_vk_exec_state.inc	Tears of the Kingdom 1.4.3: log each eligible upscaling input and result
 DM_TOUCH	int		profile	start	front_android.c	1 = this game is touch-only: it starts with the gamepad hidden (Show gamepad off), so every touch goes to the game's touch screen and only the menu button answers; the player's own Show gamepad switch is saved and wins from then on
 DM_TOUCH_DOCKED	str		profile	start	hle_touch.c	touch in docked mode: "screen" = the screen's points, "pixels" = the game's pixels; unset = no touch when docked
 DM_TOUCH_HAPTICS	int		debug,ios	?	DmGamepad.m	

@@ -97,30 +97,24 @@
 +    if (totk_fsr_active || totk_fsr_observe) totk_fsr_before_hud();
      if (!begin_pass() || !pass_commit()) { g_vkst.skip_rt++; return 0; }
      if (g_x_tracepass >= 0 && g_sub_pass - 1 == g_x_tracepass) g_tracing = 1;
-@@ -219,4 +220,6 @@
+@@ -219,4 +220,5 @@
      pkey k; memset(&k, 0, sizeof k);
      for (int i = 0; i < 3; i++) k.key[i] = S.sh[i] ? S.sh[i]->key : 0;
-+    if (totk_id) totk_note_geometry(k.key[0]);
 +    if (totk_fsr_active || totk_fsr_observe) totk_fsr_draw(k.key[0], k.key[1]);
      if (g_x_listpasses && (g_list_vs != k.key[0] || g_list_fs != k.key[1])) {
          VKLOG("    shaders at draw %llu: vs %016llx fs %016llx", (unsigned long long)g_pass_draws, (unsigned long long)k.key[0], (unsigned long long)k.key[1]); g_list_vs = k.key[0]; g_list_fs = k.key[1];
 --- a/nxnative/dm/android/gfx_vk_exec_passes.inc
 +++ b/nxnative/dm/android/gfx_vk_exec_passes.inc
-@@ -251,7 +251,10 @@
+@@ -251,7 +251,8 @@
      if (!e) { if (!m) f = s; else { e = 1; while (!(m & 1024)) { m <<= 1; e--; } m &= 1023; f = s | ((e + 112) << 23) | (m << 13); } } else if (e == 31) f = s | 0x7f800000 | (m << 13); else f = s | ((e + 112) << 23) | (m << 13);
      float r; memcpy(&r, &f, 4); return r; }
-+#include "totk_motion_probe.inc"
 +#include "totk_fsr4.inc"
  static void pixel_history_poll(uint64_t done_fence);
  static int pixel_history_busy(void);
  void vk_pass_dump_poll(uint64_t done_fence) {   // gfx_vk_present.c, every present: start on the switch, write once the GPU finished
-+    totk_poll(done_fence);
      pixel_history_poll(done_fence);
      if (pixel_history_busy()) return;
-@@ -440,4 +443,6 @@
-     if (S.pass_open == 2 && P_cleared) (void)pass_commit();   // only clears: the pass still runs, for its load ops
-     if (S.pass_open == 1) { if (S.rp_pass) vkCmdEndRenderPass(vk_cmd()); else vkCmdEndRendering(vk_cmd()); bc_draw_back(); void vk_pass_ts(int end, uint32_t w, uint32_t h, uint32_t fmt, uint32_t draws); vk_pass_ts(1, S.pass_w, S.pass_h, (uint32_t)S.cfmt[0], (uint32_t)g_pass_draws | (g_pass_draws ? (uint32_t)((g_pass_bb[2] - g_pass_bb[0]) & 0xffff) << 16 : 0));  pass_dump(); if (g_x_tracepass >= 0 && g_sub_pass - 1 == g_x_tracepass) { setenv("DM_VK_TRACE_PASS", "-1", 1); g_x_tracepass = -1; } }
-+    if (totk_id && S.pass_open == 1 && g_pass_draws) totk_scene_end();
+@@ -442,2 +443,3 @@
 +    if (S.pass_open == 1 && g_pass_draws) totk_fsr_scene();
      if (S.pass_open == 1 && g_lin_back && g_pass_draws) lin_back();
      if (S.pass_open == 1) crumb_mark(0);

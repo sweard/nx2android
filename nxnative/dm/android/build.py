@@ -24,6 +24,7 @@ ap.add_argument('--release', action='store_true', help='a build to keep installe
 ap.add_argument('--manual-checkpoint', '--background-checkpoint', action='store_true', help='experimental manual checkpoints on GameActivity')
 ap.add_argument('--adrenotools', action='store_true', help='also libadrenotools.so and its hooks (third_party/libadrenotools), which the APK carries with a custom Vulkan driver')
 ap.add_argument('--field-checkpoint', action='store_true', help='restore an Android Vulkan game session across process restarts (experimental)')
+ap.add_argument('--fsr4-build', help='verified main build ID for the Tears of the Kingdom FSR4 adapter')
 a = ap.parse_args()
 if a.field_checkpoint:
     if a.gfx != 'vk' or not a.lib:
@@ -45,6 +46,17 @@ TARGET = f'--target=aarch64-linux-android{a.api}'
 out = Path(a.out) if a.out else DM / 'android/out' / (a.game + ('-release' if a.release else ''))
 DBG = [] if a.release else ['-g']
 obj = out / 'obj'; gen = out / 'gen'; obj.mkdir(parents=True, exist_ok=True); (gen / a.game).mkdir(parents=True, exist_ok=True)
+
+overlay = None
+if a.fsr4_build:
+    sys.path.insert(0, str(DM / 'adapters/totk_fsr4'))
+    from overlay import prepare
+    sys.path.insert(0, str(DM / 'android/apk'))
+    from fsr4_config import TITLE, MAIN
+    if a.game != TITLE or a.fsr4_build != MAIN or a.gfx != 'vk' or not a.lib:
+        ap.error('--fsr4-build requires the registered 1.4.3 Android Vulkan library build')
+    overlay = out.resolve() / 'fsr4-src'
+    prepare(DM, overlay)
 
 # the game profile header, as the Makefile makes it
 subprocess.run([sys.executable, str(DM / 'games/game.py'), 'header', a.game, str(gen / a.game / 'game_profile.h')], check=True)
@@ -145,7 +157,7 @@ VPX_FLAGS = [TARGET, '-O2'] + DBG + ['-fPIC', f'-I{DM / "third_party/libvpx"}', 
 ZSTD_FLAGS = [TARGET, '-O2'] + DBG + ['-fPIC', '-fvisibility=hidden', '-DZSTDLIB_VISIBLE=', '-DZSTDERRORLIB_VISIBLE=', '-w']   # its API stays inside libdmhost.so
 
 import hashlib, shutil
-_stamp = obj / 'flags.stamp'; _flags = hashlib.sha256(repr((CFLAGS, INC, VPX_FLAGS, ZSTD_FLAGS, CC)).encode()).hexdigest()
+_stamp = obj / 'flags.stamp'; _flags = hashlib.sha256(repr((CFLAGS, INC, VPX_FLAGS, ZSTD_FLAGS, CC, a.fsr4_build)).encode()).hexdigest()
 if not _stamp.exists() or _stamp.read_text() != _flags:   # compiler flags changed: every object is rebuilt
     shutil.rmtree(obj, ignore_errors=True); obj.mkdir(parents=True, exist_ok=True); _stamp.write_text(_flags)
 
@@ -161,7 +173,7 @@ def dep_stale(o, d, s):
 
 def compile_one(s):
     rel = s.relative_to(DM); o = obj / (str(rel).replace(os.sep, '_').replace('/', '_') + '.o'); d = o.with_suffix('.d')
-    src = s
+    src = overlay / rel if overlay and (overlay / rel).is_file() else s
     if s.suffix == '.S':   # Mach-O assembly → ELF
         src = gen / (s.stem + '.elf.S')
         if not src.exists() or src.stat().st_mtime < s.stat().st_mtime:

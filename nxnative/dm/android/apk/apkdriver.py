@@ -9,8 +9,10 @@ import argparse, json, os, sys, zipfile
 
 from apksign import build_zip, sign_v2
 
+from fsr4_config import LIBRARIES as FSR4_LIBRARIES
+
 ABI = 'lib/arm64-v8a/'
-OWN = {'libdmhost.so', 'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'}   # nx2android's own libraries; any other is the driver
+OWN = {*FSR4_LIBRARIES, 'libdmhost.so', 'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'}   # nx2android's own libraries; any other is the driver
 NEEDS = {'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'}   # what loads a driver (porter/pipeline.py ADRENOTOOLS_LIBS)
 
 
