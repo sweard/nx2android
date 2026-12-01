@@ -1,0 +1,55 @@
+nxnative/dm/android/build.py
+  s_c9179c937da87d::t_06ba38c4c24783 53-55
+  s_c9179c937da87d::t_3c16100774498e 27,50-52,56-60,160,176
+porter/datapack.py
+  s_c9179c937da87d::t_06ba38c4c24783 63,72
+porter/fsr4.py
+  s_c9179c937da87d::t_06ba38c4c24783 1-27
+porter/pipeline.py
+  s_c9179c937da87d::t_06ba38c4c24783 10,1028-1030,1035,1057-1059,1065,1131-1132
+nxnative/dm/android/apk/apkdriver.py
+  s_c9179c937da87d::t_06ba38c4c24783 12-13,15
+nxnative/dm/android/apk/mkapk.py
+  s_c9179c937da87d::t_06ba38c4c24783 18,36,73-75
+probes/totk_fsr4/build.py
+  s_c9179c937da87d::t_06ba38c4c24783 17-18,37,48,50-52,59,77,86-87
+  s_c9179c937da87d::t_800db085f73614 13
+porter/host.py
+  s_c9179c937da87d::t_06ba38c4c24783 13,203-207,211
+nxnative/dm/android/apk/fsr4_config.py
+  s_c9179c937da87d::t_06ba38c4c24783 1-6
+nxnative/dm/adapters/totk_fsr4/host.patch
+  s_c9179c937da87d::t_56b6ad73dae0bc 100,108,117
+nxnative/dm/adapters/totk_fsr4/overlay.py
+  s_c9179c937da87d::t_637f4cf3be00eb 1-40
+nxnative/dm/settings.tsv
+  s_c9179c937da87d::t_d5561c5e760852 43-44,255-258
+probes/totk_fsr4/README.md
+  s_c9179c937da87d::t_c1140ed38d75d4 9-21
+probes/totk_fsr4/capture.patch
+  s_c9179c937da87d::t_c1e87a9bb324fc 1-25
+probes/totk_fsr4/prepare_runtime.py
+  s_c9179c937da87d::t_db856ab95dd00a 1-42
+tests/test_driver.py
+  s_c9179c937da87d::t_69a0b465c3ce80 9,51,53,92-100
+tests/test_settings.py
+  s_c9179c937da87d::t_30dcde57eb2b5e 14-16,26-30
+tests/test_totk_fsr4.py
+  s_c9179c937da87d::t_d9de864a369c9c 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8990b859c9b2933abde3e7234cdb8a80e4ada710",
+  "prompts": {},
+  "sessions": {
+    "s_c9179c937da87d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a21684-c513-7330-b092-110151a8f8a2",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
