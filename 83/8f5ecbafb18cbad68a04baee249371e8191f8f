@@ -1,0 +1,29 @@
+tests/test_lsfg_resource_retry.py
+  s_17698609158b2c::t_bf265882fa5b76 1-77
+nxnative/dm/android/gfx_vk_lsfg.c
+  s_17698609158b2c::t_bf265882fa5b76 13,71-79,245,650-674,677,682,691,697,701-704
+docs/ARCHITECTURE.md
+  s_17698609158b2c::t_bf265882fa5b76 479-480
+nxnative/dm/android/gfx_vk_present.c
+  s_17698609158b2c::t_bf265882fa5b76 1685,1687,1702-1703,1721-1722,1740,1769-1772,1876
+tests/test_vk_present_timing.py
+  s_17698609158b2c::t_bf265882fa5b76 108-109,125,140-144,170-172,200-203
+nxnative/dm/android/gfx_vk_lsfg.h
+  s_17698609158b2c::t_bf265882fa5b76 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "838f5ecbafb18cbad68a04baee249371e8191f8f",
+  "prompts": {},
+  "sessions": {
+    "s_17698609158b2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21684-c513-7330-b092-110151a8f8a2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
