@@ -1,0 +1,37 @@
+tests/test_totk_fsr4.py
+  s_17698609158b2c::t_337372e17ae2fd 67
+  s_c9179c937da87d::t_6ae4318a0d3b08 45,51-55,68,77-79,84,88-94,99
+nxnative/dm/adapters/totk_fsr4/game_fsr4.h
+  s_c9179c937da87d::t_1ad2bf22d88caf 35-36
+probes/totk_fsr4/game_fsr4.cpp
+  s_c9179c937da87d::t_1ad2bf22d88caf 515-530,622-633,640
+probes/totk_fsr4/README.md
+  s_c9179c937da87d::t_6ae4318a0d3b08 20
+nxnative/dm/adapters/totk_fsr4/framegen-menu.patch
+  s_c9179c937da87d::t_dcb4418448865b 250-274,283,290,297,305,320,327,334,341,348
+  s_c9179c937da87d::t_08caaf9f76da03 355-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84ec455fd15dfa974ab6eaf43ae5676639ccaff2",
+  "prompts": {},
+  "sessions": {
+    "s_17698609158b2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21684-c513-7330-b092-110151a8f8a2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c9179c937da87d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a21684-c513-7330-b092-110151a8f8a2",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
