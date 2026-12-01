@@ -32,6 +32,8 @@ typedef int (*FsrRun)(VkInstance, VkPhysicalDevice, VkDevice, uint32_t,
                       PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr,
                       const char *, const FsrScene *, VkCommandBuffer *, FsrFlush, FsrWaitQueue, FsrStats *);
 
+typedef int (*FsrFgPrepare)(VkInstance, VkPhysicalDevice, VkDevice, uint32_t,
+                            PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr, const char *);
 typedef VkResult (*FsrFgSubmit)(VkCommandBuffer, VkFence);
 typedef struct {
     VkImage source;

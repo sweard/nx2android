@@ -42,11 +42,17 @@ class TotkFsr4Test(unittest.TestCase):
             overlay.prepare(paths.DM, root)
             front = (root / 'android/front_android.c').read_text()
             layout = (root / 'android/overlay_layout.h').read_text()
+            nvn = (root / 'gfx/nvn/hle_nvn.c').read_text()
             enum = layout.split('enum totk_fg_backend {', 1)[1].split('};', 1)[0]
             code = r'''
 #include <assert.h>
 #include <stdatomic.h>
 #include <string.h>
+#include <stdint.h>
+static uint32_t frame_state[2];
+static uint8_t *dm_fps_state = (uint8_t *)frame_state;
+static int target = 60;
+static int dm_framegen_target(void) { return target; }
 static _Atomic int g_set_framegen, g_set_fsr4;
 static int dll, model, saves;
 static const char *legacy;
@@ -58,6 +64,8 @@ static void settings_save(void) { ++saves; }
 ''' + 'enum totk_fg_backend {' + enum + '};' + '\n'.join(
                 csrc.function(front, head) for head in ('static int saved_framegen_backend(',
                     'int dm_totk_framegen_backend(', 'static void menu_toggle_framegen('))
+            code += csrc.between(front, 'int dm_framegen_enabled(void) {', 'int dm_framegen_target(')
+            code += csrc.function(nvn, 'static int fps_step_cap(')
             code += r'''
 int main(void) {
     assert(saved_framegen_backend(-1, 0) == TOTK_FG_OFF);
@@ -66,18 +74,29 @@ int main(void) {
     assert(saved_framegen_backend(-1, 1) == TOTK_FG_FSR4);
     assert(saved_framegen_backend(TOTK_FG_OFF, 1) == TOTK_FG_OFF);
     assert(saved_framegen_backend(TOTK_FG_LSFG, 1) == TOTK_FG_LSFG);
+    float cap = 60;
+    memcpy(frame_state, &cap, sizeof cap);
+    assert(fps_step_cap() == 60);
     dll = 1;
     menu_toggle_framegen(TOTK_FG_LSFG);
     menu_toggle_framegen(TOTK_FG_FSR4);
     assert(dm_totk_framegen_backend() == TOTK_FG_LSFG && saves == 1);
+    assert(fps_step_cap() == 30);
     model = 1;
     menu_toggle_framegen(TOTK_FG_FSR4);
     assert(dm_totk_framegen_backend() == TOTK_FG_FSR4 && g_set_fsr4);
+    assert(fps_step_cap() == 30);
+    target = 0;
+    assert(fps_step_cap() == 60);
+    frame_state[1] = 1;
+    assert(fps_step_cap() == 30);
+    frame_state[1] = 0;
+    target = 60;
     dll = 0;
     menu_toggle_framegen(TOTK_FG_LSFG);
     assert(dm_totk_framegen_backend() == TOTK_FG_FSR4 && saves == 2);
     menu_toggle_framegen(TOTK_FG_FSR4);
-    assert(dm_totk_framegen_backend() == TOTK_FG_OFF && g_set_fsr4);
+    assert(dm_totk_framegen_backend() == TOTK_FG_OFF && g_set_fsr4 && fps_step_cap() == 60);
     menu_toggle_framegen(TOTK_FG_FSR4);
     dll = 1;
     menu_toggle_framegen(TOTK_FG_LSFG);

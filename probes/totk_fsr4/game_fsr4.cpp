@@ -512,6 +512,22 @@ struct Runtime {
     void record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait_queue,FsrStats &stats);
 };
 std::atomic<Runtime *> runtime;
+// Either the first eligible scene or the first window frame can arrive first.
+Runtime *shared_runtime(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
+                        PFN_vkGetInstanceProcAddr gipa,PFN_vkGetDeviceProcAddr gdpa,const char *root) {
+    static Runtime *const active=[&] {
+        init_vk(instance,device,gipa,gdpa);
+        auto state=std::make_unique<Runtime>();
+        state->capture_root=root;
+        state->pd=physical; state->dev=device; state->family=family;
+        state->get_device_proc_addr=gdpa;
+        state->open_htp(state->capture_root);
+        state->init_motion(state->capture_root);
+        runtime.store(state.get());
+        return state.release();
+    }();
+    return active;
+}
 VkCommandBuffer execute_htp(VkCommandBuffer cb) { return runtime.load()->execute(cb); }
 
 void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait_queue,FsrStats &stats) {
@@ -604,24 +620,24 @@ void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait
 } // namespace
 
 extern "C" __attribute__((visibility("default")))
+int prepare_game_fsr4_fg(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
+                         PFN_vkGetInstanceProcAddr gipa,PFN_vkGetDeviceProcAddr gdpa,const char *root) {
+    try {
+        shared_runtime(instance,physical,device,family,gipa,gdpa,root);
+        return 1;
+    } catch(const std::exception &error) {
+        log(error.what());
+        return 0;
+    }
+}
+
+extern "C" __attribute__((visibility("default")))
 int run_game_fsr4(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
                   PFN_vkGetInstanceProcAddr gipa,PFN_vkGetDeviceProcAddr gdpa,
                   const char *root,const FsrScene *scene,VkCommandBuffer *cb,FsrFlush flush,
                   FsrWaitQueue wait_queue,FsrStats *stats) {
     try {
-        Runtime *active=runtime.load();
-        if(!active) {
-            init_vk(instance,device,gipa,gdpa);
-            const std::filesystem::path path(root);
-            auto instance=std::make_unique<Runtime>();
-            instance->capture_root=path;
-            instance->pd=physical; instance->dev=device; instance->family=family;
-            instance->get_device_proc_addr=gdpa;
-            instance->open_htp(path);
-            instance->init_motion(path);
-            active=instance.release();
-            runtime.store(active);
-        }
+        Runtime *active=shared_runtime(instance,physical,device,family,gipa,gdpa,root);
         active->flush=flush;
         active->record(*scene,*cb,wait_queue,*stats);
         return 1;
