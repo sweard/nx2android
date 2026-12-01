@@ -34,6 +34,7 @@ def prepare_host(source):
         if archive.wait():
             raise RuntimeError(f'Could not export host base {BASE}')
     apply_patches(source, 'host.patch', 'apk.patch')
+    apply_patches(source, 'settings.patch')
     android = source/'nxnative/dm/android'
     for name in ('totk_fsr4.inc', 'totk_motion_probe.inc'):
         shutil.copyfile(HERE/name, android/name)
@@ -112,7 +113,7 @@ def main():
              'qnn-runtime', 'pack-files', 'signing-key')
     for name in names:
         parser.add_argument(f'--{name}', type=lambda value: Path(value).resolve(), required=True)
-    parser.add_argument('--version-code', default='720919')
+    parser.add_argument('--version-code', default='720921')
     args = parser.parse_args()
     args.out.mkdir(parents=True)
     android = prepare_host(args.out/'host-src')

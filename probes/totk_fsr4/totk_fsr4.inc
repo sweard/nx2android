@@ -7,6 +7,7 @@ void dm_nvn_fstep_scene_ready(void);
 
 extern PFN_vkGetInstanceProcAddr vk_fsr_get_gipa(void);
 extern VkCommandBuffer vk_fsr_flush(VkFence fence);
+extern VkResult vk_fsr_wait_queue(void);
 extern int vk_fsr_features;
 extern int vk_cmd_parts_left(void);
 
@@ -149,6 +150,7 @@ static void totk_fsr_before_hud(void) {
     scene.destination=(FsrImage){destination->img,VK_NULL_HANDLE,destination->w,destination->h,destination->fmt};
     scene.frame=g_tex_frame;
     scene.mode=totk_fsr_active==2?2:1;
+    scene.fast=totk_fsr_fast;
     scene.width=f_now.width; scene.height=f_now.height;
     memcpy(scene.viewport,f_now.vp,sizeof scene.viewport);
     scene.reset=f_done+1!=g_tex_frame || f_old.width!=f_now.width || f_old.height!=f_now.height;
@@ -184,7 +186,8 @@ static void totk_fsr_before_hud(void) {
     FsrStats stats={0};
     struct timespec t0,t1;
     clock_gettime(CLOCK_MONOTONIC,&t0);
-    if (!f_run(V.inst,V.pd,V.dev,V.qf,vk_fsr_get_gipa(),vkGetDeviceProcAddr,path,&scene,&cb,vk_fsr_flush,&stats)) {
+    if (!f_run(V.inst,V.pd,V.dev,V.qf,vk_fsr_get_gipa(),vkGetDeviceProcAddr,path,&scene,&cb,
+               vk_fsr_flush,vk_fsr_wait_queue,&stats)) {
         VKLOG("[RED] FSR4 probe dispatch failed, disabling for this process");
         f_failed=1;
         return;
@@ -197,8 +200,8 @@ static void totk_fsr_before_hud(void) {
         dm_nvn_fstep_scene_ready();
     }
     if (++f_runs<=8 || f_runs%60==0 || getenv("DM_TOTK_FSR4_FRAMELOG"))
-        VKLOG("FSR4 result: present %llu, %ux%u, mode %u, output %llu, delayed %u, head %u, HTP %.3f ms, fence %.3f ms, tail wait %.3f ms, record %.3f ms, reset %u",
+        VKLOG("FSR4 result: present %llu, %ux%u, mode %u, output %llu, delayed %u, head %u, HTP %.3f ms, fence %.3f ms, tail wait %.3f ms, record %.3f ms, reset %u, fast %u",
               (unsigned long long)f_done,scene.width,scene.height,scene.mode,(unsigned long long)stats.output_frame,
               stats.delayed_output,stats.async_queued,stats.htp_ms,stats.gpu_fence_ms,stats.tail_wait_ms,
-              1000.0*(t1.tv_sec-t0.tv_sec)+(t1.tv_nsec-t0.tv_nsec)*1e-6,scene.reset);
+              1000.0*(t1.tv_sec-t0.tv_sec)+(t1.tv_nsec-t0.tv_nsec)*1e-6,scene.reset,scene.fast);
 }

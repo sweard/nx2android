@@ -10,7 +10,7 @@ typedef struct {
 
 typedef struct {
     FsrImage color, depth, object_ids, destination;
-    uint32_t width, height, reset, mode;
+    uint32_t width, height, reset, mode, fast;
     uint64_t frame;
     float viewport[6];
     float previous_from_clip[16];
@@ -27,6 +27,7 @@ typedef struct {
 
 // Submit up to this point and begin the next command buffer. The caller owns the fence.
 typedef VkCommandBuffer (*FsrFlush)(VkFence);
+typedef VkResult (*FsrWaitQueue)(void);
 typedef int (*FsrRun)(VkInstance, VkPhysicalDevice, VkDevice, uint32_t,
                       PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr,
-                      const char *, const FsrScene *, VkCommandBuffer *, FsrFlush, FsrStats *);
+                      const char *, const FsrScene *, VkCommandBuffer *, FsrFlush, FsrWaitQueue, FsrStats *);

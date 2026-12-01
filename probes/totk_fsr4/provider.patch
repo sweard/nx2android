@@ -192,3 +192,15 @@
 +            if (!dl_head) vp_ts(11);
              dispatch.cmd_write_timestamp2(command_buffer, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, vela_prof_pool, vprof_base + 14u);
          } else if (vp_tot_only) {
+--- a/native/fv_npu.hpp
++++ b/native/fv_npu.hpp
+@@ -120,7 +120,8 @@
+ }
+ // 1 = Fast (q1mkb: per-pixel recurrent taps, full-res recurrent, shipped K2; static-edge shimmer fixed), 2 = the previous
+ // Fast (q3kb + K2 rha + half-size recurrent: -0.04..-0.1 ms but static edges shimmer 0.57 vs exact 0.12 sRGB levels)
+-inline int fast_setting() { const char* e = std::getenv("VELA_FAST"); if (e && *e) return e[0] == '1' ? 1 : e[0] == '2' ? 2 : 0; return live_fast() ? 1 : 0; }
++inline thread_local int android_fast = -1;
++inline int fast_setting() { if (android_fast >= 0) return android_fast; const char* e = std::getenv("VELA_FAST"); if (e && *e) return e[0] == '1' ? 1 : e[0] == '2' ? 2 : 0; return live_fast() ? 1 : 0; }
+ // "FSR 4 Fast UP15": VELA_FAST_UP15=1..4 (experimental; 3 = P720 + separate cubic 1.5x, 4 = bilinear, 1 / 2 = fused K2) wins;
+ // Without the env mode 3 is the DEFAULT of Fast; the live file's hidden key fastup15=0 turns it
+ // off (plain Fast UP); VELA_FAST_UP15=0 (or any non-empty value outside 1..4) = off too. Not in the panel. 1 / 2 need K2 rha (legacy Fast 2).

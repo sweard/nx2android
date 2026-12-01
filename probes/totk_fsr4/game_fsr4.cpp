@@ -76,6 +76,8 @@ struct Runtime {
     VkImageLayout output_layout=VK_IMAGE_LAYOUT_UNDEFINED;
     FsrStats *current_stats{};
     std::unique_ptr<fsr4core::QualityContext> core;
+    uint32_t core_fast{};
+    PFN_vkGetDeviceProcAddr get_device_proc_addr{};
     Image motion, output, previous_color;
     Buffer params, capture;
     std::filesystem::path capture_root;
@@ -463,13 +465,31 @@ struct Runtime {
 
     static Image image(FsrImage i) { return {i.image,VK_NULL_HANDLE,i.view,i.format,i.width,i.height,0}; }
 
-    void record(const FsrScene &scene,VkCommandBuffer &cb,FsrStats &stats);
+    void select_core(uint32_t fast,FsrWaitQueue wait_queue) {
+        // No pending HTP job uses the old shaders. Retire their GPU work before destroying them.
+        if(core) {
+            check(wait_queue(),"wait for FSR4 shader change");
+            core.reset();
+        }
+        const auto bundle=capture_root/"general"/"1080"/"performance";
+        fv::android_fast=fast;
+        core=std::make_unique<fsr4core::QualityContext>(pd,dev,bundle,
+            bundle/"initializers.bin",std::filesystem::path{},true,get_device_proc_addr,
+            out_w,out_h,out_w,out_h,VK_API_VERSION_1_3,false,true,
+            false,false,[](const std::string &s){ log(s.c_str()); },family);
+        if(!core->android_htp_compatible())
+            throw std::runtime_error("provider bundle lacks fused pre or K1H-compatible post");
+        core_fast=fast;
+    }
+
+    void record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait_queue,FsrStats &stats);
 };
 Runtime *runtime;
 VkCommandBuffer execute_htp(VkCommandBuffer cb) { return runtime->execute(cb); }
 
-void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrStats &stats) {
-    const bool discontinuity=fresh || need_reset || scene.reset || last_mode!=scene.mode ||
+void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait_queue,FsrStats &stats) {
+    const bool change_core=!core || core_fast!=scene.fast;
+    const bool discontinuity=change_core || fresh || need_reset || scene.reset || last_mode!=scene.mode ||
                              last_frame+1!=scene.frame || last_width!=scene.width || last_height!=scene.height;
     const bool async=scene.mode==2;
     int ready=-1;
@@ -478,6 +498,7 @@ void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrStats &stats) 
         need_reset=true;
         return;
     }
+    if(change_core) select_core(scene.fast,wait_queue);
     const int exact_case=async ? (ready>=0 ? 1 : 5) : 0;
     const bool head=async;
     const bool display=ready>=0 || !async;
@@ -558,27 +579,22 @@ void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrStats &stats) 
 extern "C" __attribute__((visibility("default")))
 int run_game_fsr4(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
                   PFN_vkGetInstanceProcAddr gipa,PFN_vkGetDeviceProcAddr gdpa,
-                  const char *root,const FsrScene *scene,VkCommandBuffer *cb,FsrFlush flush,FsrStats *stats) {
+                  const char *root,const FsrScene *scene,VkCommandBuffer *cb,FsrFlush flush,
+                  FsrWaitQueue wait_queue,FsrStats *stats) {
     try {
         if(!runtime) {
             init_vk(instance,device,gipa,gdpa);
             const std::filesystem::path path(root);
-            const auto bundle=path/"general"/"1080"/"performance";
             auto instance=std::make_unique<Runtime>();
             instance->capture_root=path;
             instance->pd=physical; instance->dev=device; instance->family=family;
+            instance->get_device_proc_addr=gdpa;
             instance->open_htp(path);
             instance->init_motion(path);
-            instance->core=std::make_unique<fsr4core::QualityContext>(physical,device,bundle,
-                bundle/"initializers.bin",std::filesystem::path{},true,gdpa,
-                out_w,out_h,out_w,out_h,VK_API_VERSION_1_3,false,true,
-                false,false,[](const std::string &s){ log(s.c_str()); },family);
-            if(!instance->core->android_htp_compatible())
-                throw std::runtime_error("provider bundle lacks fused pre or K1H-compatible post");
             runtime=instance.release();
         }
         runtime->flush=flush;
-        runtime->record(*scene,*cb,*stats);
+        runtime->record(*scene,*cb,wait_queue,*stats);
         return 1;
     } catch(const std::exception &error) {
         log(error.what());
