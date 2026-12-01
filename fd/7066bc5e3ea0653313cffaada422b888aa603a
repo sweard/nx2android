@@ -1,0 +1,53 @@
+probes/totk_fsr4/framegen_pack.comp
+  s_c84cb0b533a36d::t_5f0b4f6e3586ba 1-19
+probes/totk_fsr4/README.md
+  s_c84cb0b533a36d::t_8a279addd522fb 43,45
+  s_c84cb0b533a36d::t_e9e61fef085563 41-42,44,46
+  s_c84cb0b533a36d::t_0123d2b18660ce 47-48
+probes/totk_fsr4/game_framegen.inc
+  s_c84cb0b533a36d::t_8c857ce64ad62c 90,134,136-145,151,154,163,176,189-190,246,248-249,257-262,274-275
+  s_c84cb0b533a36d::t_540daf087cafdc 245,254
+  s_919a1f3e0286bf::t_1683d928c11d2c 1-89,91-133,135,146-150,152-153,155-162,164-175,177-188,191-244,247,250-253,255-256,263-273,276-313
+probes/totk_fsr4/game_fsr4.cpp
+  s_c84cb0b533a36d::t_f81398d9119ee0 6,58-60,64-65,137-138,151,242-245,495-496,593-594,603-604,606-607,614-615
+  s_c84cb0b533a36d::t_8c857ce64ad62c 66
+probes/totk_fsr4/game_fsr4.h
+  s_c84cb0b533a36d::t_f81398d9119ee0 34-45,47-50
+  s_c84cb0b533a36d::t_8c857ce64ad62c 46
+probes/totk_fsr4/framegen.patch
+  s_c84cb0b533a36d::t_2f30dd0c275df4 202-204
+  s_c84cb0b533a36d::t_5f0b4f6e3586ba 102-103
+  s_c84cb0b533a36d::t_5abd1ed9222c23 198-199,201,205
+  s_c84cb0b533a36d::t_c68dc98b3657a4 200
+  s_c84cb0b533a36d::t_257704f7bf6a87 1-101,104-197
+probes/totk_fsr4/vk_functions.inc
+  s_c84cb0b533a36d::t_f81398d9119ee0 2-3,21,45,64
+probes/totk_fsr4/build.py
+  s_c84cb0b533a36d::t_93c3245ecb3ddf 19-22,101-102,104
+  s_c84cb0b533a36d::t_c6a2907d57f1e7 23-27,47,57,98-100,103,105-109,138-139,142-143
+  s_c84cb0b533a36d::t_0ecffe4541b220 140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd7066bc5e3ea0653313cffaada422b888aa603a",
+  "prompts": {},
+  "sessions": {
+    "s_919a1f3e0286bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2169c-e769-7d70-b468-862ddbcd5ee3",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c84cb0b533a36d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2169c-e769-7d70-b468-862ddbcd5ee3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
