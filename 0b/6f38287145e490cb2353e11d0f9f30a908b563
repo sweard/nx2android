@@ -1,0 +1,47 @@
+probes/totk_fsr4/settings.patch
+  s_919a1f3e0286bf::t_ae876337c10af3 1-2,4-6,8-16,24-26,28-31,33-39,41-43,45-49,52-54,56-60,63-65,67-70,72-81,83-87,89-93,98-100,102-105,107-111,113-116,118-120,122-125,127-131,134-135,138,140-142,144-147,149-151,168-181
+  s_c84cb0b533a36d::t_7ad9faeddb465f 3,7,17-23,27,32,40,44,50-51,55,61-62,66,71,82,88,94-97,101,106,112,117,121,126,132-133,136-137,139,143,148,152-156,158-167
+  s_c84cb0b533a36d::t_40408a00a8af23 157
+probes/totk_fsr4/provider.patch
+  s_c84cb0b533a36d::t_7ad9faeddb465f 195-206
+probes/totk_fsr4/README.md
+  s_c84cb0b533a36d::t_fe9835b373a04d 39
+  s_c84cb0b533a36d::t_5146ae39c79672 36
+  s_c84cb0b533a36d::t_e2659d7b9b91fc 35
+  s_c84cb0b533a36d::t_7e251bf5530ac8 38
+  s_c84cb0b533a36d::t_0a9f3fc476ecdf 33-34,40-41
+  s_c84cb0b533a36d::t_41e318472307df 37
+probes/totk_fsr4/game_fsr4.h
+  s_c84cb0b533a36d::t_8de9e4d75ebfc0 13,30,33
+probes/totk_fsr4/build.py
+  s_c84cb0b533a36d::t_78763691e1709e 37
+  s_c84cb0b533a36d::t_60678d09924076 116
+probes/totk_fsr4/totk_fsr4.inc
+  s_c84cb0b533a36d::t_8de9e4d75ebfc0 10,153,189-190,203,206
+probes/totk_fsr4/game_fsr4.cpp
+  s_c84cb0b533a36d::t_8de9e4d75ebfc0 79-80,468-485,490-492,501,582-583,591,597
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b6f38287145e490cb2353e11d0f9f30a908b563",
+  "prompts": {},
+  "sessions": {
+    "s_919a1f3e0286bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2169c-e769-7d70-b468-862ddbcd5ee3",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c84cb0b533a36d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2169c-e769-7d70-b468-862ddbcd5ee3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
