@@ -1,0 +1,28 @@
+nxnative/dm/android/java/org/nx2a/GameActivity.java
+  s_17698609158b2c::t_c091a2c90f57d1 5-6,14-44,61-64
+tests/test_vk_present_timing.py
+  s_17698609158b2c::t_c091a2c90f57d1 115-116,138,144-148
+nxnative/dm/android/front_android.c
+  s_17698609158b2c::t_c091a2c90f57d1 56,202-211,1684
+  s_17698609158b2c::t_9b31ddaeb37e15 1685
+nxnative/dm/android/gfx_vk_present.c
+  s_17698609158b2c::t_c091a2c90f57d1 104,1623-1634,1641,1753
+docs/ARCHITECTURE.md
+  s_17698609158b2c::t_c091a2c90f57d1 464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ffcd4e0ca3746d31c5383eb36622719c27ac400c",
+  "prompts": {},
+  "sessions": {
+    "s_17698609158b2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21684-c513-7330-b092-110151a8f8a2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
