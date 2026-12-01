@@ -214,8 +214,10 @@ int dm_checkpoint_mounts(int fd, const char *scene, int restore) {
     }
     if (save_count != 1) return -EBADMSG;
     int dm_checkpoint_clock_rebase(uint64_t ns, uint64_t frame);
+    // Older snapshots inherit the elapsed guest time of the fresh process.
+    if (!has_active_time) active_ns = dm_program_active_ns();
     rc = dm_checkpoint_clock_rebase(h.game_ns, h.frame);
-    if (!rc && has_active_time) dm_checkpoint_restore_active_time(active_ns);
+    if (!rc) dm_checkpoint_restore_active_time(active_ns);
     if (!rc) LOG("[snapshot] rebuilt %u mounts, isolated save transaction, guest clock at frame %llu", h.count,
                  (unsigned long long)h.frame);
     return rc;

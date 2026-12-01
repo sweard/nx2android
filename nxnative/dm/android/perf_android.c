@@ -210,11 +210,15 @@ static int pin_set(int which, char *l, size_t ln, long *hi) {
 // PIN_ON_NS, and back to every core once it has stayed under PIN_OFF_NS for 20 s. Pinned for good (prime), a fast device pays for cores it does not need: an
 // AYN Odin 3 (Snapdragon 8 Elite) replayed Breath of the Wild's 4,000-5,000 draws in 4-6 ms a frame on them, and its two prime cores ran at 90 C with the
 // fan at 70% while the GPU idled. A Galaxy S25 Ultra took 9-12 ms for the same draws and needs them. Looked at every 60 presents (the replay thread)
+// A pin that must come back within 60 s of going off also lowers the limit by a fifth (down to PIN_OFF_MIN_NS) and doubles the time kept pinned (20 s to 5 min): the
+// prime cores themselves bring the replay under the limit. On the Odin 3 the replay took 9.0-9.4 ms a frame on every core and 5.8-6.0 ms on the prime cores, so
+// it went back and forth every 40-60 s for a whole 14-minute run
 #define PIN_ON_NS 9000000ll
 #define PIN_OFF_NS 6000000ll
+#define PIN_OFF_MIN_NS 3000000ll
 static int64_t g_replay_mean;   // the replay's time a frame, a running mean over ~16 frames (dm_perf_frame_cost; read here on the replay thread)
 static void replay_need(void) {
-    static unsigned calls; static int pinned, dead; static int64_t changed;
+    static unsigned calls; static int pinned, dead; static int64_t changed, off_at, hold = 20000000000ll, lim = PIN_OFF_NS;
     if (dead || ++calls % 60) return;
     int64_t r = __atomic_load_n(&g_replay_mean, __ATOMIC_RELAXED), now = perf_now(); char l[160]; long hi;
     if (r <= 0) return;
@@ -222,10 +226,11 @@ static void replay_need(void) {
         int e = pin_set(1, l, sizeof l, &hi);
         if (e == -2) { dead = 1; LOG("[perf] DM_PIN_REPLAY=need: the cores' clocks are unknown or all alike, not pinned"); return; }
         if (e) { static int said; if (!said++) LOG("[perf] DM_PIN_REPLAY=need: sched_setaffinity refused CPUs%s (%s): tried again every 60 presents", l, strerror(errno)); return; }
-        pinned = 1; changed = now; LOG("[perf] DM_PIN_REPLAY=need: replay %.1f ms a frame, the replay thread on CPUs%s (prime, up to %ld MHz)", r / 1e6, l, hi);
-    } else if (pinned && r < PIN_OFF_NS && now - changed > 20000000000ll) {
+        if (off_at && now - off_at < 60000000000ll) { hold = hold * 2 > 300000000000ll ? 300000000000ll : hold * 2; lim = lim * 4 / 5 < PIN_OFF_MIN_NS ? PIN_OFF_MIN_NS : lim * 4 / 5; }
+        pinned = 1; changed = now; LOG("[perf] DM_PIN_REPLAY=need: replay %.1f ms a frame, the replay thread on CPUs%s (prime, up to %ld MHz; kept at least %.0f s, back under %.1f ms)", r / 1e6, l, hi, hold / 1e9, lim / 1e6);
+    } else if (pinned && r < lim && now - changed > hold) {
         if (pin_set(0, l, sizeof l, &hi)) return;
-        pinned = 0; changed = now; LOG("[perf] DM_PIN_REPLAY=need: replay %.1f ms a frame, the replay thread on every core again", r / 1e6);
+        pinned = 0; changed = off_at = now; LOG("[perf] DM_PIN_REPLAY=need: replay %.1f ms a frame, the replay thread on every core again", r / 1e6);
     }
 }
 void dm_perf_replay_thread(void) {
@@ -299,6 +304,7 @@ static int64_t work_p95(void) { return work_pct(95); }
 // Cardfight!! Vanguard Dear Days 2 presents at interval 1 (60 fps on the Switch) and steps by the time that really passed: its boot screens changed every 3.0 s at 60 and at
 // 30 fps alike (screen recordings on the Odin 2), so a 30 cap halves the work without slowing the game
 __attribute__((weak)) int dm_fps_ceiling(void) { return 0; }
+__attribute__((weak)) int dm_opmode(void) { return 0; }   // hle_oe.c: 0 handheld, 1 docked (DM_ADAPT_OPMODE_RESET)
 static int fps_pin(void);
 static int fps_cap_step(void) {
     static int s = -1;
@@ -394,6 +400,15 @@ static void adapt_frame(int64_t work, int64_t now) {
     g_work_hist[g_nwork++ % 64] = work;
     { static unsigned k; if (++k % 600 == 0) LOG("[perf] adaptive frame rate: %.0f fps, frame work p50 %.1f / p90 %.1f / p95 %.1f ms (last %.1f ms); late on screen %d of 64, step-downs held back %u", 1e9 / STEPS[g_step], work_pct(50) / 1e6, work_pct(90) / 1e6, work_p95() / 1e6, work / 1e6, shown_late(), g_held_back); }
     int pin = fps_pin(); if (pin >= 0) { if (g_step != pin) { g_step = pin; g_last_change = now; g_nshown = 0; } return; }
+    // DM_ADAPT_OPMODE_RESET (profile, default off): an operation mode change starts the governor again from the top step, as at launch. Fire Emblem: Three Houses
+    // rebuilds its render targets on the switch (frames p90 29.7 ms, 7 of 64 late on the AYN Odin 2) and stepped down to 40 fps; at 40 the clocks dropped and its
+    // work stayed over the 60 fps budget (p90 17.8 ms handheld, 19.7 docked), so it never stepped back up, even after going back to handheld where it had held 60
+    { static int on = -1, last = -1; if (on < 0) { const char *e = getenv("DM_ADAPT_OPMODE_RESET"); on = e && atoi(e) > 0; }
+      // Every switch clears the windows and restarts the 4 s settle, also one made at the top step (handheld -> docked at 60): otherwise the render-target
+      // spike 0.9 s after it stepped the rate down to 40. Only the step itself changes when it is below the top.
+      if (on) { int op = dm_opmode(); if (last >= 0 && op != last) { if (g_step != fps_cap_step()) g_step = fps_cap_step();
+          g_last_change = now; g_last_up = 0; g_up_hold = 2000000000; g_nwork = 0; g_nshown = 0; g_ok_frames = 0;
+          LOG("[perf] adaptive frame rate: %.0f fps (operation mode %d → %d: DM_ADAPT_OPMODE_RESET)", 1e9 / STEPS[g_step], last, op); } last = op; } }
     // Judged on the 90th percentile of the last 64 frames' work, from 4 s after a change: the GPU and CPU clocks take a few seconds to rise for a shorter
     // period, and with the 95th percentile against 95% of the period NEO's crowd fell back from 40 to 30 fps within 2 s every time, though pinned at
     // 40 it held 24.4 ms frames (p90 work 24.9 ms, p95 frame time 34-36 ms: no worse than its 30 fps p95 of 35-37 ms)
