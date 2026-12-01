@@ -3,6 +3,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <unistd.h>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -54,9 +55,15 @@ struct Runtime {
     VkPhysicalDevice pd{};
     uint32_t family{};
     QNN_INTERFACE_VER_TYPE q{};
+    QNN_SYSTEM_INTERFACE_VER_TYPE system{};
+    Qnn_BackendHandle_t backend_handle{};
+    Qnn_DeviceHandle_t device_handle{};
     Qnn_ContextHandle_t ctx{};
     Qnn_GraphHandle_t graph{};
     struct Shared { VkBuffer buffer{}; VkDeviceMemory memory{}; VkDeviceAddress address{}; void *ptr{}; };
+    void *(*alloc)(int,uint32_t,int){};
+    int (*fd_of)(void*){};
+    std::timed_mutex htp;
     enum class JobState { Idle, Queued, Running, Ready, Failed };
     struct Job {
         Qnn_Tensor_t tensors[2]{};
@@ -127,8 +134,8 @@ struct Runtime {
         setenv("ADSP_LIBRARY_PATH",libs.c_str(),1);
         auto *rpc=dlopen("libcdsprpc.so",RTLD_NOW|RTLD_GLOBAL);
         auto init=sym<void(*)()>(rpc,"rpcmem_init");
-        auto alloc=sym<void*(*)(int,uint32_t,int)>(rpc,"rpcmem_alloc");
-        auto fd_of=sym<int(*)(void*)>(rpc,"rpcmem_to_fd");
+        alloc=sym<void*(*)(int,uint32_t,int)>(rpc,"rpcmem_alloc");
+        fd_of=sym<int(*)(void*)>(rpc,"rpcmem_to_fd");
         init();
 
         const QnnInterface_t **providers{};
@@ -141,7 +148,7 @@ struct Runtime {
         q=providers[0]->QNN_INTERFACE_VER_NAME;
         QCHECK(sym<decltype(&QnnSystemInterface_getProviders)>(libsys,"QnnSystemInterface_getProviders")(&systems,&count));
         if(!count) throw std::runtime_error("no QNN system provider");
-        const auto system=systems[0]->QNN_SYSTEM_INTERFACE_VER_NAME;
+        system=systems[0]->QNN_SYSTEM_INTERFACE_VER_NAME;
 
         model=fsr4core::read_bytes(root/"nf4_k1h.bin");
         QnnSystemContext_Handle_t metadata{};
@@ -154,8 +161,6 @@ struct Runtime {
         const auto &g=info->contextBinaryInfoV3.graphs[0];
         if(g.version!=QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_3 || g.graphInfoV3.numGraphInputs!=1 ||
            g.graphInfoV3.numGraphOutputs!=1) throw std::runtime_error("unexpected FSR4 tensor schema");
-        Qnn_BackendHandle_t backend_handle{};
-        Qnn_DeviceHandle_t device_handle{};
         QCHECK(q.backendCreate(nullptr,nullptr,&backend_handle));
         QCHECK(q.deviceCreate(nullptr,nullptr,&device_handle));
         QCHECK(q.contextCreateFromBinary(backend_handle,device_handle,nullptr,model.data(),model.size(),&ctx,nullptr));
@@ -234,7 +239,10 @@ struct Runtime {
         check(vkWaitForFences(dev,1,&job.fence,VK_TRUE,5000000000ull),"FSR4 pre-pass fence");
         job.fence_ms=elapsed(start);
         start=Clock::now();
-        QCHECK(q.graphExecute(graph,&job.tensors[0],1,&job.tensors[1],1,nullptr,nullptr));
+        {
+            std::lock_guard lock(htp);
+            QCHECK(q.graphExecute(graph,&job.tensors[0],1,&job.tensors[1],1,nullptr,nullptr));
+        }
         job.htp_ms=elapsed(start);
     }
 
@@ -484,8 +492,8 @@ struct Runtime {
 
     void record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait_queue,FsrStats &stats);
 };
-Runtime *runtime;
-VkCommandBuffer execute_htp(VkCommandBuffer cb) { return runtime->execute(cb); }
+std::atomic<Runtime *> runtime;
+VkCommandBuffer execute_htp(VkCommandBuffer cb) { return runtime.load()->execute(cb); }
 
 void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait_queue,FsrStats &stats) {
     const bool change_core=!core || core_fast!=scene.fast;
@@ -582,7 +590,8 @@ int run_game_fsr4(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
                   const char *root,const FsrScene *scene,VkCommandBuffer *cb,FsrFlush flush,
                   FsrWaitQueue wait_queue,FsrStats *stats) {
     try {
-        if(!runtime) {
+        Runtime *active=runtime.load();
+        if(!active) {
             init_vk(instance,device,gipa,gdpa);
             const std::filesystem::path path(root);
             auto instance=std::make_unique<Runtime>();
@@ -591,13 +600,16 @@ int run_game_fsr4(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
             instance->get_device_proc_addr=gdpa;
             instance->open_htp(path);
             instance->init_motion(path);
-            runtime=instance.release();
+            active=instance.release();
+            runtime.store(active);
         }
-        runtime->flush=flush;
-        runtime->record(*scene,*cb,wait_queue,*stats);
+        active->flush=flush;
+        active->record(*scene,*cb,wait_queue,*stats);
         return 1;
     } catch(const std::exception &error) {
         log(error.what());
         return 0;
     }
 }
+
+#include "game_framegen.inc"

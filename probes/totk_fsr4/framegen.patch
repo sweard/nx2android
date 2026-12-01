@@ -1,0 +1,205 @@
+--- a/nxnative/dm/android/front_android.c
++++ b/nxnative/dm/android/front_android.c
+@@ -269,8 +269,25 @@
+ // ---- holding the game: in the background and while the pause menu is open. Its clock reads wait (reason 1) and its audio goes to the silent sink ----
+ static _Atomic int g_running, g_bg, g_menu;
+ __attribute__((weak)) int vk_lsfg_available(void) { return 0; }   // the null renderer has no LSFG
++int dm_totk_fsr_fg_selected(void) {
++    const char *value = getenv("DM_TOTK_FSR4_FG");
++    return value && !strcmp(value, "1");
++}
++static int framegen_available(void) {
++    if (!dm_totk_fsr_fg_selected()) return vk_lsfg_available();
++    if (!dm_totk_fsr4_mode()) return 0;
++    static _Atomic int payload = -1;
++    int available = atomic_load(&payload);
++    if (available < 0) {
++        char path[600];
++        snprintf(path, sizeof path, "%s/fsr4/fg/mlfi_fused.bin", g_root);
++        available = access(path, R_OK) == 0;
++        atomic_store(&payload, available);
++    }
++    return available;
++}
+ int dm_framegen_enabled(void) {
+-    return atomic_load(&g_set_framegen) && vk_lsfg_available();
++    return atomic_load(&g_set_framegen) && framegen_available();
+ }
+ int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
+ void dm_framegen_window_mode(int uncapped) {
+@@ -796,7 +813,7 @@
+     if (!atomic_load(&g_menu)) return -1;
+     if (atomic_load(&g_edit)) return OVE_ST | atomic_load(&g_ed_st);
+     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
+-    int lossless = vk_lsfg_available(), tab = atomic_load(&g_menu_tab);
++    int lossless = framegen_available(), tab = atomic_load(&g_menu_tab);
+     return atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
+            (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
+            atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | pad_labels() << 28 |
+@@ -904,7 +921,7 @@
+     else if (item == OVM_FSR4) { atomic_store(&g_set_fsr4, dm_totk_fsr4_mode() == 0); settings_save(); }
+     else if (item == OVM_FSR4_FAST) { atomic_store(&g_set_fsr4_fast, dm_totk_fsr4_fast_mode() == 0); settings_save(); }
+     else if (item == OVM_FRAMEGEN) {
+-        if (!vk_lsfg_available()) { dm_overlay_redraw(); return; }
++        if (!framegen_available()) { dm_overlay_redraw(); return; }
+         atomic_fetch_xor(&g_set_framegen, 1);
+         settings_save();
+     }
+--- a/nxnative/dm/android/gfx_vk_present.c
++++ b/nxnative/dm/android/gfx_vk_present.c
+@@ -18,6 +18,10 @@
+ #include "overlay_frag.spv.h"
+ #include "rot_vert.spv.h"
+ #include "rot_frag.spv.h"
++#include "totk_fsr4.h"
++#include <dlfcn.h>
++
++int dm_totk_fsr_fg_selected(void);
+ static int framegen_display_clock(void);
+ #include "sr_vert.spv.h"
+ #include "sr_frag.spv.h"
+@@ -1428,7 +1432,48 @@
+ // A redraw never feeds frame history.
+ enum { PRESENT_REAL, PRESENT_CAPTURE, PRESENT_AFTER_MIDPOINT, PRESENT_HISTORY };
+ enum present_result { PRESENT_FAILED, PRESENT_SUBMITTED, PRESENT_GENERATED, PRESENT_NO_HISTORY, PRESENT_SETUP_FAILED };
+-static enum present_result present_window(vkimg_t *im, const int crop[4], double period, uint64_t ticket, int mode) {
++static VkResult totk_fg_submit(VkCommandBuffer cb, VkFence fence) {
++    VkSubmitInfo info = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, 1, &cb};
++    pthread_mutex_lock(&g_vk_queue_mu);
++    VkResult result = vkQueueSubmit(V.q, 1, &info, fence);
++    pthread_mutex_unlock(&g_vk_queue_mu);
++    return result;
++}
++static FsrFgOutput totk_fg_frame(vkimg_t *im, const int crop[4], uint64_t ticket, int interpolate) {
++    static FsrFgRun run;
++    static int failed, saw_input;
++    FsrFgOutput output = {0};
++    if (failed || im->layout != VK_IMAGE_LAYOUT_GENERAL || !(im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) || im->samples != 1 ||
++        (im->fmt != VK_FORMAT_R8G8B8A8_UNORM && im->fmt != VK_FORMAT_B8G8R8A8_UNORM)) return output;
++    int x = crop ? crop[0] : 0, y = crop ? crop[1] : 0;
++    int w = crop && crop[2] ? crop[2] : (int)im->w, h = crop && crop[3] ? crop[3] : (int)im->h;
++    if (w != 1920 || h != 1080 || x < 0 || y < 0 || x + w > (int)im->w || y + h > (int)im->h) return output;
++    if (!run) {
++        void *library = dlopen("libgame_fsr4.so", RTLD_NOW | RTLD_LOCAL);
++        run = library ? (FsrFgRun)dlsym(library, "run_game_fsr4_fg") : NULL;
++        if (!run) {
++            VKLOG("[RED] FSR4 FG library: %s", dlerror());
++            failed = 1;
++            return output;
++        }
++    }
++    if (!saw_input++) VKLOG("FSR4 FG candidate: %dx%d format %u", w, h, im->fmt);
++    int flip = vk_window_bottom_up();
++    FsrFgInput input = {im->img, {{x, y + (flip ? h : 0), 0}, {x + w, y + (flip ? 0 : h), 1}}, ticket, interpolate};
++    if (!run(&input, totk_fg_submit, &output)) {
++        VKLOG("[RED] FSR4 FG graph or Vulkan submission failed");
++        failed = 1;
++        return (FsrFgOutput){0};
++    }
++    static unsigned long dispatched, busy;
++    if (output.busy) busy++;
++    if (output.image && (++dispatched <= 4 || dispatched % 60 == 0))
++        VKLOG("FSR4 FG midpoint: ticket %llu pack %.3f ms HTP queue %.3f ms HTP %.3f ms (total %lu, busy %lu)", (unsigned long long)ticket,
++              output.pack_ms, output.htp_queue_ms, output.htp_ms, dispatched, busy);
++    return output;
++}
++static enum present_result present_window(vkimg_t *im, const int crop[4], double period, uint64_t ticket, int mode,
++                                          const FsrFgOutput *fg) {
+     if (mode == PRESENT_AFTER_MIDPOINT && !framegen_display_clock()) framegen_wait_followup(period);
+     uint32_t k = g_pi++ % 8;
+     // A redraw is not worth a freeze: this device's kgsl or compositor can hold a fence or a buffer for half a second, and waiting it out stalls the whole menu. Wait
+@@ -1445,8 +1490,8 @@
+     VkOffset3D offsets[2] = {{cx, cy, 0}, {cx + cw, cy + ch, 1}};
+     if (vk_window_bottom_up()) { offsets[0].y = cy + ch; offsets[1].y = cy; }   // the window image is stored bottom-up (gfx_vk_exec.c)
+     int wants_history = mode == PRESENT_CAPTURE || mode == PRESENT_HISTORY;
+-    int capture = wants_history && vk_lsfg_prepare((VkExtent2D){(uint32_t)cw, (uint32_t)ch}, offsets);
+-    int generated = mode == PRESENT_CAPTURE && capture && vk_lsfg_has_history();
++    int capture = wants_history && !dm_totk_fsr_fg_selected() && vk_lsfg_prepare((VkExtent2D){(uint32_t)cw, (uint32_t)ch}, offsets);
++    int generated = (fg && fg->image) || (mode == PRESENT_CAPTURE && capture && vk_lsfg_has_history());
+     vkResetFences(V.dev, 1, &g_pfence[k]);
+     int turned = g_pre != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // composed into g_rot.img, then copied turned into the swapchain image
+     VkImage tgt = turned ? g_rot.img : g_simg[idx]; VkImageView tview = turned ? g_rot.view : g_sview[idx];
+@@ -1456,15 +1501,16 @@
+     if (im->layout == VK_IMAGE_LAYOUT_UNDEFINED) { barrier(cb, im->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); im->layout = VK_IMAGE_LAYOUT_GENERAL; }   // an imported frame buffer, first shown (gl_android.c)
+     VkImage source = im->img;
+     VkImageView midpoint_view = VK_NULL_HANDLE;
++    if (fg && fg->image) { source = fg->image; midpoint_view = fg->view; }
+     if (capture) {
+         VkImage midpoint = vk_lsfg_record(cb, source, generated, &midpoint_view);
+-        if (generated) {
+-            source = midpoint;
+-            offsets[0] = (VkOffset3D){0, 0, 0};
+-            offsets[1] = (VkOffset3D){cw, ch, 1};
+-            period *= 0.5;
+-            ticket = 0;   // only the original frame feeds the game's pacing statistics
+-        }
++        if (generated) source = midpoint;
++    }
++    if (generated) {
++        offsets[0] = (VkOffset3D){0, 0, 0};
++        offsets[1] = (VkOffset3D){cw, ch, 1};
++        period *= 0.5;
++        ticket = 0;   // only the original frame feeds the game's pacing statistics
+     }
+     double s = fmin((double)g_sext.width / cw, (double)g_sext.height / ch); int dw = (int)(cw * s), dh = (int)(ch * s), dx = ((int)g_sext.width - dw) / 2, dy = ((int)g_sext.height - dh) / 2;
+     { float y0, bh; if (dm_overlay_visible() == 1 && ov_band((float)g_sext.width, (float)g_sext.height, &y0, &bh)) {   // the picture across the top, the gamepad under it (ov_band: never on an external display, whose gamepad stays on the phone)
+@@ -1659,9 +1705,9 @@
+         if (now - g_fg_sample_ns < 5000000000ull) return;
+         uint64_t real = real_now - g_fg_sample_real, generated = generated_now - g_fg_sample_generated;
+         double seconds = (now - g_fg_sample_ns) / 1e9;
+-        VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, Lossless Scaling)",
++        VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, %s)",
+               real / seconds, (real + generated) / seconds, measured ? "on display" : "submitted (no display feedback)",
+-              (unsigned long long)generated, seconds);
++              (unsigned long long)generated, seconds, dm_totk_fsr_fg_selected() ? "FSR4 ML" : "Lossless Scaling");
+         VKLOG("[fg] refresh %.2f Hz, input %.2f ms, pairs %u, generated submitted %llu, late presents %llu, pair wall avg/max %.2f/%.2f ms; "
+               "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u",
+               refresh_ns ? 1e9 / refresh_ns : 0, g_fg_cadence.interval_ns / 1e6, count[FG_PAIR],
+@@ -1758,10 +1804,19 @@
+     // When draining a frame-generation backlog, submit the real frame at the
+     // first available FIFO refresh instead of reserving a later display slot.
+     if (queued && sample) period = 0;
+-    enum present_result result = present_window(im, crop, step ? step * 2 : period, ticket, mode);
++    FsrFgOutput fg = {0};
++    if (dm_totk_fsr_fg_selected() && eligible && !queued) {
++        fg = totk_fg_frame(im, crop, ticket, mode == PRESENT_CAPTURE);
++        if (mode == PRESENT_CAPTURE && !fg.image) {
++            mode = PRESENT_REAL;
++            step = 0;
++            outcome = FG_NO_HISTORY;
++        }
++    }
++    enum present_result result = present_window(im, crop, step ? step * 2 : period, ticket, mode, &fg);
+     if (result == PRESENT_GENERATED) {
+         setup_errors = 0;
+-        if (!swap_make() || present_window(im, crop, step, ticket, PRESENT_AFTER_MIDPOINT) == PRESENT_FAILED)
++        if (!swap_make() || present_window(im, crop, step, ticket, PRESENT_AFTER_MIDPOINT, NULL) == PRESENT_FAILED)
+             outcome = FG_PRESENT_FAILED;
+     } else if (result == PRESENT_SETUP_FAILED) {
+         outcome = FG_SETUP_FAILED;
+@@ -1877,7 +1932,7 @@
+                     vk_lsfg_forget();
+                     dm_perf_framegen_rate(0);
+                 }
+-                if (redraw && swap_make()) present_window(last.im, last.has_crop ? last.crop : NULL, -1, 0, PRESENT_REAL);
++                if (redraw && swap_make()) present_window(last.im, last.has_crop ? last.crop : NULL, -1, 0, PRESENT_REAL, NULL);
+                 pthread_mutex_unlock(&g_present_mu);
+             }
+             continue;
+@@ -1904,7 +1959,7 @@
+             pthread_mutex_lock(&g_present_mu);
+             if (swap_make()) {
+                 if (ready_ns) window_rate(period > 0 ? period : 1.0 / 60, n);
+-                present_window(im, crop, period, n, PRESENT_REAL);
++                present_window(im, crop, period, n, PRESENT_REAL, NULL);
+             }
+             pthread_mutex_unlock(&g_present_mu);
+         }
+--- a/nxnative/dm/settings.tsv
++++ b/nxnative/dm/settings.tsv
+@@ -249,2 +249,5 @@
+ DM_TIME_OFFSET	str		debug	start	hle_time.c	the user clocks run that many seconds from the device's time (a test jumps to the next day or hour without changing the device's clock); the steady clock is unchanged
++DM_TOTK_FSR4	int	0	debug	live	front_android.c	Tears of the Kingdom probe: 0 off, 1 synchronous, 2 asynchronous before a saved menu choice
++DM_TOTK_FSR4_FG	bool	0	debug	live	front_android.c	Tears of the Kingdom probe: route the Frame generation switch to the FSR4 ML backend
++DM_TOTK_FSR4_FRAMELOG	bool	0	debug	live	gfx_vk_exec_state.inc	Tears of the Kingdom probe: log each eligible upscaling input and result
+ DM_TOUCH	int		profile	start	front_android.c	1 = this game is touch-only: it starts with the gamepad hidden (Show gamepad off), so every touch goes to the game's touch screen and only the menu button answers; the player's own Show gamepad switch is saved and wins from then on
