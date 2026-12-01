@@ -137,7 +137,7 @@ def main():
         parser.add_argument(f'--{name}', type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument('--framegen-model', type=lambda value: Path(value).resolve())
     parser.add_argument('--vela-framegen-shaders', type=lambda value: Path(value).resolve())
-    parser.add_argument('--version-code', default='720924')
+    parser.add_argument('--version-code', default='720927')
     args = parser.parse_args()
     if bool(args.framegen_model) != bool(args.vela_framegen_shaders):
         parser.error('Frame generation needs both --framegen-model and --vela-framegen-shaders')

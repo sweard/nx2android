@@ -154,7 +154,7 @@ struct Framegen {
         register_tensor(outputs[2],weights_words,"weights5",{1,weights_height,input_width,5});
     }
 
-    void init() {
+    void init(bool concurrent) {
         const auto path=sr.capture_root/"fg";
         open_graph(path/"mlfi_fused.bin");
         constexpr auto sample=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -186,8 +186,9 @@ struct Framegen {
         check(vkAllocateCommandBuffers(sr.dev,&cmd_info,&cb),"FG command buffer");
         VkFenceCreateInfo fence_info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         check(vkCreateFence(sr.dev,&fence_info,nullptr,&fence),"FG fence");
+        sr.htp_concurrent.store(concurrent);
         log(("FSR4 frame generation: loaded Vela HTP v81 fused network, " + std::to_string(input_width) +
-             "x" + std::to_string(input_height)).c_str());
+             "x" + std::to_string(input_height) + (concurrent ? ", concurrent dispatch" : ", serial dispatch")).c_str());
     }
 
     void ownership(const Runtime::Shared &tensor,VkAccessFlags access,bool enter) {
@@ -229,6 +230,9 @@ struct Framegen {
     }
 
     void record(const FsrFgInput &frame,FsrFgSubmit submit,FsrFgOutput &out) {
+        const bool concurrent=frame.concurrent!=0;
+        if(sr.htp_concurrent.exchange(concurrent)!=concurrent)
+            log(concurrent ? "FSR4 frame generation: concurrent dispatch" : "FSR4 frame generation: serial dispatch");
         const auto start=Clock::now();
         const bool pair=frame.interpolate && previous_ticket && frame.ticket==previous_ticket+1;
         const auto &current=history[frame.ticket%2];
@@ -254,16 +258,22 @@ struct Framegen {
         if(!pair) return;
         wait();
         out.pack_ms=Runtime::elapsed(start);
-        // Give the current upscale a bounded head start with the smaller graph. An overdue job only refreshes history.
-        const auto queue_start=Clock::now();
-        std::unique_lock htp_lock(sr.htp,std::defer_lock);
-        const bool ready=input_width==320 ? htp_lock.try_lock_for(std::chrono::milliseconds(8)) : htp_lock.try_lock();
-        out.htp_queue_ms=Runtime::elapsed(queue_start);
-        if(!ready) { out.busy=1; return; }
-        const auto htp_start=Clock::now();
-        QCHECK(sr.q.graphExecute(graph,&input,1,outputs,3,nullptr,nullptr));
-        out.htp_ms=Runtime::elapsed(htp_start);
-        htp_lock.unlock();
+        {
+            std::unique_lock serial_lock(sr.htp,std::defer_lock);
+            std::shared_lock concurrent_lock(sr.htp,std::defer_lock);
+            if(concurrent) concurrent_lock.lock();
+            else {
+                // Give the current upscale a bounded head start with the smaller graph.
+                const auto queue_start=Clock::now();
+                const bool ready=input_width==320 ? serial_lock.try_lock_for(std::chrono::milliseconds(8)) : serial_lock.try_lock();
+                out.htp_queue_ms=Runtime::elapsed(queue_start);
+                if(!ready) { out.busy=1; return; }
+            }
+            const auto htp_start=Clock::now();
+            sr.execute_graph(Runtime::HtpClient::FrameGeneration,graph,&input,outputs,3);
+            out.htp_ms=Runtime::elapsed(htp_start);
+        }
+        out.htp_overlaps=sr.htp_overlaps.load();
 
         begin();
         ownership(flow_words,VK_ACCESS_SHADER_READ_BIT,true);
@@ -302,7 +312,7 @@ int run_game_fsr4_fg(const FsrFgInput *input,FsrFgSubmit submit,FsrFgOutput *out
         if(!fg) {
             // Retain the trial's native buffers and context for this game process.
             fg=new Framegen(*active);
-            fg->init();
+            fg->init(input->concurrent!=0);
         }
         fg->record(*input,submit,*output);
         return 1;

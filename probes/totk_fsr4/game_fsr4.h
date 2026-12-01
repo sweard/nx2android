@@ -37,13 +37,14 @@ typedef struct {
     VkImage source;
     VkOffset3D crop[2];
     uint64_t ticket;
-    int interpolate;
+    int interpolate, concurrent;
 } FsrFgInput;
 
 typedef struct {
     VkImage image;
     VkImageView view;
     double pack_ms, htp_queue_ms, htp_ms;
+    uint64_t htp_overlaps;
     int busy;
 } FsrFgOutput;
 

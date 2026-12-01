@@ -6,7 +6,9 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
 #include <filesystem>
 #include <memory>
@@ -63,7 +65,12 @@ struct Runtime {
     struct Shared { VkBuffer buffer{}; VkDeviceMemory memory{}; VkDeviceAddress address{}; void *ptr{}; };
     void *(*alloc)(int,uint32_t,int){};
     int (*fd_of)(void*){};
-    std::timed_mutex htp;
+    // Shared access allows overlap while an exclusive job waits for in-flight calls to finish.
+    std::shared_timed_mutex htp;
+    std::atomic<bool> htp_concurrent{false};
+    enum class HtpClient : unsigned { SuperResolution=1, FrameGeneration=2 };
+    std::atomic<unsigned> htp_in_flight{0};
+    std::atomic<uint64_t> htp_overlaps{0};
     enum class JobState { Idle, Queued, Running, Ready, Failed };
     struct Job {
         Qnn_Tensor_t tensors[2]{};
@@ -234,14 +241,26 @@ struct Runtime {
         return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     }
 
+    void execute_graph(HtpClient client,Qnn_GraphHandle_t handle,const Qnn_Tensor_t *input,
+                       Qnn_Tensor_t *outputs,uint32_t count) {
+        const auto bit=static_cast<unsigned>(client);
+        if(htp_in_flight.fetch_or(bit)&~bit) htp_overlaps.fetch_add(1);
+        const auto result=q.graphExecute(handle,input,1,outputs,count,nullptr,nullptr);
+        htp_in_flight.fetch_and(~bit);
+        QCHECK(result);
+    }
+
     void infer(Job &job) {
         auto start=Clock::now();
         check(vkWaitForFences(dev,1,&job.fence,VK_TRUE,5000000000ull),"FSR4 pre-pass fence");
         job.fence_ms=elapsed(start);
         start=Clock::now();
         {
-            std::lock_guard lock(htp);
-            QCHECK(q.graphExecute(graph,&job.tensors[0],1,&job.tensors[1],1,nullptr,nullptr));
+            std::unique_lock serial_lock(htp,std::defer_lock);
+            std::shared_lock concurrent_lock(htp,std::defer_lock);
+            if(htp_concurrent.load()) concurrent_lock.lock();
+            else serial_lock.lock();
+            execute_graph(HtpClient::SuperResolution,graph,&job.tensors[0],&job.tensors[1],1);
         }
         job.htp_ms=elapsed(start);
     }
