@@ -1,0 +1,73 @@
+#version 450
+layout(local_size_x=8, local_size_y=8) in;
+layout(binding=0) uniform sampler2D scene_depth;
+layout(binding=1) uniform sampler2D object_ids;
+layout(binding=2, rg16f) uniform writeonly image2D output_motion;
+layout(binding=3, std140) uniform MotionParams {
+    mat4 previous_from_clip;
+    mat4 link_previous_from_clip;
+    vec4 viewport;
+    vec4 range_and_jitter;
+    uvec4 extent_and_flags;
+} params;
+layout(binding=4) uniform sampler2D current_color;
+layout(binding=5) uniform sampler2D previous_color;
+
+float luma(sampler2D source, vec2 p) {
+    vec3 c=textureLod(source,p/vec2(textureSize(source,0)),0.0).rgb;
+    return log2(1.0+dot(max(c,vec3(0)),vec3(0.2126,0.7152,0.0722)));
+}
+
+const vec2 offsets[5]=vec2[5](vec2(0),vec2(-2,0),vec2(2,0),vec2(0,-2),vec2(0,2));
+float residual(vec2 target, float sample_luma[5]) {
+    vec2 extent=vec2(params.extent_and_flags.xy);
+    if (any(lessThan(target,vec2(2.5))) || any(greaterThan(target,extent-2.5))) return 10.0;
+    float err=0.0;
+    for (int i=0;i<5;++i) err+=abs(sample_luma[i]-luma(previous_color,target+offsets[i]));
+    return err/5.0;
+}
+
+vec2 refine(vec2 p,vec2 predicted) {
+    float current_luma[5];
+    for (int i=0;i<5;++i) current_luma[i]=luma(current_color,p+offsets[i]);
+    float contrast=0.0;
+    for (int i=1;i<5;++i) contrast=max(contrast,abs(current_luma[i]-current_luma[0]));
+    if (contrast<0.025) return predicted;
+    vec2 start=p+predicted, best=start;
+    float base=residual(start,current_luma), score=base;
+    for (int step=4;step>=1;step/=2) {
+        vec2 center=best;
+        for (int y=-1;y<=1;++y) for (int x=-1;x<=1;++x) {
+            if (x==0 && y==0) continue;
+            vec2 candidate=center+vec2(x,y)*step;
+            float error=residual(candidate,current_luma)+0.0025*length(candidate-start);
+            if (error<score) { score=error; best=candidate; }
+        }
+    }
+    return base-score>0.012 ? best-p : predicted;
+}
+
+void main() {
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(params.extent_and_flags.xy)))) return;
+    vec2 motion=vec2(0);
+    float depth=texelFetch(scene_depth,p,0).r;
+    vec2 current=vec2(p)+0.5-params.range_and_jitter.zw;
+    vec2 xy=2.0*(current-params.viewport.xy)/params.viewport.zw-1.0;
+    float z=2.0*(depth-params.range_and_jitter.x)/(params.range_and_jitter.y-params.range_and_jitter.x)-1.0;
+    bool has_ids=(params.extent_and_flags.z&1u)!=0;
+    bool has_link=(params.extent_and_flags.z&2u)!=0;
+    float object_class=has_ids ? texelFetch(object_ids,p,0).g : 0.0;
+    bool link=has_link && object_class > 0.965;
+    if (params.extent_and_flags.w==0 && depth>1e-5 && depth<0.999999) {
+        mat4 projection=link ? params.link_previous_from_clip : params.previous_from_clip;
+        vec4 expected=projection*vec4(xy,z,1.0);
+        if (expected.w>1e-5) {
+            vec2 window=params.viewport.xy+(expected.xy/expected.w*0.5+0.5)*params.viewport.zw;
+            motion=clamp(window-current,vec2(-2048),vec2(2048));
+        }
+    }
+    if (params.extent_and_flags.w==0 && object_class>0.25 && depth>1e-5 && depth<0.999999)
+        motion=refine(vec2(p)+0.5,motion);
+    imageStore(output_motion,p,vec4(motion,0,0));
+}

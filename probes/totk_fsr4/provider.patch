@@ -1,0 +1,194 @@
+--- a/native/fsr411-recorder.hpp
++++ b/native/fsr411-recorder.hpp
+@@ -48,6 +48,13 @@
+ // part: 0 the whole frame, 1 HEAD (pre + border_0 + HTP kick) after a TAIL, 4 HEAD without a TAIL (zero-length stamps for passes 2..26),
+ // 2 TAIL of the previous frame (passes 2..26, its constants), 3 only the TAIL's history/recurrent/reprojected layout transitions
++struct AndroidHtpPass {
++    VkDeviceAddress input, output;
++    VkCommandBuffer (*execute)(VkCommandBuffer);
++    int exact_case;
++};
++inline thread_local AndroidHtpPass* android_htp = nullptr;
++
+ inline void record_fsr411_frame(
+-    VkCommandBuffer command_buffer, VkPipelineLayout pipeline_layout,
++    VkCommandBuffer& command_buffer, VkPipelineLayout pipeline_layout,
+     std::span<const VkPipeline> pipelines,
+     const std::array<VkDeviceAddress,3>& descriptor_addresses,
+@@ -108,8 +115,11 @@
+                                 VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT;
+     }
+-    bind_descriptor_buffers(command_buffer,3,bindings.data());
+-    const uint32_t indices[]{0,1,2}; const VkDeviceSize offsets[]{0,0,0};
+-    set_descriptor_offsets(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_layout,0,3,indices,offsets);
+-    bind_embedded_samplers(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_layout,3);
++    const auto bind = [&] {
++        bind_descriptor_buffers(command_buffer,3,bindings.data());
++        const uint32_t indices[]{0,1,2}; const VkDeviceSize offsets[]{0,0,0};
++        set_descriptor_offsets(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_layout,0,3,indices,offsets);
++        bind_embedded_samplers(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline_layout,3);
++    };
++    bind();
+     const uint32_t i0=part==2 ? 2u : 0u, i1=(part==1 || part==4) ? 2u : 27u;
+     // Slim HEAD (no X0, no border_0) / slim TAIL (no fallback block, K2b on the other k1 slot); see fv_npu.hpp fp_allow()
+@@ -117,4 +127,13 @@
+     if(fvb && part!=2) fvb->fp_prev_head=false;
+     for (uint32_t i=i0;i<i1;++i) {
++        if (android_htp && i == 2) {
++            if (part==0) {
++                command_buffer = android_htp->execute(command_buffer);
++                bind();
++            }
++            i = 26;
++        }
++        if (android_htp && i == 1) continue;
++
+         if (i==26) tail_layouts(!fx);
+         if(fvb && i==2) fv_ind=part==2 ? fvb->tail_net(command_buffer) : fvb->before_net(command_buffer,fv_sadr);
+@@ -141,4 +160,13 @@
+             std::fprintf(stderr,"Vela pre: dispatch %ux%u groups (%s) for output %ux%u\n",groups[0],groups[1],pre_wg ? "half group rows" : "full grid",width,height); } }
+         const bool split=(i==26 && post_k2!=VK_NULL_HANDLE);
++        if (android_htp && i==26) {
++            if (!split) throw std::runtime_error("Android HTP requires the K2 split post");
++            const VkDeviceAddress k1=android_htp->output;
++            const uint32_t p6[]{push[0],push[1],push[2],push[3],uint32_t(k1),uint32_t(k1>>32)};
++            vkCmdBindPipeline(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,post_k2);
++            vkCmdPushConstants(command_buffer,pipeline_layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(p6),p6);
++            vkCmdDispatch(command_buffer,groups[0],groups[1],1);
++            continue;
++        }
+         if(split){ const bool kh=fv_ind && fvb && fvb->k1h_frame;   // K1 (fallback only) and K2b always use the scratch InterBuf; K2a the HTP k1 slot of N-1
+             const VkDeviceAddress ia=inter_address;
+@@ -169,5 +197,5 @@
+         }
+         vkCmdBindPipeline(command_buffer,VK_PIPELINE_BIND_POINT_COMPUTE,pipelines[i]);
+-        if(i==0){ const VkDeviceAddress pd0=fvb?fvb->pf_din():0; if(!pd0) fp_hs=false; const VkDeviceAddress pd=pd0 | (fp_hs ? 1u : 0u);   // Bit 0 = pre skips X0
++        if(i==0){ const VkDeviceAddress pd0=fvb?fvb->pf_din():0; if(!pd0) fp_hs=false; const VkDeviceAddress pd=android_htp ? android_htp->input : pd0 | (fp_hs ? 1u : 0u);   // Bit 0 = pre skips X0
+             if(fvb && (part==1 || part==4)) { fvb->fp_prev_head=fp_hs; if(fp_hs) ++fvb->fp_heads; fvb->fp_say(fp_hs); }   // pass-01 (fused) always gets 24 bytes; 0 = no HTP-input store
+             std::array<uint32_t,6> q6{push[0],push[1],push[2],push[3],uint32_t(pd),uint32_t(pd>>32)};
+--- a/native/quality-context.hpp
++++ b/native/quality-context.hpp
+@@ -301,4 +301,6 @@
+     Image dl_mv{}; int fx_lat = 0;   // MV copy for the exact-mode TAIL; which of images[0]/[1] holds the latest history
+     Image dl_cc{}, dl_dup{}; bool dl_open = false;   // Colour copy (TAIL reads colour(N-1)), kept output of the exact-mode entry frame
++    std::array<Image,6> android_copies{};
++    Image android_color{};
+     bool nms_inputs = false;
+     bool external_exposure = false;
+@@ -450,4 +452,5 @@
+         for (auto& b : buffers) destroy_buffer(device,b);
+         if(x_inter.buffer) destroy_buffer(device,x_inter);
++        for(auto &copy:android_copies) if(copy.image) destroy_image(device,copy);
+         if(dl_mv.image) destroy_image(device,dl_mv); if(dl_cc.image) destroy_image(device,dl_cc); if(dl_dup.image) destroy_image(device,dl_dup); if(u15_mid.image) destroy_image(device,u15_mid);
+     }
+@@ -569,4 +572,5 @@
+         return native_mixed_dot ? "native-mixed-dot" : "portable-int8";
+     }
++    bool android_htp_compatible() const { return x_pre_fused && x_k1h_ok && x_split && x_k2; }
+     QualityContext(const QualityContext&) = delete;
+     QualityContext& operator=(const QualityContext&) = delete;
+@@ -992,5 +996,5 @@
+     // External views must outlive GPU completion. Sampled inputs are READ_ONLY,
+     // output is GENERAL. Input dimensions are selected by each dispatch.
+-    void record(VkCommandBuffer command_buffer, Image color, Image depth,
++    void record(VkCommandBuffer& command_buffer, Image color, Image depth,
+                 Image motion, Image exposure_image, Image output,
+                 OptimizedConstants main_constants) {
+@@ -1068,4 +1072,5 @@
+         if(fv_bridge) fv_bridge->fp_pre=x_pre_fpx && pipelines[0]==x_pre_fpx;   // X0-flag prepass
+         if(fv_bridge) fv_bridge->k1h_want=x_k1h_ok && x_split && x_k2 && pipelines[26]==x_k1;   // Colour variants / other presets: network graph
++        Image &dl_cc=fsr4::android_htp ? android_color : this->dl_cc;
+         int dl_case=0;
+         const auto dl_match=[](const Image& a,const Image& b){ return a.image && a.format==b.format && a.width==b.width && a.height==b.height; };
+@@ -1077,8 +1082,18 @@
+                 vela_fill_w==main_constants.width_lr && vela_fill_h==main_constants.height_lr, dl_match(dl_cc,color), dl_match(dl_dup,output));
+         }
+-        if(dl_open && dl_case!=1 && dl_case!=2) dl_case=-1;   // a HEAD is open but no TAIL follows (bridge gone): layout transitions only
+-        const auto dl_make=[&](Image& im,const Image& like){ if(dl_match(im,like)) return; vkDeviceWaitIdle(device); if(im.image) destroy_image(device,im);
++        if(fsr4::android_htp) dl_case=fsr4::android_htp->exact_case;
++        const bool android_drop=fsr4::android_htp && dl_open && dl_case!=1;
++        if(!fsr4::android_htp && dl_open && dl_case!=1 && dl_case!=2) dl_case=-1;   // a HEAD is open but no TAIL follows (bridge gone): layout transitions only
++        const auto dl_make=[&](Image& im,const Image& like){ if(dl_match(im,like)) return; if(im.image) { vkDeviceWaitIdle(device); destroy_image(device,im); }
+             im=create_image(physical_device,device,like.width,like.height,like.format,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT); };
+-        if(dl_case==3 || dl_case==1) dl_make(dl_cc,color);
++        const bool dl_head=dl_case==1 || dl_case==3 || dl_case==5;
++        if(dl_head && fsr4::android_htp) {
++            auto next=std::find_if(android_copies.begin(),android_copies.end(),[&](const Image &im){ return dl_match(im,color); });
++            if(next==android_copies.end())
++                next=std::find_if(android_copies.begin(),android_copies.end(),[](const Image &im){ return !im.image; });
++            if(next==android_copies.end()) next=android_copies.begin();
++            dl_make(*next,color);
++            dl_cc=*next;
++        } else if(dl_head) dl_make(dl_cc,color);
+         if(fx && (dl_case==3 || dl_case==1)) dl_make(dl_mv,motion);   // MV copy for the exact-mode TAIL
+         if(dl_case==4) dl_make(dl_dup,output);
+@@ -1207,5 +1222,5 @@
+         bool dl_reset=false;
+         vp_ts(1);
+-        if(dl_case==1 || dl_case==2 || dl_case==-1) {   // TAIL of frame N-1 (constants slot N-1, post tables of this slot), or its transitions
++        if(dl_case==1 || dl_case==2 || dl_case==-1 || android_drop) {   // TAIL of frame N-1 (constants slot N-1, post tables of this slot), or its transitions
+             if(profile_queries) { vkCmdResetQueryPool(command_buffer,profile_queries,profile_base,profile_query_count); dl_reset=true; }
+             std::array<VkDeviceAddress,3> ad{}; for(size_t i=0;i<3;++i) ad[i]=buffer_address(frame.descriptors[i]);
+@@ -1232,5 +1247,5 @@
+                 VK_PIPELINE_STAGE_2_COPY_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_ACCESS_2_MEMORY_READ_BIT|VK_ACCESS_2_MEMORY_WRITE_BIT);
+         }
+-        if (vela_opt_barriers && (dl_case==1 || dl_case==3)) {
++        if (vela_opt_barriers && dl_head) {
+             VkImageMemoryBarrier2 preB[4]{}; uint32_t pn = 0;
+             auto addIB = [&](VkImageMemoryBarrier2* arr, uint32_t& cnt, VkImage im, VkImageLayout ol, VkImageLayout nl,
+@@ -1244,10 +1259,10 @@
+             addIB(preB, pn, color.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   extStg, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+-            addIB(preB, pn, dl_cc.image, dl_case==3 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++            addIB(preB, pn, dl_cc.image, dl_case!=1 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+             if (fx) {
+                 addIB(preB, pn, motion.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       extStg, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+-                addIB(preB, pn, dl_mv.image, dl_case==3 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++                addIB(preB, pn, dl_mv.image, dl_case!=1 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+             }
+@@ -1274,8 +1289,8 @@
+             dispatch.cmd_pipeline_barrier2(command_buffer, &dp);
+         } else {
+-            if(dl_case==1 || dl_case==3) {   // colour(N) -> dl_cc for TAIL(N) in the next frame (same format and extent: bit-exact sampling)
++            if(dl_head) {   // colour(N) -> dl_cc for TAIL(N) in the next frame (same format and extent: bit-exact sampling)
+                 image_barrier(dispatch.cmd_pipeline_barrier2,command_buffer,color.image,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_ACCESS_2_MEMORY_WRITE_BIT,VK_PIPELINE_STAGE_2_COPY_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
+-                image_barrier(dispatch.cmd_pipeline_barrier2,command_buffer,dl_cc.image,dl_case==3 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                image_barrier(dispatch.cmd_pipeline_barrier2,command_buffer,dl_cc.image,dl_case!=1 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,VK_PIPELINE_STAGE_2_COPY_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                 VkImageCopy c{}; c.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}; c.dstSubresource=c.srcSubresource; c.extent={color.width,color.height,1};
+@@ -1286,8 +1301,8 @@
+                     VK_PIPELINE_STAGE_2_COPY_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+             }
+-            if(fx && (dl_case==1 || dl_case==3)) {   // MV(N) -> dl_mv (as colour -> dl_cc) for TAIL(N) in the next frame (same format and extent: bit-exact sampling)
++            if(fx && dl_head) {   // MV(N) -> dl_mv (as colour -> dl_cc) for TAIL(N) in the next frame (same format and extent: bit-exact sampling)
+                 image_barrier(dispatch.cmd_pipeline_barrier2,command_buffer,motion.image,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_ACCESS_2_MEMORY_WRITE_BIT,VK_PIPELINE_STAGE_2_COPY_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
+-                image_barrier(dispatch.cmd_pipeline_barrier2,command_buffer,dl_mv.image,dl_case==3 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++                image_barrier(dispatch.cmd_pipeline_barrier2,command_buffer,dl_mv.image,dl_case!=1 ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,VK_PIPELINE_STAGE_2_COPY_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                 VkImageCopy c{}; c.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}; c.dstSubresource=c.srcSubresource; c.extent={motion.width,motion.height,1};
+@@ -1431,5 +1446,5 @@
+             dispatch.cmd_pipeline_barrier2,dispatch.cmd_write_timestamp2,
+             x_split && pipelines[26]==x_k1 ? x_k2 : VK_NULL_HANDLE, x_inter.buffer ? buffer_address(x_inter) : 0,
+-            fv_bridge,buffer_address(scratch),dl_case==1 ? 1 : dl_case==3 ? 4 : 0,fx,(x_u15==1 || x_u15==2) ? 14u : 0u,x_pre_wg && pipelines[0]==x_pre_wg,
++            fv_bridge,buffer_address(scratch),dl_case==1 ? 1 : dl_head ? 4 : 0,fx,(x_u15==1 || x_u15==2) ? 14u : 0u,x_pre_wg && pipelines[0]==x_pre_wg,
+             vela_opt_barriers, vp_det ? vela_prof_pool : VK_NULL_HANDLE, vprof_base);
+         else fsr4::record_quality_frame(command_buffer,pipeline_layout,std::span<const VkPipeline>(pipelines).first(kPasses.size()),addresses,
+@@ -1438,5 +1453,5 @@
+             main_constants.width,main_constants.height,dispatch.cmd_pipeline_barrier2,
+             dispatch.cmd_write_timestamp2);
+-        if(dl_case==1 || dl_case==3) dl_open=true;
++        if(dl_head) dl_open=true;
+         if(fx && dl_case!=1 && dl_case!=3) fx_lat^=1;   // This call's K2 (FULL frame) wrote O
+         if(dl_case==4) {   // Keep the entry frame's output (shown again by the first HEAD frame)
+@@ -1482,5 +1497,5 @@
+         }
+         if (vp_det) {
+-            if (dl_case != 1 && dl_case != 3) vp_ts(11);
++            if (!dl_head) vp_ts(11);
+             dispatch.cmd_write_timestamp2(command_buffer, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, vela_prof_pool, vprof_base + 14u);
+         } else if (vp_tot_only) {
