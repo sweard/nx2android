@@ -1,0 +1,40 @@
+tests/test_vk_present_timing.py
+  s_c9179c937da87d::t_d4e6f36c623bb1 115-116,146-150,176-178
+  s_c9179c937da87d::t_efafce63151132 132,206-209
+nxnative/dm/android/gfx_vk_present.c
+  s_c9179c937da87d::t_efafce63151132 1708-1711
+  s_c9179c937da87d::t_d4e6f36c623bb1 1624,1626,1641-1642,1660-1661,1679,1758
+nxnative/dm/android/gfx_vk_lsfg.h
+  s_c9179c937da87d::t_d4e6f36c623bb1 9
+tests/test_lsfg_resource_retry.py
+  s_17698609158b2c::t_5cd18f04b41354 1-77
+nxnative/dm/android/gfx_vk_lsfg.c
+  s_c9179c937da87d::t_d4e6f36c623bb1 14,72-80,246,651-660,663-675,678,683,692,698,702-705
+  s_17698609158b2c::t_5cd18f04b41354 661-662
+docs/ARCHITECTURE.md
+  s_17698609158b2c::t_5cd18f04b41354 464-465
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f0d01cc59ac10054c39de829afa004368b30d40a",
+  "prompts": {},
+  "sessions": {
+    "s_17698609158b2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21684-c513-7330-b092-110151a8f8a2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c9179c937da87d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a21684-c513-7330-b092-110151a8f8a2",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
