@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 
 def prepare(dm, destination):
     prefix = 'nxnative/dm/'
-    patches = [HERE / name for name in ('host.patch', 'settings.patch', 'framegen.patch')]
+    patches = [HERE / name for name in ('host.patch', 'settings.patch', 'framegen.patch', 'framegen-menu.patch')]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         files = {'android/gfx_vk_exec.c', 'android/overlay_theme.c'}
