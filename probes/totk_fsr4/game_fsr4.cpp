@@ -8,7 +8,6 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <mutex>
-#include <shared_mutex>
 #include <thread>
 #include <filesystem>
 #include <memory>
@@ -65,12 +64,6 @@ struct Runtime {
     struct Shared { VkBuffer buffer{}; VkDeviceMemory memory{}; VkDeviceAddress address{}; void *ptr{}; };
     void *(*alloc)(int,uint32_t,int){};
     int (*fd_of)(void*){};
-    // Shared access allows overlap while an exclusive job waits for in-flight calls to finish.
-    std::shared_timed_mutex htp;
-    std::atomic<bool> htp_concurrent{false};
-    enum class HtpClient : unsigned { SuperResolution=1, FrameGeneration=2 };
-    std::atomic<unsigned> htp_in_flight{0};
-    std::atomic<uint64_t> htp_overlaps{0};
     enum class JobState { Idle, Queued, Running, Ready, Failed };
     struct Job {
         Qnn_Tensor_t tensors[2]{};
@@ -133,7 +126,7 @@ struct Runtime {
         if(!s.address) throw std::runtime_error("DMA-BUF has no device address");
     }
 
-    void open_htp(const std::filesystem::path &root) {
+    void open_htp() {
         Dl_info di{};
         if(!dladdr(reinterpret_cast<const void *>(&log),&di) || !di.dli_fname)
             throw std::runtime_error("QNN native library directory unavailable");
@@ -157,7 +150,7 @@ struct Runtime {
         if(!count) throw std::runtime_error("no QNN system provider");
         system=systems[0]->QNN_SYSTEM_INTERFACE_VER_NAME;
 
-        model=fsr4core::read_bytes(root/"nf4_k1h.bin");
+        model=fsr4core::read_bytes(capture_root/"nf4_k1h.bin");
         QnnSystemContext_Handle_t metadata{};
         QCHECK(system.systemContextCreate(&metadata));
         const QnnSystemContext_BinaryInfo_t *info{};
@@ -241,27 +234,12 @@ struct Runtime {
         return std::chrono::duration<double,std::milli>(Clock::now()-start).count();
     }
 
-    void execute_graph(HtpClient client,Qnn_GraphHandle_t handle,const Qnn_Tensor_t *input,
-                       Qnn_Tensor_t *outputs,uint32_t count) {
-        const auto bit=static_cast<unsigned>(client);
-        if(htp_in_flight.fetch_or(bit)&~bit) htp_overlaps.fetch_add(1);
-        const auto result=q.graphExecute(handle,input,1,outputs,count,nullptr,nullptr);
-        htp_in_flight.fetch_and(~bit);
-        QCHECK(result);
-    }
-
     void infer(Job &job) {
         auto start=Clock::now();
         check(vkWaitForFences(dev,1,&job.fence,VK_TRUE,5000000000ull),"FSR4 pre-pass fence");
         job.fence_ms=elapsed(start);
         start=Clock::now();
-        {
-            std::unique_lock serial_lock(htp,std::defer_lock);
-            std::shared_lock concurrent_lock(htp,std::defer_lock);
-            if(htp_concurrent.load()) concurrent_lock.lock();
-            else serial_lock.lock();
-            execute_graph(HtpClient::SuperResolution,graph,&job.tensors[0],&job.tensors[1],1);
-        }
+        QCHECK(q.graphExecute(graph,&job.tensors[0],1,&job.tensors[1],1,nullptr,nullptr));
         job.htp_ms=elapsed(start);
     }
 
@@ -512,8 +490,7 @@ struct Runtime {
     void record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait_queue,FsrStats &stats);
 };
 std::atomic<Runtime *> runtime;
-// Either the first eligible scene or the first window frame can arrive first.
-Runtime *shared_runtime(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
+Runtime *upscaler_runtime(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
                         PFN_vkGetInstanceProcAddr gipa,PFN_vkGetDeviceProcAddr gdpa,const char *root) {
     static Runtime *const active=[&] {
         init_vk(instance,device,gipa,gdpa);
@@ -521,7 +498,7 @@ Runtime *shared_runtime(VkInstance instance,VkPhysicalDevice physical,VkDevice d
         state->capture_root=root;
         state->pd=physical; state->dev=device; state->family=family;
         state->get_device_proc_addr=gdpa;
-        state->open_htp(state->capture_root);
+        state->open_htp();
         state->init_motion(state->capture_root);
         runtime.store(state.get());
         return state.release();
@@ -620,24 +597,12 @@ void Runtime::record(const FsrScene &scene,VkCommandBuffer &cb,FsrWaitQueue wait
 } // namespace
 
 extern "C" __attribute__((visibility("default")))
-int prepare_game_fsr4_fg(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
-                         PFN_vkGetInstanceProcAddr gipa,PFN_vkGetDeviceProcAddr gdpa,const char *root) {
-    try {
-        shared_runtime(instance,physical,device,family,gipa,gdpa,root);
-        return 1;
-    } catch(const std::exception &error) {
-        log(error.what());
-        return 0;
-    }
-}
-
-extern "C" __attribute__((visibility("default")))
 int run_game_fsr4(VkInstance instance,VkPhysicalDevice physical,VkDevice device,uint32_t family,
                   PFN_vkGetInstanceProcAddr gipa,PFN_vkGetDeviceProcAddr gdpa,
                   const char *root,const FsrScene *scene,VkCommandBuffer *cb,FsrFlush flush,
                   FsrWaitQueue wait_queue,FsrStats *stats) {
     try {
-        Runtime *active=shared_runtime(instance,physical,device,family,gipa,gdpa,root);
+        Runtime *active=upscaler_runtime(instance,physical,device,family,gipa,gdpa,root);
         active->flush=flush;
         active->record(*scene,*cb,wait_queue,*stats);
         return 1;
@@ -646,5 +611,3 @@ int run_game_fsr4(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
         return 0;
     }
 }
-
-#include "game_framegen.inc"

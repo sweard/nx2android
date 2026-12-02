@@ -253,8 +253,7 @@ DM_THR	str		debug	?	main.c
 DM_THRCPU	str		debug,ios	?	memstat.m	
 DM_TIME_OFFSET	str		debug	start	hle_time.c	the user clocks run that many seconds from the device's time (a test jumps to the next day or hour without changing the device's clock); the steady clock is unchanged
 DM_TOTK_FSR4	int	0	debug	live	front_android.c	Tears of the Kingdom 1.4.3: 0 off, 1 synchronous, 2 asynchronous before a saved menu choice
-DM_TOTK_FSR4_FG	bool	0	debug	live	front_android.c	Tears of the Kingdom 1.4.3: route the Frame generation switch to the FSR4 ML backend
-DM_TOTK_FSR4_FG_CONCURRENT	bool	1	debug	start	front_android.c	Tears of the Kingdom 1.4.3: 0 for serial dispatch before a saved menu choice
+DM_TOTK_FSR4_FG	bool	0	debug	start	front_android.c	retired; used only to avoid enabling LSFG when migrating old saves that selected FSR4 interpolation
 DM_TOTK_FSR4_FRAMELOG	bool	0	debug	live	gfx_vk_exec_state.inc	Tears of the Kingdom 1.4.3: log each eligible upscaling input and result
 DM_TOUCH	int		profile	start	front_android.c	1 = this game is touch-only: it starts with the gamepad hidden (Show gamepad off), so every touch goes to the game's touch screen and only the menu button answers; the player's own Show gamepad switch is saved and wins from then on
 DM_TOUCH_DOCKED	str		profile	start	hle_touch.c	touch in docked mode: "screen" = the screen's points, "pixels" = the game's pixels; unset = no touch when docked

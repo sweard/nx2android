@@ -15,12 +15,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('bridge-ndk', 'vulkan-headers', 'vela-provider', 'qnn-sdk', 'qnn-runtime'):
         parser.add_argument('--' + name, type=Path, required=True)
-    parser.add_argument('--framegen-model', type=Path)
-    parser.add_argument('--vela-framegen-shaders', type=Path)
     parser.add_argument('--out', type=Path, default=paths.user_dir() / 'runtimes/totk-fsr4')
     args = parser.parse_args()
-    if bool(args.framegen_model) != bool(args.vela_framegen_shaders):
-        parser.error('Frame generation needs both --framegen-model and --vela-framegen-shaders')
     if args.out.exists():
         parser.error(f'The output already exists: {args.out}')
     args.out.parent.mkdir(parents=True, exist_ok=True)

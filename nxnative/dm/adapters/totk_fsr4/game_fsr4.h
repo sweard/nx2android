@@ -31,23 +31,3 @@ typedef VkResult (*FsrWaitQueue)(void);
 typedef int (*FsrRun)(VkInstance, VkPhysicalDevice, VkDevice, uint32_t,
                       PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr,
                       const char *, const FsrScene *, VkCommandBuffer *, FsrFlush, FsrWaitQueue, FsrStats *);
-
-typedef int (*FsrFgPrepare)(VkInstance, VkPhysicalDevice, VkDevice, uint32_t,
-                            PFN_vkGetInstanceProcAddr, PFN_vkGetDeviceProcAddr, const char *);
-typedef VkResult (*FsrFgSubmit)(VkCommandBuffer, VkFence);
-typedef struct {
-    VkImage source;
-    VkOffset3D crop[2];
-    uint64_t ticket;
-    int interpolate, concurrent;
-} FsrFgInput;
-
-typedef struct {
-    VkImage image;
-    VkImageView view;
-    double pack_ms, htp_queue_ms, htp_ms;
-    uint64_t htp_overlaps;
-    int busy;
-} FsrFgOutput;
-
-typedef int (*FsrFgRun)(const FsrFgInput *, FsrFgSubmit, FsrFgOutput *);

@@ -70,21 +70,24 @@ static void totk_fsr_draw(uint64_t vertex, uint64_t fragment) {
     if (S.ncol<4 || S.dfmt!=VK_FORMAT_D32_SFLOAT || !P_att[8].im || !P_att[5].im ||
         P_att[5].fmt!=VK_FORMAT_B10G11R11_UFLOAT_PACK32 || S.pass_w<960 || S.pass_h<540) return;
 
-    if (vertex==0xa64ac59e405f5703ull && f_now.depth!=S.rt_dep.serial) {
+    const int link_vertex=vertex==0x79914e5159677c9full;
+    // Some G-buffer views draw Link with the same camera block without drawing the scene anchor.
+    if ((vertex==0xa64ac59e405f5703ull && f_now.depth!=S.rt_dep.serial) || (link_vertex && !f_now.depth)) {
         const p_bind_buf *camera=&S.ubo[0][1];
-        if (camera->size!=0x940 || !vk_pool_of(camera->addr,112)) return;
-        f_now.depth=S.rt_dep.serial;
-        f_now.light=S.rt_col[5].serial;
-        f_now.width=S.pass_w; f_now.height=S.pass_h;
-        f_now.object_ids=P_att[0].im;
-        vk_ubd_read(camera->addr+48,64,(uint8_t *)f_now.camera);
-        memcpy(f_now.vp,S.vp[0],4*sizeof(float));
-        if (!f_now.vp[2] && !f_now.vp[3]) { f_now.vp[2]=S.pass_w; f_now.vp[3]=S.pass_h; }
-        if (g_lower_left && !g_flipy) { f_now.vp[1]=S.pass_h-f_now.vp[1]; f_now.vp[3]=-f_now.vp[3]; }
-        else if (!g_lower_left && g_flipy) { f_now.vp[1]+=f_now.vp[3]; f_now.vp[3]=-f_now.vp[3]; }
-        f_now.vp[4]=S.dnear; f_now.vp[5]=S.dfar;
+        if (camera->size==0x940 && vk_pool_of(camera->addr,112)) {
+            f_now.depth=S.rt_dep.serial;
+            f_now.light=S.rt_col[5].serial;
+            f_now.width=S.pass_w; f_now.height=S.pass_h;
+            f_now.object_ids=P_att[0].im;
+            vk_ubd_read(camera->addr+48,64,(uint8_t *)f_now.camera);
+            memcpy(f_now.vp,S.vp[0],4*sizeof(float));
+            if (!f_now.vp[2] && !f_now.vp[3]) { f_now.vp[2]=S.pass_w; f_now.vp[3]=S.pass_h; }
+            if (g_lower_left && !g_flipy) { f_now.vp[1]=S.pass_h-f_now.vp[1]; f_now.vp[3]=-f_now.vp[3]; }
+            else if (!g_lower_left && g_flipy) { f_now.vp[1]+=f_now.vp[3]; f_now.vp[3]=-f_now.vp[3]; }
+            f_now.vp[4]=S.dnear; f_now.vp[5]=S.dfar;
+        }
     }
-    if (vertex!=0x79914e5159677c9full || !S.ds.dw || !S.ds.dt || f_now.link_addr) return;
+    if (!link_vertex || !S.ds.dw || !S.ds.dt || f_now.link_addr) return;
     const p_bind_buf *bones=&S.ubo[0][2], *place=&S.ubo[0][4];
     if (bones->size!=4656 || place->size!=256 ||
         !vk_pool_of(bones->addr,48) || !vk_pool_of(place->addr+112,16)) return;

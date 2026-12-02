@@ -14,6 +14,7 @@
 import json, os, shutil, time
 from pathlib import Path
 
+from nxnative.dm.android.apk.fsr4_config import PAYLOAD_FILES
 from porter.upstream import settings_registry
 
 MANIFEST = 'nx2a-data.json'
@@ -69,10 +70,16 @@ def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, 
     if tmp.exists(): shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
     n = b = 0
-    for what, src, sub in (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'), ('the system data', sysdata, 'sysdata'), ('FSR4 models and shaders', fsr4, 'fsr4')):
+    for what, src, sub in (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'), ('the system data', sysdata, 'sysdata')):
         if not src: continue
         if progress: progress(what)
         dn, db = link_tree(src, tmp / sub); n += dn; b += db
+    if fsr4:
+        if progress: progress('FSR4 upscaling model and shaders')
+        for name in PAYLOAD_FILES:
+            src = fsr4 / name
+            link_or_copy(src, tmp / 'fsr4' / name)
+            n += 1; b += src.stat().st_size
     if shaders: link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size   # none for an OpenGL ES game
     for name, src in (files or {}).items(): shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
     rows = [f'# Written by nx2android\'s porter for {profile.name} ({profile.id}); KEY=VALUE per line, read by the app at launch',

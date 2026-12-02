@@ -1,0 +1,184 @@
+--- a/nxnative/dm/android/front_android.c
++++ b/nxnative/dm/android/front_android.c
+@@ -204,12 +204,17 @@
+ // FPS_OPTS_END
+ int dm_fps_opts(void) { return atomic_load(&g_fps_opts); }   // gfx_vk_present.c: the counter's options, packed (fpso_*)
++static int saved_lsfg_enabled(int backend, int legacy_enabled) {
++    if (backend >= 0) return backend == 1;   // 0 was Off, 1 was LSFG, 2 was the removed backend
++    const char *legacy_fsr = getenv("DM_TOTK_FSR4_FG");
++    return legacy_enabled && !(legacy_fsr && !strcmp(legacy_fsr, "1"));
++}
+ static void settings_load(const char *checkpoint) {
+     char p[600]; snprintf(p, sizeof p, "%s/settings.txt", g_root); FILE *f = fopen(checkpoint ? checkpoint : p, "r"); char line[128];
+-    int seen_overlay = 0;
++    int seen_overlay = 0, legacy_framegen = 0, backend = -1;
+     if (checkpoint && !f) return;
+     if (checkpoint) {
+         atomic_store(&g_set_sr, 0); atomic_store(&g_set_sharp, 0); atomic_store(&g_set_zone, 0);
+         atomic_store(&g_set_overlay, 1); atomic_store(&g_set_rumble, 1); atomic_store(&g_set_fps, 0);
+-        atomic_store(&g_set_framegen, 0); atomic_store(&g_set_fg_target, 60);
++        atomic_store(&g_set_fg_target, 60);
+         atomic_store(&g_set_fsr4, -1);
+         atomic_store(&g_set_fsr4_fast, -1);
+@@ -222,5 +227,6 @@
+         else if (sscanf(line, "fsr4=%d", &v) == 1 && (v == 0 || v == 1)) atomic_store(&g_set_fsr4, v);
+         else if (sscanf(line, "fsr4_fast=%d", &v) == 1 && (v == 0 || v == 1)) atomic_store(&g_set_fsr4_fast, v);
+-        else if (sscanf(line, "framegen=%d", &v) == 1) atomic_store(&g_set_framegen, v != 0);
++        else if (sscanf(line, "framegen_backend=%d", &v) == 1 && v >= 0 && v <= 2) backend = v;
++        else if (sscanf(line, "framegen=%d", &v) == 1) legacy_framegen = v != 0;
+         else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 90 ? 0 : 60);   // migrate the old 90 fps choice to no cap
+         else if (fps_opt_parse(line)) {}
+@@ -247,4 +253,5 @@
+     }
+     if (f) fclose(f);
++    atomic_store(&g_set_framegen, saved_lsfg_enabled(backend, legacy_framegen));
+     // A touch-only game's profile (DM_TOUCH): until the player sets Show gamepad themselves, the game starts with the gamepad hidden, so with dm_overlay_visible() == 2
+     // every touch goes to the game's touch screen and only the menu button answers. The player's own switch is saved and wins on the next start.
+@@ -263,5 +270,6 @@
+     int fast = atomic_load(&g_set_fsr4_fast);
+     if (fast >= 0) fprintf(f, "fsr4_fast=%d\n", fast);
+-    fprintf(f, "framegen=%d\nframegen_target=%d\n", atomic_load(&g_set_framegen), atomic_load(&g_set_fg_target));
++    int lsfg = atomic_load(&g_set_framegen);
++    fprintf(f, "framegen_backend=%d\nframegen=%d\nframegen_target=%d\n", lsfg, lsfg, atomic_load(&g_set_fg_target));
+     for (int l = 0; l < 2; l++) for (int i = 0; i < OV_N; i++) {
+         _Atomic int *c = g_cust[0][l][i]; int x = atomic_load(&c[0]), y = atomic_load(&c[1]), z = atomic_load(&c[2]), hid = atomic_load(&c[3]);
+@@ -806,11 +814,19 @@
+     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
+     int lossless = vk_lsfg_available(), tab = atomic_load(&g_menu_tab);
+-    return atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
+-           (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
+-           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | pad_labels() << 28 |
+-           (lossless && atomic_load(&g_set_framegen)) << OVM_FRAMEGEN_BIT | lossless << OVM_FG_AVAILABLE_BIT |
+-           (dm_framegen_target() == 0) << OVM_FG_UNCAPPED_BIT |
+-           (tab == 1 && dm_totk_fsr4_mode() != 0) << OVM_FSR4_BIT |
+-           (tab == 1 && dm_totk_fsr4_fast_mode() != 0) << OVM_FSR4_FAST_BIT;
++    int hi = atomic_load(&g_menu_hi);
++    int switches = atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1;
++    int options = (atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9;
++    if (tab == OV_TAB_GAME) {
++        switches = (lossless && atomic_load(&g_set_framegen)) << OVM_FRAMEGEN_BIT;
++        options = atomic_load(&g_set_sr) << 9 | (atomic_load(&g_set_sharp) / 25) << 10;
++    } else if (tab == OV_TAB_FSR4) {
++        options = (dm_totk_fsr4_mode() != 0) << OVM_FSR4_BIT | (dm_totk_fsr4_fast_mode() != 0) << OVM_FSR4_FAST_BIT;
++    }
++    return switches | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (hi + 1) << 4 |
++           ov_menu_tab_bits(tab) | options | atomic_load(&g_sv_st) << 20 |
++           ((tab == OV_TAB_GAMEPAD ? atomic_load(&g_set_zone) : tab == OV_TAB_GAME ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
++           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT |
++           pad_labels() << 28 |
++           lossless << OVM_FG_AVAILABLE_BIT | (dm_framegen_target() == 0) << OVM_FG_UNCAPPED_BIT;
+ }
+ int dm_ui_zh(void) {
+@@ -833,5 +849,5 @@
+ }
+ // gfx_vk_present.c draws the counter: not while the menu holds the game, except under the pause menu's Counter and Style tabs, where it shows what they change
+-int dm_overlay_fps(void) { return atomic_load(&g_menu) ? atomic_load(&g_menu_tab) >= 2 && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on) : atomic_load(&g_set_fps); }
++int dm_overlay_fps(void) { return atomic_load(&g_menu) ? atomic_load(&g_menu_tab) >= OV_TAB_COUNTER && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on) : atomic_load(&g_set_fps); }
+ int dm_overlay_sr(void) { return atomic_load(&g_set_sr); }   // gfx_vk_present.c: the present pass upscales with SGSR 1.0 when the picture grows
+ int dm_overlay_sharp(void) { return atomic_load(&g_set_sharp); }   // its Sharpness, percent
+--- a/nxnative/dm/android/overlay_layout.h
++++ b/nxnative/dm/android/overlay_layout.h
+@@ -239,14 +239,15 @@
+             // OVM_SR: Super resolution (the present pass upscales the game's picture into a larger window); OVM_SHARP: its Sharpness slider (0 to 100 percent by 25);
+             // OVM_PAD: a controller's face buttons by their position or by their label (front_android.c pad_labels)
+-#define OVM_TABS 4
+-#define OVM_PER_TAB 12
++enum { OV_TAB_GAMEPAD, OV_TAB_GAME, OV_TAB_FSR4, OV_TAB_COUNTER, OV_TAB_STYLE, OVM_TABS };
++#define OVM_PER_TAB 10
+ static const int OVM_TAB_ITEMS[OVM_TABS][OVM_PER_TAB] = {
+-    {OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_ZONE, OVM_RUMBLE, OVM_PAD, OVM_AUDIO, -1, -1, -1, -1, -1},
+-    {OVM_FPS, OVM_SR, OVM_SHARP, OVM_FSR4, OVM_FSR4_FAST, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_DRIVER, OVM_FG_IMPORT},
+-    {OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, -1, -1, -1, -1, -1, -1, -1},
+-    {OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, -1, -1, -1, -1, -1, -1, -1, -1},
++    [OV_TAB_GAMEPAD] = {OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_ZONE, OVM_RUMBLE, OVM_PAD, OVM_AUDIO, -1, -1, -1},
++    [OV_TAB_GAME] = {OVM_FPS, OVM_SR, OVM_SHARP, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_DRIVER, OVM_FG_IMPORT},
++    [OV_TAB_FSR4] = {OVM_FSR4, OVM_FSR4_FAST, -1, -1, -1, -1, -1, -1, -1, -1},
++    [OV_TAB_COUNTER] = {OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, -1, -1, -1, -1, -1},
++    [OV_TAB_STYLE] = {OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, -1, -1, -1, -1, -1, -1},
+ };
+-static const char *const OVM_TAB_NAMES_EN[OVM_TABS] = {"Gamepad", "Game", "Counter", "Style"};
+-static const char *const OVM_TAB_NAMES_ZH[OVM_TABS] = {"手柄", "游戏", "计数", "样式"};
++static const char *const OVM_TAB_NAMES_EN[OVM_TABS] = {"Gamepad", "Game", "FSR4", "Counter", "Style"};
++static const char *const OVM_TAB_NAMES_ZH[OVM_TABS] = {"手柄", "游戏", "FSR4", "计数", "样式"};
+ #define OVM_TAB_NAMES (dm_ui_zh() ? OVM_TAB_NAMES_ZH : OVM_TAB_NAMES_EN)
+ #define OVM_ROWS (OVM_PER_TAB + 2)   // logical row capacity: tabs, body actions, Resume
+@@ -277,5 +278,5 @@
+ int dm_menu_lossless_import_available(void);
+ static inline int ov_menu_item(int tab, int row) {
+-    int item = row == 0 ? OVM_TAB : row == OVM_ROWS - 1 ? OVM_RESUME : row > 0 && row < OVM_ROWS - 1 ? OVM_TAB_ITEMS[tab & (OVM_TABS - 1)][row - 1] : -1;
++    int item = row == 0 ? OVM_TAB : row == OVM_ROWS - 1 ? OVM_RESUME : row > 0 && row < OVM_ROWS - 1 && tab >= 0 && tab < OVM_TABS ? OVM_TAB_ITEMS[tab][row - 1] : -1;
+     if (item == OVM_DRIVER && !dm_menu_driver_available()) return -1;
+     if (item == OVM_AUDIO && !dm_menu_audio_available()) return -1;
+@@ -288,12 +289,15 @@
+ #define OV_OPACITY_MAX 80
+ // what the menu shows (-1 = closed): bit 0 the gamepad is on, bit 1 rumble is on, bit 2 docked, bit 3 the frame rate shown, bits 4..7 the highlighted row + 1
+-// (0 = none), bits 8 and 15 the open tab, bits 9..14 the opacity above OV_OPACITY_MIN (Game tab: bit 9 SR, bits 10..12 sharpness), bits 20..22 the last export's outcome (OVX_*), bit 23 the stick area (Gamepad), export or counter settings edit parity,
++// (0 = none), bits 8, 15 and 29 the open tab, bits 9..14 the opacity above OV_OPACITY_MIN (Game tab: bit 9 SR, bits 10..12 sharpness), bits 20..22 the last export's outcome (OVX_*), bit 23 the stick area (Gamepad), export or counter settings edit parity,
+ // bits 24..26 the manual checkpoint state. Continuous scroll position is part of the separate raster cache key.
+ // Bit 16: text entry; bit 17: layout editor (OVE_ST_*); bit 18: save picker (OVS_ST)
+-#define OVM_FSR4_BIT 13   // Game tab only
++#define OVM_FSR4_BIT 13   // FSR4 tab only
+ #define OVM_FSR4_FAST_BIT 14
+ #define OVM_CHECKPOINT_FOCUS_BIT 19
+ #define OVM_CHECKPOINT_SHIFT 24
+-#define OVM_FRAMEGEN_BIT 29   // frame generation is enabled
++// The Game tab reuses the Gamepad tab's rumble bit for LSFG.
++#define OVM_FRAMEGEN_BIT 1
++static inline int ov_menu_tab_bits(int tab) { return (tab & 1) << 8 | ((tab >> 1) & 1) << 15 | ((tab >> 2) & 1) << 29; }
++static inline int ov_menu_state_tab(int state) { return (state >> 8 & 1) | (state >> 15 & 1) << 1 | (state >> 29 & 1) << 2; }
+ #define OVM_FG_AVAILABLE_BIT 30
+ #define OVM_FG_UNCAPPED_BIT 27
+--- a/nxnative/dm/android/gfx_vk_present.c
++++ b/nxnative/dm/android/gfx_vk_present.c
+@@ -454,5 +454,5 @@
+     case OVM_PAD: return TR("Face buttons", "按键布局");
+     case OVM_AUDIO: return TR("Audio output", "音频输出");
+-    case OVM_FRAMEGEN: return TR("Frame generation", "帧生成");
++    case OVM_FRAMEGEN: return TR("LSFG frame generation", "LSFG 插帧");
+     case OVM_FG_TARGET: return TR("Target FPS", "目标帧率");
+     case OVM_DRIVER: return TR("Vulkan driver", "Vulkan 驱动");
+@@ -514,5 +514,5 @@
+     float p[4] = {0, 0, (float)cv->w, (float)cv->h}, r[4]; ov_menu_view_rowrect(p, 0, r);
+     float rh = r[3], rw = r[2], gap = rh * 0.35f, sh = rh * 0.40f, sw = sh * 1.85f;
+-    int tab = (st >> 8 & 1) | (st >> 15 & 1) << 1, sel = (st >> 4 & 15) - 1, op = OV_OPACITY_MIN + (st >> 9 & 63), fo = dm_fps_opts();
++    int tab = ov_menu_state_tab(st), sel = (st >> 4 & 15) - 1, op = OV_OPACITY_MIN + (st >> 9 & 63), fo = dm_fps_opts();
+     int checkpoint = st >> OVM_CHECKPOINT_SHIFT & 7;
+     float offset = fmaxf(0, fminf(ov_menu_scroll_rows(position), ov_menu_scroll_limit(tab)));
+@@ -520,6 +520,7 @@
+     for (; is > 1; is--) {   // the widest row: its label, a gap and its control
+         float need = 0;
+-        for (int i = 0; i < OVM_N; i++) {
+-            if (i >= OVM_RESUME && i != OVM_ZONE) continue;
++        for (int row = 1; row < OVM_ROWS - 1; row++) {
++            int i = ov_menu_item(tab, row);
++            if (i < 0) continue;
+             float lw = cv_text_w(ovm_label(i), is); const char *btn = ovm_button(i);
+             float cw = ov_val_n(i) ? ov_val_w(i, is) + 2 * sh
+--- a/nxnative/dm/gfx/nvn/hle_nvn.c
++++ b/nxnative/dm/gfx/nvn/hle_nvn.c
+@@ -1903,5 +1903,9 @@
+     if (!dm_fps_state) return 0;
+     uint32_t b = __atomic_load_n((uint32_t *)dm_fps_state, __ATOMIC_RELAXED); float t; memcpy(&t, &b, sizeof t);
+-    return t <= 0 ? 0 : __atomic_load_n((uint32_t *)(dm_fps_state + 4), __ATOMIC_RELAXED) || t <= 30 ? 30 : 60;
++    if (t <= 0) return 0;
++    if (__atomic_load_n((uint32_t *)(dm_fps_state + 4), __ATOMIC_RELAXED) || t <= 30) return 30;
++    // Match the game's simulation step to the 30 real frames in a 60 FPS output.
++    extern int dm_framegen_enabled(void), dm_framegen_target(void);
++    return dm_framegen_target() == 60 && dm_framegen_enabled() ? 30 : 60;
+ }
+ static int fstep_on(void) { return fps_step_cap() != 0; }   // the host decides the steps in whole vsyncs
+@@ -2244,5 +2248,5 @@
+ #endif
+     dm_fps_lock_tick();
+-    if (dm_fps_state) { static int was; int c = fps_step_cap(); if (c != was) { LOG("[nvn] frame step cap %d → %d fps at present %llu%s", was, c, (unsigned long long)o->presents, c == 30 && was == 60 ? " (prerendered movie)" : ""); was = c; } }
++    if (dm_fps_state) { static int was; int c = fps_step_cap(); if (c != was) { LOG("[nvn] frame step cap %d → %d fps at present %llu%s", was, c, (unsigned long long)o->presents, __atomic_load_n((uint32_t *)(dm_fps_state + 4), __ATOMIC_RELAXED) ? " (prerendered movie)" : ""); was = c; } }
+     if (dm_fps_state) dyn_scale_tick(o->presents);
+     else engine_dyn_tick(o->presents);
+--- a/nxnative/dm/settings.tsv
++++ b/nxnative/dm/settings.tsv
+@@ -249,2 +249,5 @@
+ DM_TIME_OFFSET	str		debug	start	hle_time.c	the user clocks run that many seconds from the device's time (a test jumps to the next day or hour without changing the device's clock); the steady clock is unchanged
++DM_TOTK_FSR4	int	0	debug	live	front_android.c	Tears of the Kingdom probe: 0 off, 1 synchronous, 2 asynchronous before a saved menu choice
++DM_TOTK_FSR4_FG	bool	0	debug	start	front_android.c	retired; used only to migrate old settings
++DM_TOTK_FSR4_FRAMELOG	bool	0	debug	live	gfx_vk_exec_state.inc	Tears of the Kingdom probe: log each eligible upscaling input and result
+ DM_TOUCH	int		profile	start	front_android.c	1 = this game is touch-only: it starts with the gamepad hidden (Show gamepad off), so every touch goes to the game's touch screen and only the menu button answers; the player's own Show gamepad switch is saved and wins from then on
