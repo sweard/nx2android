@@ -1,0 +1,55 @@
+nxnative/dm/android/gfx_vk_present.c
+  s_01b53c0434a069::t_cb73acae9ce428 1341-1342
+  s_01b53c0434a069::t_79b6d41a096a8e 1327-1330,1337,1340,1345
+nxnative/dm/settings.tsv
+  s_01b53c0434a069::t_13a33b3114a3b2 256
+porter/fsr4.py
+  s_01b53c0434a069::t_d08c4371952092 5,18
+probes/totk_fsr4/README.md
+  s_01b53c0434a069::t_c42f1787a44f70 20,46
+tests/test_totk_fsr4.py
+  s_01b53c0434a069::t_16a96bfa7a1dea 2,13,25-46,57,63,78-79,83-84,88-90,92-95,99-100,102,109-110,146,148
+porter/datapack.py
+  s_01b53c0434a069::t_d08c4371952092 17,73,77-82
+tests/test_vk_present_timing.py
+  s_01b53c0434a069::t_0963f514ffb98a 328-401
+probes/totk_fsr4/game_fsr4.cpp
+  s_01b53c0434a069::t_d4737c0b599f5a 129,153,501
+  s_01b53c0434a069::t_13a33b3114a3b2 242,493,605
+nxnative/dm/adapters/totk_fsr4/menu.patch
+  s_01b53c0434a069::t_c42f1787a44f70 177-184
+  s_1c9a73fdd37355::t_4f62600645c751 3,6-7,9,23-24,27,31,34,37-39,41-42,45,47,50,55,59,68,72,79-130,133,140,147,151
+probes/totk_fsr4/build.py
+  s_01b53c0434a069::t_d08c4371952092 18,39,49,84-85
+nxnative/dm/android/apk/fsr4_config.py
+  s_01b53c0434a069::t_d08c4371952092 7-9
+nxnative/dm/adapters/totk_fsr4/overlay.py
+  s_01b53c0434a069::t_13a33b3114a3b2 14
+nxnative/dm/adapters/totk_fsr4/totk_fsr4.inc
+  s_01b53c0434a069::t_301b3615d9dab2 77-88
+  s_01b53c0434a069::t_89ed8b3d821227 73-75,90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd456c8b2c4dd2607c23a2c2a2eaca218c6249ad",
+  "prompts": {},
+  "sessions": {
+    "s_01b53c0434a069": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_1c9a73fdd37355": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
