@@ -71,7 +71,7 @@ class Options:
     touch: bool = False                # a game played by touch: the on-screen gamepad starts hidden (TOUCH_SETTINGS), so it takes none of the game's touches
     no_menu_button: bool = False       # no on-screen menu button: DM_MENU_BUTTON=0 in env.txt (dm/android/front_android.c g_menu_btn); Back opens the menu (issue #397)
     native_keyboard: bool = True       # Unicode Android IME by default (requires SDK/JDK); --no-native-keyboard keeps the controller keyboard
-    field_checkpoint: bool | None = None   # auto for registered single-screen Vulkan builds
+    field_checkpoint: bool | None = None   # auto for single-screen NVN/Vulkan ports using GameActivity
     external_display: bool = False     # compile the optional external-screen activity with the Android SDK
     vercode_offset: int = 0            # added to the APK's versionCode: a rebuild of the same game version installs over a build with a higher one (version_code)
     alias_headroom: int = None         # GB more alias region (alias_headroom); None: ALIAS_HEADROOM for a version the profile was not brought up on, none for one it was
@@ -1030,7 +1030,7 @@ class Port:
             say(f'FSR4 runtime: {self.fsr4_runtime}')
         registered = main in android_profile.checkpoint_builds(self.g.id)
         checkpoint = (self.o.native_keyboard and not self.o.external_display and not self.gl
-                      and (self.o.field_checkpoint is True or (self.o.field_checkpoint is None and registered)))
+                      and self.o.field_checkpoint is not False)
         checkpoint_args = ['--field-checkpoint'] if checkpoint else []
         if checkpoint and not registered:
             checkpoint_args += ['--checkpoint-build', main]

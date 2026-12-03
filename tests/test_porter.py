@@ -388,7 +388,7 @@ class Misc(unittest.TestCase):
                 port = pipeline.Port(pipeline.Options.from_args(parse(['port', tmp, '--field-checkpoint', incompatible]), vercode_offset=0))
                 with self.assertRaisesRegex(pipeline.BuildError, 'GameActivity'): port._run()
 
-    def test_port_host_checkpoints_preserve_default_and_bind_explicit_opt_in(self):
+    def test_port_host_checkpoints_default_to_eligible_builds(self):
         from types import SimpleNamespace
         build = 'a6bd61cfb142e663f59f4d92b4ed0474'
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(pipeline.nsp, 'build_id', return_value=build), \
@@ -398,11 +398,21 @@ class Misc(unittest.TestCase):
             (root / 'host/libdmhost.so').write_bytes(b'host')
             port = SimpleNamespace(aw=root, tools={'ndk': root / 'ndk'}, game=root, g=SimpleNamespace(id=NEO),
                                    gl=False, logs=root, env={})
-            for requested, builds, enabled in ((None, (), False), (True, (), True), (None, (build,), True),
-                                                (False, (build,), False)):
-                with self.subTest(requested=requested, registered=bool(builds)):
+            cases = (
+                (None, (), False, {}, True),
+                (None, (build,), False, {}, True),
+                (True, (), False, {}, True),
+                (False, (), False, {}, False),
+                (False, (build,), False, {}, False),
+                (None, (), True, {}, False),
+                (None, (), False, {'external_display': True}, False),
+                (None, (), False, {'native_keyboard': False}, False),
+            )
+            for requested, builds, gl, options, enabled in cases:
+                with self.subTest(requested=requested, registered=bool(builds), gl=gl, options=options):
                     registered.return_value = builds
-                    port.o = pipeline.Options(root, field_checkpoint=requested)
+                    port.gl = gl
+                    port.o = pipeline.Options(root, field_checkpoint=requested, **options)
                     pipeline.Port.host(port)
                     args = run.call_args.args[0]
                     self.assertEqual('--field-checkpoint' in args, enabled)

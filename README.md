@@ -9,6 +9,17 @@ Port your own Nintendo Switch games to Android, natively: the game's own arm64 c
 
 This is the Android port of [nxnative](https://github.com/seedds/nxnative), which does the same on iPhone and iPad. Supported games: [Games](#games).
 
+## Features in this fork
+
+Build this checkout to use these additions to [upstream nx2android](https://github.com/shirai91/nx2android). [Build from source](docs/DEVELOPMENT_GUIDE.md)
+
+- **Runtime checkpoints** are enabled by default for single-screen NVN/Vulkan ports using the system keyboard. Save the running game and resume it after closing the app. Unregistered builds use experimental support tied to the game's main Build ID. Use `--no-field-checkpoint` to opt out. [Checkpoint options](docs/DEVELOPMENT_GUIDE.md#runtime-checkpoints)
+- **Lossless frame generation** adds optional 2× GPU interpolation with a compatible `Lossless.dll`. The pause menu supports DLL import and offers a 60 FPS target or uncapped output. [Set up frame generation](#for-players-port-a-game-without-programming)
+- **FSR 4 NPU upscaling** is available for Tears of the Kingdom 1.4.3 on compatible Snapdragon devices when you supply the prepared runtime. It can run alongside LSFG. [Regular 1.4.3 APK setup](probes/totk_fsr4/README.md#regular-143-apk)
+- **Per-game Vulkan driver selection** accepts arm64 `.so` files and driver ZIPs from the pause menu. Keep multiple drivers for a game and select one at the next launch. [Driver import](#for-players-port-a-game-without-programming)
+- **Android Unicode keyboard** is the default for new ports, with non-Latin input through the system IME. Use `--no-native-keyboard` for the controller keyboard. [System keyboard](docs/DEVELOPMENT_GUIDE.md#system-keyboard)
+- **Additional game compatibility** includes a Xenoblade Chronicles 3 Android profile for 2.2.1, build data for Octopath Traveler 0 (Chinese release) 1.0.4, and a rendering fix for Fire Emblem: Three Houses 1.2.0 on the stock Adreno 840 driver. [Xenoblade Chronicles 3](nxnative/dm/games/010074F013262000/README.md) · [Octopath Traveler 0 build data](nxnative/dm/games/01001300232F4000/game.tsv) · [Fire Emblem: Three Houses](nxnative/dm/games/010055D009F78000/README.md)
+
 ## Games
 
 These games play on Android. Click a game for its page: its status, the game update and the nx2android version it was tested with, the frame rate, the devices it was tested on, the options to set and its known quirks. The device's GPU must read BC-compressed textures (Adreno, Xclipse; not Mali or PowerVR).
@@ -71,7 +82,7 @@ A game whose profile lists the shared font titles (`0100000000000811` and `01000
 
 A game slowed by its draw calls in busy scenes: tick **Multithread replay** on the Port tab (`--mt-replay`). The game's Vulkan commands are then recorded on a thread of their own. It stays on until you port the game again without it.
 
-To try another Android Vulkan driver, open **Game → Vulkan driver → Import .so** and select a trusted arm64 driver file for your GPU. Confirm a version or name (for example, **V39**). The menu lists all drivers imported for this game in version order. Select one, then fully close and reopen the game to apply it. **Package default** follows the port's configured driver, and **System driver** selects the phone's driver. Each game keeps its own selection. If a launch with an imported driver stops before the first game frame, the next launch uses the system driver. The game data pack can be reused.
+To try another Android Vulkan driver, open **Game → Vulkan driver → Import .so / ZIP** and select a trusted arm64 driver file or driver ZIP for your GPU. Confirm a version or name for a `.so` file. A ZIP supplies its name and library through its metadata. The menu lists all drivers imported for this game in version order. Select one, then fully close and reopen the game to apply it. **Package default** follows the port's configured driver, and **System driver** selects the phone's driver. Each game keeps its own selection. If a launch with an imported driver stops before the first game frame, the next launch uses the system driver. The game data pack can be reused.
 
 For experimental 2× Lossless frame generation, open the pause menu's **Game** tab and use **Lossless.dll → Import** to select your own DLL. You can also copy it next to `settings.txt` in the game's `Android/data/<package>/files/` folder. Use a DLL with the LSFG 3.1 Performance Vulkan shaders, such as Lossless Scaling 3.2.2. The APK carries the [lsfg-vk MIT license](nxnative/dm/android/apk/lsfg-vk-LICENSE.txt) for its integration code. Supply the DLL separately.
 
@@ -106,6 +117,8 @@ The step-by-step guide is [packaging/INSTALL.md](packaging/INSTALL.md). You need
 The game's pause menu (Game tab) has **Export save** and **Import save**: an export is a folder in `Android/data/<package>/files/saves/` on the device, the save's files as a console's save tools copy them, so a save from a console imports the same way. The app's **Saves** tab moves them between the device and the PC.
 
 An import replaces the save the game has; the app exports that one first on the device (a folder ending `-before-import`). Uninstalling the app deletes its saves and its exports: copy them to the PC first.
+
+For ports with runtime checkpoint support, select **Save checkpoint** in the pause menu and wait for **Checkpoint saved** before closing the game. On the next launch, **Restore checkpoint** resumes the captured session. **Start normally** keeps the checkpoint and opens the game as usual. Keep using the game's own save function for in-game progress. [Checkpoint build options](docs/DEVELOPMENT_GUIDE.md#runtime-checkpoints)
 
 ## For developers
 
