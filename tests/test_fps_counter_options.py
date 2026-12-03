@@ -62,18 +62,20 @@ int main(int argc, char **argv) {
     assert(parse("fps_pos=3\n") && parse("fps_colour=4\n") && parse("fps_outline=4\n") && parse("fps_size=0\n"));
     o = atomic_load(&g_fps_opts);
     assert(fpso_pos(o) == 3 && fpso_colour(o) == 4 && fpso_outline(o) == 4 && fpso_size(o) == 0);
-    assert(parse("fps_pos=4\n") && parse("fps_colour=-1\n") && parse("fps_outline=5\n") && parse("fps_size=9\n"));
+    assert(parse("fps_pos=4\n") && fpso_pos(atomic_load(&g_fps_opts)) == FPSO_TOP_ROW);
+    assert(fpso_colour(atomic_load(&g_fps_opts)) == 4 && fpso_outline(atomic_load(&g_fps_opts)) == 4);
+    assert(parse("fps_pos=5\n") && parse("fps_colour=-1\n") && parse("fps_outline=5\n") && parse("fps_size=9\n"));
     o = atomic_load(&g_fps_opts);
     assert(fpso_pos(o) == FPSO_TL && fpso_colour(o) == FPSO_WHITE && fpso_outline(o) == FPSO_BOX && fpso_size(o) == FPSO_NORMAL);
     assert(!parse("fps=1\n") && !parse("opacity=60\n"));
     // save, then load again
-    atomic_store(&g_fps_opts, fpso_pack(5, 2, 3, 2, 3));
+    atomic_store(&g_fps_opts, fpso_pack(5, FPSO_TOP_ROW, 3, 2, 3));
     FILE *f = fopen(argv[1], "w+b"); assert(f); fps_opt_write(f); long n = ftell(f); rewind(f);
     char *buf = calloc((size_t)n + 1, 1); assert(buf && fread(buf, 1, (size_t)n, f) == (size_t)n); fclose(f);
-    assert(strstr(buf, "fps_rows=5\n") && strstr(buf, "fps_pos=2\n") && strstr(buf, "fps_colour=3\n") && strstr(buf, "fps_outline=2\n") && strstr(buf, "fps_size=3\n"));
+    assert(strstr(buf, "fps_rows=5\n") && strstr(buf, "fps_pos=4\n") && strstr(buf, "fps_colour=3\n") && strstr(buf, "fps_outline=2\n") && strstr(buf, "fps_size=3\n"));
     atomic_store(&g_fps_opts, FPSO_DEFAULT);
     for (char *l = strtok(buf, "\n"); l; l = strtok(NULL, "\n")) { char line[64]; snprintf(line, sizeof line, "%s\n", l); assert(parse(line)); }
-    assert(atomic_load(&g_fps_opts) == fpso_pack(5, 2, 3, 2, 3));
+    assert(atomic_load(&g_fps_opts) == fpso_pack(5, FPSO_TOP_ROW, 3, 2, 3));
     // the menu presses: a row's bit flips, the choices go round, each change counts
     atomic_store(&g_fps_opts, FPSO_DEFAULT);
     assert(fps_opt_press(OVM_ROW_SOC) && fpso_rows(atomic_load(&g_fps_opts)) == 5 && atomic_load(&g_fps_ver) == 1);
@@ -86,6 +88,14 @@ int main(int argc, char **argv) {
     for (int i = 0; i < FPSO_SIZE_N; i++) fps_opt_press(OVM_SIZE);
     assert(atomic_load(&g_fps_opts) == FPSO_DEFAULT);   // all the way round
     assert(!fps_opt_press(OVM_FPS) && !fps_opt_press(OVM_MODE));   // the other items are not the counter's
+    // Keep metric order and wrap only between metrics, including when one fills the whole line.
+    const float width[] = {30, 34, 40, 84}; float x[4], line_width[4]; int line[4];
+    assert(fpso_wrap(width, 0, 84, 6, line, x, line_width) == 0);
+    assert(fpso_wrap(width, 4, 206, 6, line, x, line_width) == 1 && line_width[0] == 206);
+    assert(fpso_wrap(width, 4, 84, 6, line, x, line_width) == 3);
+    assert(line[0] == 0 && line[1] == 0 && line[2] == 1 && line[3] == 2);
+    assert(x[0] == 0 && x[1] == 36 && x[2] == 0 && x[3] == 0);
+    assert(line_width[0] == 70 && line_width[1] == 40 && line_width[2] == 84);
     free(buf);
     return 0;
 }
@@ -113,11 +123,11 @@ int main(int argc, char **argv) {
                 self.assertIn(ch, chars, f'{ch!r} of {name} is not a counter character')
 
     def test_profile_settings(self):
-        for k, v in (('fps_rows', '31'), ('fps_pos', '3'), ('fps_colour', '4'), ('fps_outline', '0'), ('fps_size', '2')):
+        for k, v in (('fps_rows', '31'), ('fps_pos', '3'), ('fps_pos', '4'), ('fps_colour', '4'), ('fps_outline', '0'), ('fps_size', '2')):
             self.assertIn(v, android_profile.SETTINGS[k])
         self.assertIn('16', android_profile.SETTINGS['fps_rows'])
         self.assertNotIn('32', android_profile.SETTINGS['fps_rows'])
-        self.assertNotIn('4', android_profile.SETTINGS['fps_pos'])
+        self.assertNotIn('5', android_profile.SETTINGS['fps_pos'])
 
 
 if __name__ == '__main__':

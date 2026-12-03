@@ -888,7 +888,7 @@ static void ov_fps_graph(VkCommandBuffer cb, float x0, float x1, float y0, float
     float t = fmaxf(1, gh * 0.025f), ly = y1 - gh / 3;   // (the target at a third of the height: the tallest bar is 3 x the target)
     ov_fps_blk(cb, SP_GREY, x0, ly - t / 2, x1, ly + t / 2, 0.85f);
 }
-static void ov_fps(VkCommandBuffer cb, int64_t now) {   // one value a row: FPS, then the chip's and the battery's temperature where the device gives them, the driver
+static void ov_fps(VkCommandBuffer cb, int64_t now, int mode, int preview) {   // FPS, the chip's and battery's temperature where available, and the driver
     static uint64_t n0, displayed0;
     static int64_t t0;
     static int fps = -1, display_fps = -1, was_measured = -1;
@@ -923,23 +923,66 @@ static void ov_fps(VkCommandBuffer cb, int64_t now) {   // one value a row: FPS,
     if (want & FPSO_DRV) snprintf(rows[nr++], 32, "%s", g_vk_driver);
     int gr = (want & FPSO_GRAPH) != 0;   // the frame-time graph under the rows: as wide as the block, at least 24 digits, 2.5 text lines high
     if (!nr && !gr) return;
+    int pos = fpso_pos(o), horizontal = pos == FPSO_TOP_ROW, right = pos == FPSO_TR || pos == FPSO_BR;
     float W = (float)g_sext.width, H = (float)g_sext.height, k = W / g_ov.w;
-    float ch = (float)(g_ov.gl - 2 * g_ov.pad) * k, m = H * 0.02f, pad = ch * 0.2f, lh = ch * 1.1f;
-    float bx = g_ov.sp[SP_BLACK][0], by = g_ov.sp[SP_BLACK][1], wmax = 0;
-    for (int r = 0; r < nr; r++) wmax = fmaxf(wmax, ov_fps_len(rows[r], k));
-    float bw = ch * 0.5f + wmax, bh_t = nr ? 2 * pad + ch + (nr - 1) * lh : pad, gh = 0, gw = 0;
-    if (gr) {   // the graph: 24 digits wide, but at most a quarter of the window (the letters of a large size grow, the graph does not), its height in proportion (2.5 text lines at 24 digits)
-        float full = 24 * ov_fps_adv(ov_fps_index('0')) * k, f = fminf(1, W * 0.25f / full); gw = full * f; gh = 2.5f * lh * f;
+    float ch = (float)(g_ov.gl - 2 * g_ov.pad) * k, m = H * 0.02f, lane = W;
+    if (horizontal && preview) {
+        float panel[4]; ov_menu_rect(W, H, panel);
+        if (panel[0] >= W * 0.15f) lane = panel[0];   // keep the horizontal preview beside the pause panel
+    }
+    if (horizontal) m = fminf(m, lane * 0.1f);
+    float widths[5], x_offset[5], line_width[5]; int line[5], lines = nr;
+    float wmax = 0;
+    for (int r = 0; r < nr; r++) { widths[r] = ov_fps_len(rows[r], k); wmax = fmaxf(wmax, widths[r]); }
+    if (horizontal) {
+        float room = lane - 2 * m;
+        float fit = wmax + ch * 0.5f;
+        if (fit > room) {   // shrink only when a single metric cannot fit on its own line
+            float factor = room / fit;
+            k *= factor; ch *= factor;
+            for (int r = 0; r < nr; r++) widths[r] *= factor;
+        }
+        lines = fpso_wrap(widths, nr, room - ch * 0.5f, ch * 0.8f, line, x_offset, line_width);
+        wmax = 0;
+        for (int r = 0; r < lines; r++) wmax = fmaxf(wmax, line_width[r]);
+    }
+    float pad = ch * 0.2f, lh = ch * 1.1f;
+    float bx = g_ov.sp[SP_BLACK][0], by = g_ov.sp[SP_BLACK][1];
+    float bw = ch * 0.5f + wmax, bh_t = lines ? 2 * pad + ch + (lines - 1) * lh : pad, gh = 0, gw = 0;
+    if (gr) {   // the graph is 24 digits wide and 2.5 lines high, scaled to fit its width limit
+        float limit = W * 0.25f;
+        if (horizontal) limit = fminf(limit, fmaxf(0, lane - 2 * m - ch * 0.5f));
+        float full = 24 * ov_fps_adv(ov_fps_index('0')) * k, f = fminf(1, limit / full); gw = full * f; gh = 2.5f * lh * f;
         bw = fmaxf(bw, ch * 0.5f + gw);
     }
-    float bh = bh_t + (gr ? gh + pad : 0), left = fpso_pos(o) & 1 ? W - m - bw : m, top = fpso_pos(o) & 2 ? H - m - bh : m;   // the block, in its corner
+    float bh = bh_t + (gr ? gh + pad : 0);
+    float left = horizontal ? (lane - bw) * 0.5f : right ? W - m - bw : m;
+    float top = pos == FPSO_BL || pos == FPSO_BR ? H - m - bh : m;
+    if (horizontal && mode) {
+        const ov_ctl *controls = OV_CTLS;
+        for (int pass = 0; pass < OV_N; pass++) {   // a moved control may block the next spot too
+            float previous_top = top;
+            for (int i = 0; i < OV_N; i++) {
+                const ov_ctl *c = &controls[i];
+                if (c->kind != OV_MENU && (mode != 1 || preview || !ov_beside(controls, c))) continue;
+                if (ov_off(c)) continue;
+                float b[4]; ov_box(c, W, H, b);
+                float bottom = b[1] + b[3] + pad;
+                if (left < b[0] + b[2] + pad && left + bw > b[0] - b[2] - pad &&
+                    top < bottom && top + bh > b[1] - b[3] - pad)
+                    top = bottom;
+            }
+            if (top == previous_top) break;
+        }
+    }
     int ol = fpso_outline(o);
     if (ol == FPSO_BOX) ov_rect(cb, left, top, left + bw, top + bh, bx - 2, by - 2, bx + 2, by + 2, 0.45f);
-    float gx0 = fpso_pos(o) & 1 ? left + bw - ch * 0.25f - gw : left + ch * 0.25f, gx1 = gx0 + gw;   // (the graph in the block's corner side)
+    float gx0 = horizontal ? (lane - gw) * 0.5f : right ? left + bw - ch * 0.25f - gw : left + ch * 0.25f, gx1 = gx0 + gw;
     if (ol != FPSO_BOX && gr) ov_rect(cb, gx0, top + bh_t, gx1, top + bh_t + gh, bx - 2, by - 2, bx + 2, by + 2, 0.45f);   // (without the block: a backdrop for the bars alone)
     for (int pass = ol >= FPSO_THIN ? 0 : 1; pass < 2; pass++)   // the outline (the black set: the glyphs grown by 1, 2 or 3 font texels) under the colour
         for (int r = 0; r < nr; r++) {
-            float x = fpso_pos(o) & 1 ? left + bw - ch * 0.25f - ov_fps_len(rows[r], k) : left + ch * 0.25f, y = top + pad + r * lh;   // (the right corners: the rows end at the block's right edge)
+            float x = horizontal ? (lane - line_width[line[r]]) * 0.5f + x_offset[r] : right ? left + bw - ch * 0.25f - widths[r] : left + ch * 0.25f;
+            float y = top + pad + (horizontal ? line[r] : r) * lh;
             ov_fps_text(cb, pass ? (hot[r] ? 1 : 0) : 2, rows[r], x, y, k);
         }
     if (gr) ov_fps_graph(cb, gx0, gx1, top + bh_t, top + bh_t + gh);
@@ -981,7 +1024,7 @@ static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {
     if (menu >= 0) g_fg_menu = now;   // (the counter's graph skips the interval across the menu)
     if (menu >= 0 && !edit) {   // paused: the frame dimmed, the panel, and the menu button (which closes it)
         ov_rect(cb, 0, 0, W, H, bx - 2, by - 2, bx + 2, by + 2, 0.55f);
-        if (fps && !(menu & OVT_ST)) ov_fps(cb, now);   // (the counter's preview on the Counter and Style tabs: under the panel, which stays readable; not over a game's text entry, OVT_ST)
+        if (fps && !(menu & OVT_ST)) ov_fps(cb, now, mode, 1);   // preview on the Counter and Style tabs, under the panel
         float r[4]; ov_menu_rect(W, H, r);
         ov_rect(cb, r[0], r[1], r[0] + r[2], r[1] + r[3], 0, (float)(g_ov.h + g_ov.sh), (float)g_ov.pw, (float)(g_ov.h + g_ov.sh + g_ov.ph), 1);
     } else if (edit) {
@@ -1035,7 +1078,7 @@ static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {
             ov_rect(cb, p[0], p[1], p[0] + p[2], p[1] + p[3], pr[0], y0 + pr[1], pr[0] + pr[2], y0 + pr[1] + pr[3], 1);
         }
     }
-    if (fps && menu < 0) ov_fps(cb, now);
+    if (fps && menu < 0) ov_fps(cb, now, mode, 0);
 }
 // the theme's atlas for a layout into its texture, once (overlay_theme.c reads it at the first present that shows the gamepad in that layout): copied in this
 // present's command buffer; its staging buffer goes at a later present, once the copy has run (its slot's fence signalled, or the slot came round again)
