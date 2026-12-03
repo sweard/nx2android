@@ -282,6 +282,7 @@ DM_VK_FLIPY	bool		debug	live	gfx_vk_exec.c	the old clip-space y convention (pict
 DM_VK_FMT_4444	bool	0	profile	start	gfx_vk_tex.c	1 = NVN RGBA4 textures (format 0x39) get VK_FORMAT_A4B4G4R4_UNORM_PACK16 where the device samples it, not the 16-bit table value (64033, not a format); Star Ocean First Departure R's UI text
 DM_VK_FRONT	int		debug	start	gfx_vk_exec.c	2`
 DM_VK_GS_SPLIT	bool	0	profile	live	gfx_vk_exec.c	1 = split geometry-shader draws (gfx_vk_gs_split.c)
+DM_VK_GS_SPLIT_BATCH	bool	1	debug	live	gfx_vk_exec.c	0 = run each split geometry-shader draw in its own pass instead of batching effects into one attachment-less pass (A/B)
 DM_VK_IMG_BLOCKS	bool		debug	start	gfx_vk_core.c	small images take a slot of a shared memory block (default); 0: every image gets memory of its own (A/B)
 DM_VK_LIN_BACK	bool		debug	live	gfx_vk_exec.c	what the GPU draws into a linear render target (NVN `LINEAR_RENDER_TARGET`) stays in the Vulkan image, as before (default: copied back to the texture's pool memory after the pass, so the CPU can read it; Super Mario Odyssey's ground fog reads its wave surface this way)
 DM_VK_LIN_COPY_BACK	bool	0	profile	start	gfx_vk_exec_copies.inc	1 = a texture copy into a LINEAR texture in CPU-visible memory also copies the region back to its storage, so the CPU reads what the GPU copied (gfx_vk_exec_copies.inc t2t_lin_back; Pokémon Violet encodes its enrollment portrait to BC1 on the CPU from such a capture)
@@ -337,6 +338,8 @@ DM_VK_PROF_TID	bool		debug	start	gfx_vk_exec.c	sample that thread of the process
 DM_VK_QUIRK_GS_SPLIT	bool		debug	start	gfx_vk_quirks.c	force the gs_split quirk row (gfx_vk_quirks.c): 1 lets profiles' geometry-shader splits run on a GPU other than Adreno, 0 stops them
 DM_VK_QUIRK_LRZ_TOUCH	bool		debug	start	gfx_vk_quirks.c	force the lrz_touch quirk row (gfx_vk_quirks.c): the default of DM_VK_LRZ_TOUCH (on for Adreno)
 DM_VK_QUIRK_MATCH_DEPTH_EXTENT	bool		debug	start	gfx_vk_quirks.c	force the matching depth/stencil extent workaround for the 1024-square shadow pass
+DM_VK_QUIRK_ZC_FLUSH	bool		debug	start	gfx_vk_quirks.c	force the zc_flush quirk row (gfx_vk_quirks.c): each submission cleans the CPU cache over the zero-copy pages the CPU wrote (on for Mali)
+DM_VK_QUIRK_ZC_UNCACHED	bool		debug	start	gfx_vk_quirks.c	force the zc_uncached quirk row (gfx_vk_quirks.c): zero-copy hardware buffers allocated for rare CPU access, which the gralloc maps uncached (on for PowerVR)
 DM_VK_RD_SYNC_VS	str		profile	start	gfx_vk_exec.c	vertex shader keys whose raster-discard storage writes need transfer reads before the writer and after its ordering barrier
 DM_VK_RD_TOUCH	bool		debug	live	gfx_vk_exec.c	no transfer read of the memory a run of rasterizer-discard draws wrote, where the run ends: Xenoblade Chronicles 3's grass then flickers (whole blades black in some frames: the G-buffer's grass cards, depth EQUAL against the pre-pass, meet sway records not yet written)
 DM_VK_ROBUST	bool		debug	start	gfx_vk_core.c	robust buffer access on (A/B for a device lost): a buffer, texel buffer or vertex read past its range reads 0 and a write past it is dropped, instead of faulting the GPU
