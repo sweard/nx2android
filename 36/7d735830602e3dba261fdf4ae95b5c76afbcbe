@@ -1,0 +1,19 @@
+nxnative/dm/games/0100505021440000/README.md
+  s_1c9a73fdd37355::t_3e9e00b6a1f8db 26,38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "367d735830602e3dba261fdf4ae95b5c76afbcbe",
+  "prompts": {},
+  "sessions": {
+    "s_1c9a73fdd37355": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
