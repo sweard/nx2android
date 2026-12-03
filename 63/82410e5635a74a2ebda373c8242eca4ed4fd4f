@@ -1,0 +1,19 @@
+nxnative/dm/host/hle_uemalloc.c
+  s_1c9a73fdd37355::t_57d7ac7110cd04 54-62,64-65,74-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6382410e5635a74a2ebda373c8242eca4ed4fd4f",
+  "prompts": {},
+  "sessions": {
+    "s_1c9a73fdd37355": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
