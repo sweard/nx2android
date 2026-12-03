@@ -1,0 +1,61 @@
+nxnative/dm/android/gfx_vk_quirks.h
+  s_1c9a73fdd37355::t_ae38143d9194ed 13-14
+nxnative/dm/settings.tsv
+  s_1c9a73fdd37355::t_ae38143d9194ed 285,341-342
+nxnative/dm/android/gfx_vk_gs_split.c
+  s_1c9a73fdd37355::t_ae38143d9194ed 12,272-418
+nxnative/dm/android/gfx_vk_gs_batch.h
+  s_1c9a73fdd37355::t_ae38143d9194ed 1-99
+nxnative/dm/android/gfx_vk_exec_passes.inc
+  s_1c9a73fdd37355::t_ae38143d9194ed 487,625-629
+  s_01b53c0434a069::t_0f724298fc2331 688
+nxnative/dm/android/gfx_vk_quirks.c
+  s_1c9a73fdd37355::t_ae38143d9194ed 19-20,33-40
+nxnative/dm/android/gfx_vk_exec.c
+  s_1c9a73fdd37355::t_ae38143d9194ed 8
+tests/test_vk_gs_batch.py
+  s_1c9a73fdd37355::t_ae38143d9194ed 1-239
+nxnative/dm/android/gfx_vk_core.c
+  s_1c9a73fdd37355::t_ae38143d9194ed 595-598,604,739,913,1192,1200,1205,1629
+nxnative/dm/android/gfx_vk_exec_xfb.inc
+  s_1c9a73fdd37355::t_ae38143d9194ed 108,209-212,249-523,580-597,605-607,662-679,687-689
+docs/ARCHITECTURE.md
+  s_1c9a73fdd37355::t_ae38143d9194ed 157-163
+nxnative/dm/android/gfx_vk_exec_state.inc
+  s_1c9a73fdd37355::t_ae38143d9194ed 87-91,195
+nxnative/dm/android/gfx_vk_exec_render_cond.inc
+  s_01b53c0434a069::t_d73bc5e5e14eed 57-60
+nxnative/dm/android/gfx_vk_exec_walker.inc
+  s_1c9a73fdd37355::t_ae38143d9194ed 148-150,153-154
+  s_01b53c0434a069::t_d73bc5e5e14eed 196
+tests/test_vk_memory_diagnostics.py
+  s_1c9a73fdd37355::t_ae38143d9194ed 104
+tests/test_vk_copy_back.py
+  s_1c9a73fdd37355::t_ae38143d9194ed 126-128,203-204,207,210
+nxnative/dm/android/gfx_vk.h
+  s_1c9a73fdd37355::t_ae38143d9194ed 195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f74a8b393e1053e979acb4934fbe310351efd94",
+  "prompts": {},
+  "sessions": {
+    "s_01b53c0434a069": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_1c9a73fdd37355": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
