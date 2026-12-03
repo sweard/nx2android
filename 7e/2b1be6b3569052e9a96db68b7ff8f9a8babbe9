@@ -1,0 +1,24 @@
+tests/test_checkpoint_resources.py
+  s_3c3e43706a93b6::t_877856ad3f7cd8 65-144
+  s_3c3e43706a93b6::t_9ce27de2b46fdc 63-64
+nxnative/dm/android/checkpoint/audio_outputs.inc
+  s_3c3e43706a93b6::t_d4cdfd2c1888f0 134-135,137-140,143-144
+docs/ARCHITECTURE.md
+  s_3c3e43706a93b6::t_a6c6dd4f9d0477 134-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7e2b1be6b3569052e9a96db68b7ff8f9a8babbe9",
+  "prompts": {},
+  "sessions": {
+    "s_3c3e43706a93b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bf9-450a-7b81-9a20-7fabe796530a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
