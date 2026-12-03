@@ -5,10 +5,6 @@
   </picture>
 </h1>
 
-Port your own Nintendo Switch games to Android, natively: the game's own arm64 code runs on the device, with the Switch's system services stood in for by a host and NVN graphics replayed on Vulkan. Pick the game's folder, click **Port**, and get an APK plus the game's data, installed on your device if you like. Bring your own game files and keys; nothing from any game is in this repository.
-
-This is the Android port of [nxnative](https://github.com/seedds/nxnative), which does the same on iPhone and iPad. Supported games: [Games](#games).
-
 ## Features in this fork
 
 Build this checkout to use these additions to [upstream nx2android](https://github.com/shirai91/nx2android). [Build from source](docs/DEVELOPMENT_GUIDE.md)
@@ -19,6 +15,12 @@ Build this checkout to use these additions to [upstream nx2android](https://gith
 - **Per-game Vulkan driver selection** accepts arm64 `.so` files and driver ZIPs from the pause menu. Keep multiple drivers for a game and select one at the next launch. [Driver import](#for-players-port-a-game-without-programming)
 - **Android Unicode keyboard** is the default for new ports, with non-Latin input through the system IME. Use `--no-native-keyboard` for the controller keyboard. [System keyboard](docs/DEVELOPMENT_GUIDE.md#system-keyboard)
 - **Additional game compatibility** includes a Xenoblade Chronicles 3 Android profile for 2.2.1, build data for Octopath Traveler 0 (Chinese release) 1.0.4, and a rendering fix for Fire Emblem: Three Houses 1.2.0 on the stock Adreno 840 driver. [Xenoblade Chronicles 3](nxnative/dm/games/010074F013262000/README.md) · [Octopath Traveler 0 build data](nxnative/dm/games/01001300232F4000/game.tsv) · [Fire Emblem: Three Houses](nxnative/dm/games/010055D009F78000/README.md)
+
+## About nx2android
+
+Port your own Nintendo Switch games to Android, natively: the game's own arm64 code runs on the device, with the Switch's system services stood in for by a host and NVN graphics replayed on Vulkan. Pick the game's folder, click **Port**, and get an APK plus the game's data, installed on your device if you like. Bring your own game files and keys; nothing from any game is in this repository.
+
+This is the Android port of [nxnative](https://github.com/seedds/nxnative), which does the same on iPhone and iPad. Supported games: [Games](#games).
 
 ## Games
 
