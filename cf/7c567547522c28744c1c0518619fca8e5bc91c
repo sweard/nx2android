@@ -1,0 +1,21 @@
+nxnative/dm/games/01001300232F4000/game.tsv
+  s_1c9a73fdd37355::t_4a4489f0e9be0b 19
+nxnative/dm/games/01001300232F4000/README.md
+  s_1c9a73fdd37355::t_4a4489f0e9be0b 20,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf7c567547522c28744c1c0518619fca8e5bc91c",
+  "prompts": {},
+  "sessions": {
+    "s_1c9a73fdd37355": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
