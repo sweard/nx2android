@@ -1,0 +1,25 @@
+nxnative/dm/games/0100505021440000/fps_locks.tsv
+  s_f4d1647f35d09f::t_c3f787a95daf3c 9-11
+nxnative/dm/games/0100505021440000/game.tsv
+  s_f4d1647f35d09f::t_26efc1a7513c48 17,52
+nxnative/dm/games/0100505021440000/patches.py
+  s_f4d1647f35d09f::t_371d58e273c1da 10-13,20-23
+nxnative/dm/games/0100505021440000/ue_malloc.tsv
+  s_f4d1647f35d09f::t_c908708bc89500 6-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1d36aa08b854586559a7751704913f67d70a7ec1",
+  "prompts": {},
+  "sessions": {
+    "s_f4d1647f35d09f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a23-60a6-7953-b952-c372cbe64d84",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
