@@ -1,0 +1,19 @@
+nxnative/dm/android/java/org/nx2a/GameActivity.java
+  s_01b53c0434a069::t_abc13f6322fdac 8-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1b5fd95e7faeac76beaa00989b2ff70bcebbb85",
+  "prompts": {},
+  "sessions": {
+    "s_01b53c0434a069": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
