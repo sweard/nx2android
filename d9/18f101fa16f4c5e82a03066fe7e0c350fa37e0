@@ -1,0 +1,195 @@
+nxnative/dm/host/hle_audren.c
+  s_1c9a73fdd37355::t_654cff94d3989c 14-17,126-128,133-135,142-144,166-168,174-191,199-212,232,238,258,295-296,298,310,312-313,317-318,540-543
+nxnative/dm/android/checkpoint/audio_renderer.inc
+  s_01b53c0434a069::t_2238c0d4e027fd 1-50
+nxnative/dm/android/checkpoint_wait.h
+  s_01b53c0434a069::t_a97f05ac3b9e2e 1-22
+nxnative/dm/android/checkpoint/survey_threads.h
+  s_01b53c0434a069::t_75263c1056f0c5 1-132
+nxnative/dm/android/checkpoint_files.inc
+  s_01b53c0434a069::t_c82defc8e9ad5f 1-279
+nxnative/dm/games/01001300232F4000/checkpoint_heap.tsv
+  s_01b53c0434a069::t_41112826e2ddec 1-5
+nxnative/dm/android/overlay_layout.h
+  s_1c9a73fdd37355::t_82a1a753bcb8c2 237,246,276-280,283
+nxnative/dm/android/gfx_vk_tex.c
+  s_1c9a73fdd37355::t_60c7cb7a1b1bd9 242-245,1222-1254
+nxnative/dm/android/checkpoint_image.inc
+  s_01b53c0434a069::t_6cb25776d7a21a 1-151
+nxnative/dm/android/build.py
+  s_1c9a73fdd37355::t_398c79c9a12b24 25-26,28-31,105-138
+nxnative/dm/android/checkpoint_ui.h
+  s_01b53c0434a069::t_9700b93e22de3b 1-11
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_1c9a73fdd37355::t_b393ce1a39116d 12-16,82-83,115-121,266-288,1361,1430-1437,1440-1443,1454-1456,1616-1618,2112-2114
+nxnative/dm/android/checkpoint/slot.c
+  s_01b53c0434a069::t_17b076ea585dd4 1-131
+nxnative/dm/host/hle.c
+  s_01b53c0434a069::t_bd4af675d8c548 3-5,102-111,115-127,129
+nxnative/dm/games/checkpoint_sdk_clock.tsv
+  s_01b53c0434a069::t_2e5db6c5d5cc63 1-3
+nxnative/dm/android/java/org/nx2a/GameCheckpoint.java
+  s_1c9a73fdd37355::t_14fbd727df2695 1-188
+nxnative/dm/host/hle.h
+  s_01b53c0434a069::t_1f71755b05893f 21-24
+tests/test_checkpoint_android.py
+  s_01b53c0434a069::t_d44b7bcd109b26 153-170
+  s_1c9a73fdd37355::t_b508b5ccdd0825 1-152,171-309
+porter/cli.py
+  s_1c9a73fdd37355::t_4ab1aeb70100e8 26
+nxnative/dm/host/hle_svc.c
+  s_01b53c0434a069::t_eae624142ef7cd 4-6,21-22,34-45,64-65,219-221,225-229,232-236,244-245,330,369-372
+nxnative/dm/android/checkpoint_scene_images.inc
+  s_01b53c0434a069::t_edd143ab5926ef 1-181
+docs/DEVELOPMENT_GUIDE.md
+  s_1c9a73fdd37355::t_a3d3c5ee36d319 393-415
+nxnative/dm/host/loader.c
+  s_01b53c0434a069::t_588715391e61b0 584-592,596-605,612,623
+nxnative/dm/android/checkpoint_bindings.inc
+  s_01b53c0434a069::t_debae05dd80801 1-160
+nxnative/dm/android/shaders/checkpoint_read.comp
+  s_01b53c0434a069::t_ef0ab4cb4eebc6 1-20
+nxnative/dm/host/main.c
+  s_1c9a73fdd37355::t_4a60ef840ab044 4-6,40-44,46
+  s_01b53c0434a069::t_d44b7bcd109b26 7,45,102-105,107,114,116
+nxnative/dm/host/hle_fs.c
+  s_01b53c0434a069::t_b04b4b39a1e1e8 10-15,49,55-70,427-436,639-648,653-655,673,683-698,701,748-766,772-774,794,838,840,862,871,873,880-883,887,1063-1079
+nxnative/dm/android/java/org/nx2a/GameActivity.java
+  s_1c9a73fdd37355::t_28f416257b8838 8-18,32-36
+nxnative/dm/android/checkpoint_pools.h
+  s_01b53c0434a069::t_7bd860aaf4d6b1 1-11
+nxnative/dm/android/checkpoint/graphics_timeline.inc
+  s_01b53c0434a069::t_8a6a967ead0737 1-134
+nxnative/dm/android/checkpoint/slot.h
+  s_01b53c0434a069::t_7ccbf163c99380 1-8
+nxnative/dm/android/checkpoint/restore.c
+  s_01b53c0434a069::t_f5cf7627d27083 1-196
+porter/datapack.py
+  s_1c9a73fdd37355::t_a3d3c5ee36d319 63,92
+nxnative/dm/android/checkpoint/save_commit.h
+  s_01b53c0434a069::t_59a48f1d6b3d50 1-14
+nxnative/dm/android/checkpoint/audio_outputs.inc
+  s_01b53c0434a069::t_990ba3882c826b 1-160
+nxnative/dm/host/hle_thread.c
+  s_01b53c0434a069::t_70ce6a478e34c9 13-17,64-70,131-132,160,200-203,233-240,255-262,327-338,428,1120-1140
+nxnative/dm/android/front_android.c
+  s_01b53c0434a069::t_b2e150b9fdbe17 54-86,94-97,748-750,783-785,801-803,1639,1641-1654,1696-1699
+  s_1c9a73fdd37355::t_a3d3c5ee36d319 1640,1694-1695
+nxnative/dm/games/0100B8A026F14000/checkpoint_heap.tsv
+  s_01b53c0434a069::t_1824493e6d396c 1-3
+nxnative/dm/android/checkpoint_multisample.inc
+  s_01b53c0434a069::t_883ebc130151d4 1-242
+nxnative/dm/android/checkpoint_memory.inc
+  s_01b53c0434a069::t_a7c6e02f6004dd 1-476
+nxnative/dm/android/checkpoint/services.h
+  s_01b53c0434a069::t_b98d48c94fbeac 1-20
+nxnative/dm/host/hle_movie.c
+  s_01b53c0434a069::t_b2cfc191e55a69 5-7,176-178,181-185
+nxnative/dm/host/dm.h
+  s_01b53c0434a069::t_5d54c3c4decbe2 11-15,123-127
+nxnative/dm/android/saves_android.h
+  s_01b53c0434a069::t_2820518c2bfaf6 13-14,17-22
+nxnative/dm/android/checkpoint/runtime.c
+  s_01b53c0434a069::t_5edde9b24381b8 1-284
+nxnative/dm/host/thread.c
+  s_01b53c0434a069::t_ba06be9f325e4b 10-34,43-57
+nxnative/dm/host/hle_os.c
+  s_01b53c0434a069::t_e3f2ceefcea8e2 5-7,83-113,115,117-120,124-126
+nxnative/dm/android/checkpoint/sections.h
+  s_01b53c0434a069::t_413c0744cfab69 1-35
+nxnative/dm/android/gfx_vk_exec_walker.inc
+  s_01b53c0434a069::t_9d37d3afd35165 136-141
+nxnative/dm/android/checkpoint_wait.inc
+  s_01b53c0434a069::t_d8bec94318bb8c 1-484
+nxnative/dm/host/hle_uemalloc.c
+  s_01b53c0434a069::t_721abc16947408 97
+porter/pipeline.py
+  s_1c9a73fdd37355::t_a3d3c5ee36d319 1027-1028,1030,1045-1046,1067,1124
+  s_01b53c0434a069::t_0382dc178797a9 73,265-266
+  s_1c9a73fdd37355::t_c286283ddb4a69 301-302
+nxnative/dm/android/saves_android.c
+  s_01b53c0434a069::t_18737ea3df8145 40-44,65-67,69-71,109-223,227-234,240,247-248,261-269
+porter/host.py
+  s_1c9a73fdd37355::t_a3d3c5ee36d319 174-180,186
+nxnative/dm/android/checkpoint_memory.h
+  s_01b53c0434a069::t_f7c0f510a05727 1-34
+nxnative/dm/android/checkpoint_wait_cpu.h
+  s_01b53c0434a069::t_bfe23665d23639 1-22
+nxnative/dm/android/checkpoint_modules.h
+  s_01b53c0434a069::t_34e389c2a5e245 1-9
+nxnative/dm/android/checkpoint_descriptor_pools.h
+  s_01b53c0434a069::t_67ad8b0248deae 1-11
+nxnative/dm/android/gfx_vk_exec_state.inc
+  s_01b53c0434a069::t_89ec52bea995e1 21-23
+nxnative/dm/android/checkpoint_android.c
+  s_01b53c0434a069::t_5b3a4269d2e8e5 1-103
+nxnative/dm/android/checkpoint_pools.inc
+  s_01b53c0434a069::t_8f13c8415f9b2e 1-263
+nxnative/dm/android/checkpoint/restore.h
+  s_01b53c0434a069::t_585051b450a7c7 1-7
+nxnative/dm/android/checkpoint/save_commit.c
+  s_01b53c0434a069::t_33a0c84814ea5e 1-240
+tests/test_checkpoint_resources.py
+  s_01b53c0434a069::t_0871e6929dea93 1-225
+nxnative/dm/host/hle_sdk16.c
+  s_1c9a73fdd37355::t_1929bdcac27e62 25-32,37-43,45-50
+nxnative/dm/android/compat/darwin_compat.c
+  s_01b53c0434a069::t_2848fa7b517583 286-294
+nxnative/dm/android/checkpoint_ui.c
+  s_01b53c0434a069::t_37e155b1221ba1 1-141
+nxnative/dm/host/hle_audio.c
+  s_01b53c0434a069::t_127dcc8743f641 9,21-23,326-328,532-535
+nxnative/dm/android/checkpoint_tls.h
+  s_01b53c0434a069::t_5af34852100e5c 1-9
+nxnative/dm/android/gfx_vk.h
+  s_1c9a73fdd37355::t_8a88b804b5b879 31-32,39-40,111-113
+nxnative/dm/android/checkpoint_android.h
+  s_01b53c0434a069::t_2a65016f73e3be 1-21
+nxnative/dm/android/gfx_vk_present.c
+  s_01b53c0434a069::t_b480f085d02219 6-7,431,442,1344-1394,1409-1412,1507-1509
+  s_1c9a73fdd37355::t_a3d3c5ee36d319 468,1291-1293,1342-1343
+nxnative/dm/host/hle_guestthread.c
+  s_01b53c0434a069::t_eae5172cec1962 7-9,18-40,42,58-72,85-90
+nxnative/dm/android/checkpoint_cpu.h
+  s_01b53c0434a069::t_b30aac29a3b8ca 1-39
+nxnative/dm/android/compat/include/CoreFoundation/CoreFoundation.h
+  s_01b53c0434a069::t_e2918bf3a4c3d4 13
+nxnative/dm/android/shaders/checkpoint_write.frag
+  s_01b53c0434a069::t_c0bc747c98b4ce 1-12
+nxnative/dm/android/checkpoint_image.h
+  s_01b53c0434a069::t_b29e2ec539d5a0 1-25
+nxnative/dm/android/checkpoint_io.h
+  s_01b53c0434a069::t_8b8d2d910e46e1 1-22
+nxnative/dm/android/checkpoint_pause.h
+  s_01b53c0434a069::t_bc7aa5da9321a8 1-27
+nxnative/dm/android/checkpoint_modules.inc
+  s_01b53c0434a069::t_6c60a9843ef779 1-243
+nxnative/dm/android/checkpoint_pause.inc
+  s_01b53c0434a069::t_db8dee1f2a56b5 1-103
+nxnative/dm/android/gfx_vk_core.c
+  s_01b53c0434a069::t_e63817bd1cddac 1991-1994
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d918f101fa16f4c5e82a03066fe7e0c350fa37e0",
+  "prompts": {},
+  "sessions": {
+    "s_01b53c0434a069": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_1c9a73fdd37355": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
