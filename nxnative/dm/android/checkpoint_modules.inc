@@ -5,6 +5,8 @@
 #include "checkpoint_io.h"
 #include <limits.h>
 
+enum { CHECKPOINT_FPS_BYTES = 0x40 };
+
 typedef struct {
     char magic[8];
     uint64_t program, base, size;
@@ -38,7 +40,10 @@ int dm_checkpoint_modules_begin(const char *dir, const char **names, int count, 
     if (count <= 0 || count > MAX_MOD) return -EINVAL;
     char path[1024];
     if (snprintf(path, sizeof path, "%s/nro.tsv", dir) >= (int)sizeof path) return -ENAMETOOLONG;
-    if (!access(path, F_OK)) return -ENOTSUP;  // dynamic module lifetimes have a separate representation
+    if (!access(path, F_OK)) {
+        LOG("[snapshot] unsupported dynamic module layout (nro.tsv)");
+        return -ENOTSUP;  // dynamic module lifetimes have a separate representation
+    }
     if (errno != ENOENT) return -errno;
     modules_header h = {.magic = "NX2AMD1", .program = DM_GAME_PROGRAM_ID,
                         .count = count, .page = (uint32_t)getpagesize()};
@@ -46,6 +51,7 @@ int dm_checkpoint_modules_begin(const char *dir, const char **names, int count, 
         module_t m = {0};
         strlcpy(m.name, names[i], sizeof m.name);
         read_layout(&m, dir);
+        if (m.fps_state_off) memcpy(h.magic, "NX2AMD2", sizeof h.magic);
 #ifdef DM_CHECKPOINT_HEAP_CTORS
         if (!strcmp(m.name, "main")) {
             for (size_t k = 0; k < sizeof heap_ctors / sizeof heap_ctors[0]; ++k)
@@ -89,6 +95,16 @@ int dm_checkpoint_modules_begin(const char *dir, const char **names, int count, 
     return -EADDRINUSE;
 }
 
+// Called before the normal loader has taken any pages from the reservation.
+void dm_checkpoint_modules_cancel(void) {
+    if (arena.base) munmap((void *)(uintptr_t)arena.base, arena.size);
+    arena = (modules_header){0};
+#ifdef DM_CHECKPOINT_HEAP_CTORS
+    checkpoint_ctor = NULL;
+    dm_checkpoint_native_heap = 0;
+#endif
+}
+
 static void *module_pages(module_t *m, size_t size, const void *raw, size_t len) {
     if (!arena.base) return mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     unsigned i = (unsigned)(m - g_mod);
@@ -106,7 +122,14 @@ int dm_checkpoint_modules_baseline(void) {
     for (int i = 0; i < g_nmod; ++i) {
         module_t *m = &g_mod[i];
         if (m->key_page_off < m->data_off || m->key_page_off > m->size ||
-            (m->data_off & 7) || m->fps_state_off) { rc = -ENOTSUP; break; }
+            (m->data_off & 7) || (m->fps_state_off &&
+            (m->fps_state_off < m->key_page_off + m->key_page_size ||
+             m->fps_state_off > m->size || m->size - m->fps_state_off < CHECKPOINT_FPS_BYTES))) {
+            LOG("[snapshot] %s: unsupported module baseline (data=%#lx, keys=%#lx, frame step=%#lx)",
+                m->name, (unsigned long)m->data_off, (unsigned long)m->key_page_off, (unsigned long)m->fps_state_off);
+            rc = -ENOTSUP;
+            break;
+        }
         module_identity *id = &tracked[i].id;
         strlcpy(id->name, m->name, sizeof id->name);
         strlcpy(id->build, m->build_id, sizeof id->build);
@@ -165,7 +188,16 @@ static int modules_io(int fd, int load, int apply) {
     modules_header h = arena;
     int rc = checkpoint_io(&s, &h, sizeof h);
     if (rc || memcmp(&h, &arena, sizeof h)) return rc ? rc : -EINVAL;
-    for (unsigned i = 0; i < h.count; ++i) if ((rc = module_changes(&s, i, apply))) return rc;
+    for (unsigned i = 0; i < h.count; ++i) {
+        if ((rc = module_changes(&s, i, apply))) return rc;
+        const module_t *m = &g_mod[i];
+        if (!m->fps_state_off) continue;
+        uint8_t *page = m->base + m->fps_state_off;
+        uint8_t state[CHECKPOINT_FPS_BYTES];
+        if (!load) memcpy(state, page, sizeof state);
+        if ((rc = checkpoint_io(&s, state, sizeof state))) return rc;
+        if (apply) memcpy(page, state, sizeof state);
+    }
     uint32_t expected = (uint32_t)s.crc, footer = expected;
     if ((rc = checkpoint_io(&s, &footer, sizeof footer))) return rc;
     return footer == expected && (!load || s.off == st.st_size) ? 0 : -EBADMSG;
@@ -200,5 +232,12 @@ int dm_checkpoint_modules_restore(int fd) {
         LOG("[snapshot] rebound SDK realtime clock");
     }
 #endif
+    if (dm_fps_state) {
+        // Keep the guest's accumulated time and overrides. The new
+        // process sets its own step, compensation and user settings.
+        memset(dm_fps_state + 0x08, 0, sizeof(double));
+        memset(dm_fps_state + 0x20, 0, sizeof(uint32_t));
+        dm_fps_state_apply();
+    }
     return 0;
 }

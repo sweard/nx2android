@@ -1,6 +1,7 @@
 // GPU driver quirks (gfx_vk_quirks.h): which GPU and driver the device has, and the table of workarounds for it.
 // Add a row when a fix is needed by one vendor's hardware or one driver only; keep it off for the others until a device of theirs shows it is needed.
 #include "gfx_vk.h"   // the Vulkan declarations, then gfx_vk_quirks.h
+#include "android_profile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,10 @@ unsigned char g_vk_quirks[VQ_COUNT];
 vk_gpu g_vk_gpu;
 
 static int adreno(const vk_gpu *g) { return g->vendor == VENDOR_QUALCOMM; }   // both drivers: Qualcomm's own and Mesa's Turnip
+static int match_depth_extent(const vk_gpu *g) {
+    return DM_ANDROID_VK_MATCH_DEPTH_EXTENT && g->driver == VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
+           g->device == 0x44050a31;
+}
 
 static const struct {
     enum vk_quirk q; const char *name, *setting; int (*match)(const vk_gpu *); const char *why;
@@ -21,6 +26,8 @@ static const struct {
     // written for NieR:Automata
     {VQ_GS_SPLIT, "gs_split", "DM_VK_QUIRK_GS_SPLIT", adreno,
      "geometry-shader draws split into vertex and fragment passes: written and checked on Adreno only"},
+    {VQ_MATCH_DEPTH_EXTENT, "match_depth_extent", "DM_VK_QUIRK_MATCH_DEPTH_EXTENT", match_depth_extent,
+     "matching depth/stencil and colour extents in the 1024-square shadow pass on the stock Adreno 840 driver"},
 };
 _Static_assert(sizeof ROWS / sizeof *ROWS == VQ_COUNT, "one row a quirk");
 

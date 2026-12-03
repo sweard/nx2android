@@ -128,11 +128,10 @@ static int pass_commit(void) {
     if (S.pass_open != 2) return S.pass_open == 1;
     vkimg_t *dim = S.daspect ? P_att[8].im : NULL;
     vkimg_t *guest_depth = dim;
-    if (DM_GAME_PROGRAM_ID == 0x010055D009F78000ull && g_vk_gpu.driver == VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
-        V.props.deviceID == 0x44050a31 && S.ncol == 1 &&
+    if (vk_quirk(VQ_MATCH_DEPTH_EXTENT) && S.ncol == 1 &&
         dim && dim->fmt == VK_FORMAT_D24_UNORM_S8_UINT && dim->levels == 1 && dim->layers == 1 && dim->samples == 1 &&
         (dim->w > 1024 || dim->h > 1024) && S.pass_w == 1024 && S.pass_h == 1024 && S.cfmt[0] == VK_FORMAT_R32_SFLOAT) {
-        vkimg_t *scratch = vk_three_houses_shadow_depth();
+        vkimg_t *scratch = vk_shadow_depth_scratch();
         if (scratch) {
             vk_tex_prepare(vk_cmd(), scratch);
             copy_shadow_area(dim, scratch);
@@ -140,6 +139,11 @@ static int pass_commit(void) {
             P_da.imageView = P_sa.imageView = scratch->full;
             P_att[8].im = scratch; P_att[8].w = scratch->w; P_att[8].h = scratch->h;
             P_att[8].usage = scratch->usage;
+            static int reported;
+            if (!reported) {
+                reported = 1;
+                VKLOG("match_depth_extent: shadow pass 1024x1024, guest depth/stencil %ux%u", guest_depth->w, guest_depth->h);
+            }
         }
     }
     if ((g_lrz_touch & LRZ_SWITCH) && dim && g_lrz_prev && g_lrz_prev != dim) lrz_touch(g_lrz_prev, 1);

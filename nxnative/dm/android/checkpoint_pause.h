@@ -4,7 +4,8 @@
 #include <stdint.h>
 
 extern _Atomic int dm_checkpoint_pausing;
-void dm_checkpoint_gate_pause(void);
+void dm_checkpoint_gate_pause(uint64_t *regs, uintptr_t resume_pc);
+int dm_checkpoint_spin_continuation(uintptr_t pc);
 // A helper calls these around a wait that cannot write guest state. Leave
 // without any service mutex held before processing its next item.
 void dm_checkpoint_helper_idle(int entering);

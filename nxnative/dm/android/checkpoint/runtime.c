@@ -75,21 +75,21 @@ static int survey_core(const dm_checkpoint_wait *waits, unsigned n,
         fd[i] = openat(root, checkpoint_filenames[i], O_CREAT | O_EXCL | O_CLOEXEC | O_RDWR, 0600);
         if (fd[i] < 0) rc = -errno;
     }
-    if (!rc) rc = survey_write_threads(fd[SECTION_THREADS], waits, n, cpus, count);
-    if (!rc) rc = dm_checkpoint_files(fd[SECTION_FILES], 0);
-    if (!rc) rc = dm_checkpoint_mounts(fd[SECTION_MOUNTS], dir, 0);
-    if (!rc) rc = dm_checkpoint_audio_outputs(fd[SECTION_AUDIO], 0);
-    if (!rc) rc = dm_checkpoint_graphics_timeline(fd[SECTION_TIMELINE], 0);
-    if (!rc) rc = dm_checkpoint_renderer(fd[SECTION_RENDERER], 0, NULL);
-    if (!rc) rc = dm_checkpoint_handles_save(fd[SECTION_HANDLES]);
-    if (!rc) rc = dm_checkpoint_events_save(fd[SECTION_EVENTS]);
-    LOG("[snapshot] scene events result=%d", rc);
-    if (!rc) rc = dm_checkpoint_bindings_save(fd[SECTION_BINDINGS]);
-    LOG("[snapshot] scene through bindings result=%d", rc);
-    if (!rc) rc = dm_checkpoint_modules_save(fd[SECTION_MODULES]);
-    LOG("[snapshot] scene through modules result=%d", rc);
-    if (!rc) rc = dm_checkpoint_pools_save(fd[SECTION_MEMORY], fd[SECTION_POOLS]);
-    if (!rc) rc = dm_checkpoint_scene_images(fd[SECTION_IMAGES], 0);
+#define CAPTURE_SECTION(name, expression) \
+    do { if (!rc && (rc = (expression))) LOG("[snapshot] capture %s failed (%d)", name, rc); } while (0)
+    CAPTURE_SECTION("thread contexts", survey_write_threads(fd[SECTION_THREADS], waits, n, cpus, count));
+    CAPTURE_SECTION("asset handles", dm_checkpoint_files(fd[SECTION_FILES], 0));
+    CAPTURE_SECTION("filesystem mounts", dm_checkpoint_mounts(fd[SECTION_MOUNTS], dir, 0));
+    CAPTURE_SECTION("audio output", dm_checkpoint_audio_outputs(fd[SECTION_AUDIO], 0));
+    CAPTURE_SECTION("graphics timeline", dm_checkpoint_graphics_timeline(fd[SECTION_TIMELINE], 0));
+    CAPTURE_SECTION("audio renderer", dm_checkpoint_renderer(fd[SECTION_RENDERER], 0, NULL));
+    CAPTURE_SECTION("thread handles", dm_checkpoint_handles_save(fd[SECTION_HANDLES]));
+    CAPTURE_SECTION("events", dm_checkpoint_events_save(fd[SECTION_EVENTS]));
+    CAPTURE_SECTION("descriptor bindings", dm_checkpoint_bindings_save(fd[SECTION_BINDINGS]));
+    CAPTURE_SECTION("modules", dm_checkpoint_modules_save(fd[SECTION_MODULES]));
+    CAPTURE_SECTION("guest memory and GPU pools", dm_checkpoint_pools_save(fd[SECTION_MEMORY], fd[SECTION_POOLS]));
+    CAPTURE_SECTION("GPU images", dm_checkpoint_scene_images(fd[SECTION_IMAGES], 0));
+#undef CAPTURE_SECTION
     for (unsigned i = 0; i < SECTION_COUNT; ++i) {
         if (fd[i] < 0) continue;
         if (!rc && fsync(fd[i])) rc = -errno;
@@ -110,7 +110,7 @@ static void *survey_threads(void *unused) {
     (void)unused;
     int paused = dm_checkpoint_pause_begin();
     dm_checkpoint_wait waits[256];
-    unsigned n = 0, count = 0, clocks = 0;
+    unsigned n = 0, count = 0, ready = 0;
     dm_checkpoint_wait_cpu *cpus = calloc(256, sizeof *cpus);
     int rc = paused ? paused : !cpus ? -ENOMEM : dm_checkpoint_audio_begin();
     int audio_held = !rc, graphics_held = 0;
@@ -128,8 +128,8 @@ static void *survey_threads(void *unused) {
         if (!rc) rc = dm_checkpoint_wait_cpu_supported(&cpus[count]);
         if (!rc) ++count;
     }
-    if (!rc) rc = dm_checkpoint_clock_cpus(cpus + count, 256 - count, &clocks);
-    count += clocks;
+    if (!rc) rc = dm_checkpoint_ready_cpus(cpus + count, 256 - count, &ready);
+    count += ready;
     if (!rc && count != dm_checkpoint_pause_count()) rc = -ENOTSUP;
     if (!rc) {
         if (diagnostic_samples) {
@@ -137,7 +137,7 @@ static void *survey_threads(void *unused) {
             rc = survey_cpu_section(waits, n, cpus, count);
         }
     }
-    LOG("[snapshot] thread sample: handles=%u kernel waits=%u clock readers=%u result=%d", count, n, clocks, rc);
+    LOG("[snapshot] thread sample: handles=%u kernel waits=%u ready CPU contexts=%u result=%d", count, n, ready, rc);
     if (!rc) {
         dm_checkpoint_report_files();
         dm_checkpoint_report_audio();
@@ -208,11 +208,21 @@ void dm_checkpoint_load_modules(const char *dir, const char **mods, int count) {
     }
     int rc = dm_checkpoint_modules_begin(dir, mods, count, -1);
     if (!rc) rc = dm_checkpoint_memory_begin();
-    if (rc) die("snapshot layout setup failed (%d)", rc);
+    if (rc) {
+        dm_checkpoint_modules_cancel();
+        atomic_store(&checkpoint_state, DM_CHECKPOINT_DISABLED);
+        diagnostic_samples = 0;
+        LOG("[snapshot] snapshot layout setup failed (%d); starting without checkpoints", rc);
+        load_modules(dir, mods, count);
+        return;
+    }
     load_modules(dir, mods, count);
     rc = dm_checkpoint_modules_baseline();
-    if (rc) die("snapshot module baseline failed (%d)", rc);
-    LOG("[snapshot] cold layout ready for %s", dm_main_build());
+    if (rc) {
+        atomic_store(&checkpoint_state, DM_CHECKPOINT_DISABLED);
+        diagnostic_samples = 0;
+        LOG("[snapshot] snapshot module baseline failed (%d); continuing without checkpoints", rc);
+    } else LOG("[snapshot] cold layout ready for %s", dm_main_build());
 }
 
 void dm_checkpoint_after_texture_sweep(void) {

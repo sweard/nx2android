@@ -73,7 +73,7 @@ static void *run_field_thread(void *arg) {
     if (service) {
         void *dm_checkpoint_audio_function(void);
         cpu->cpu.pc = (uintptr_t)dm_checkpoint_audio_function();
-    } else rc = cpu->svc == DM_CHECKPOINT_RETRY_CLOCK ? dm_checkpoint_clock_cpu_finish(cpu) : dm_checkpoint_wait_cpu_finish(cpu);
+    } else rc = dm_checkpoint_cpu_ready(cpu->svc) ? dm_checkpoint_ready_cpu_finish(cpu) : dm_checkpoint_wait_cpu_finish(cpu);
     if (rc) { LOG("[snapshot] field continuation %#x refused (%d)", cpu->handle, rc); _exit(76); }
     raise(SIGUSR1);
     _exit(77);

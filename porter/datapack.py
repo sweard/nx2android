@@ -14,7 +14,7 @@
 import json, os, shutil, time
 from pathlib import Path
 
-from nxnative.dm.android.apk.fsr4_config import PAYLOAD_FILES
+from nxnative.dm.adapters.totk_fsr4.fsr4_profile import PAYLOAD_FILES
 from porter.upstream import settings_registry
 
 MANIFEST = 'nx2a-data.json'

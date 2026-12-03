@@ -14,5 +14,9 @@ int dm_checkpoint_wait_cpu_supported(const dm_checkpoint_wait_cpu *saved);
 int dm_checkpoint_wait_cpu_finish(dm_checkpoint_wait_cpu *saved);
 
 #define DM_CHECKPOINT_RETRY_CLOCK UINT32_MAX
-int dm_checkpoint_clock_cpus(dm_checkpoint_wait_cpu *out, unsigned capacity, unsigned *count);
-int dm_checkpoint_clock_cpu_finish(dm_checkpoint_wait_cpu *saved);
+#define DM_CHECKPOINT_RETRY_GATE (UINT32_MAX - 1)
+static inline int dm_checkpoint_cpu_ready(uint32_t svc) {
+    return svc == DM_CHECKPOINT_RETRY_CLOCK || svc == DM_CHECKPOINT_RETRY_GATE;
+}
+int dm_checkpoint_ready_cpus(dm_checkpoint_wait_cpu *out, unsigned capacity, unsigned *count);
+int dm_checkpoint_ready_cpu_finish(dm_checkpoint_wait_cpu *saved);

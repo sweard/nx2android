@@ -160,12 +160,13 @@ final class GameCheckpoint {
     void offerRuntimeCheckpoint() {
         activity.getWindow().getDecorView().post(() -> new AlertDialog.Builder(activity)
                 .setTitle(tr("Restore checkpoint?", "恢复检查点？"))
-                .setMessage(tr("Restoring resumes this moment. New in-game saves carry over to normal play. Start normally deletes this checkpoint.", "恢复后将从此处继续。在游戏内新保存的进度也可在正常启动后读取。选择“正常启动”会删除此检查点。"))
+                .setMessage(tr("Restoring resumes this moment. New in-game saves carry over to normal play.", "恢复后将从此处继续。在游戏内新保存的进度也可在正常启动后读取。"))
                 .setPositiveButton(tr("Restore checkpoint", "恢复检查点"), (dialog, which) -> {
                     showCheckpointProgress(tr("Restoring checkpoint…", "正在恢复检查点…"), false);
                     activity.chooseCheckpoint(RESTORE);
                 })
-                .setNegativeButton(tr("Start normally", "正常启动"), (dialog, which) -> activity.chooseCheckpoint(DISCARD))
+                .setNegativeButton(tr("Start normally", "正常启动"), (dialog, which) -> activity.chooseCheckpoint(SKIP))
+                .setNeutralButton(tr("Delete checkpoint", "删除检查点"), (dialog, which) -> activity.chooseCheckpoint(DISCARD))
                 .setOnCancelListener(dialog -> activity.chooseCheckpoint(SKIP))
                 .show());
     }

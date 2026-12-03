@@ -24,8 +24,11 @@ ap.add_argument('--release', action='store_true', help='a build to keep installe
 ap.add_argument('--manual-checkpoint', '--background-checkpoint', action='store_true', help='experimental manual checkpoints on GameActivity')
 ap.add_argument('--adrenotools', action='store_true', help='also libadrenotools.so and its hooks (third_party/libadrenotools), which the APK carries with a custom Vulkan driver')
 ap.add_argument('--field-checkpoint', action='store_true', help='restore an Android Vulkan game session across process restarts (experimental)')
+ap.add_argument('--checkpoint-build', help='exact unregistered main Build ID opted into runtime checkpoints')
 ap.add_argument('--fsr4-build', help='verified main build ID for the Tears of the Kingdom FSR4 adapter')
 a = ap.parse_args()
+if a.checkpoint_build is not None and (not a.field_checkpoint or not re.fullmatch('[0-9a-f]{32}', a.checkpoint_build)):
+    ap.error('--checkpoint-build requires --field-checkpoint and a 32-character lowercase hexadecimal Build ID')
 if a.field_checkpoint:
     if a.gfx != 'vk' or not a.lib:
         ap.error('--field-checkpoint requires a Vulkan shared library (--lib)')
@@ -50,10 +53,9 @@ obj = out / 'obj'; gen = out / 'gen'; obj.mkdir(parents=True, exist_ok=True); (g
 overlay = None
 if a.fsr4_build:
     sys.path.insert(0, str(DM / 'adapters/totk_fsr4'))
+    from fsr4_profile import supports_build
     from overlay import prepare
-    sys.path.insert(0, str(DM / 'android/apk'))
-    from fsr4_config import TITLE, MAIN
-    if a.game != TITLE or a.fsr4_build != MAIN or a.gfx != 'vk' or not a.lib:
+    if not supports_build(a.game, a.fsr4_build) or a.gfx != 'vk' or not a.lib:
         ap.error('--fsr4-build requires the registered 1.4.3 Android Vulkan library build')
     overlay = out.resolve() / 'fsr4-src'
     prepare(DM, overlay)
@@ -119,7 +121,7 @@ if a.field_checkpoint:
     CFLAGS.append('-DDM_FIELD_CHECKPOINT=1')
     sys.path.insert(0, str(DM / 'android/tools'))
     from android_profile import checkpoint_builds
-    builds = checkpoint_builds(a.game)
+    builds = (a.checkpoint_build,) if a.checkpoint_build else checkpoint_builds(a.game)
     if builds: CFLAGS.append('-DDM_CHECKPOINT_BUILDS=' + ','.join(f'"{b}"' for b in builds))
     PORT.remove(DM / 'android/checkpoint_android.c')
     PORT += srcs('android/checkpoint/*.c')

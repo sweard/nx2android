@@ -201,14 +201,21 @@ def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None):
         main = match[1] if match else ''
         adb.run('pull', installed_apk(adb, package), src, timeout=600)
         fsr4_args = []
-        if (title_id, main) == (fsr4.TITLE, fsr4.MAIN):
+        if fsr4.supports_build(title_id, main):
             with zipfile.ZipFile(src) as apk:
                 if 'lib/arm64-v8a/libgame_fsr4.so' in apk.namelist():
                     fsr4_args = ['--fsr4-build', main]
-        enabled = main in android_profile.checkpoint_builds(title_id) and checkpoint_build(adb, package, src, field_checkpoint)
-        say(f'Runtime checkpoints: {"enabled" if enabled else "disabled"} for {title_id} / {main or "unknown build"}')
+        enabled = checkpoint_build(adb, package, src, field_checkpoint)
+        registered = main in android_profile.checkpoint_builds(title_id)
+        checkpoint_args = ['--field-checkpoint'] if enabled else []
+        if enabled and not registered:
+            if not main:
+                raise BuildError(f'{package}: runtime checkpoints require a valid main Build ID in mods/main.fixups.tsv')
+            checkpoint_args += ['--checkpoint-build', main]
+        mode = 'experimental' if enabled and not registered else 'enabled' if enabled else 'disabled'
+        say(f'Runtime checkpoints: {mode} for {title_id} / {main or "unknown build"}')
         say(f'{package}: building the host of {title_id} ({"debug" if debug else "release"} build)')
-        r = subprocess.run([sys.executable, str(DM / 'android/build.py'), '--game', title_id, '--ndk', str(ndk), '--out', t, '--lib', '--jobs', str(jobs)] + ([] if debug else ['--release']) + (['--field-checkpoint'] if enabled else []) + fsr4_args,
+        r = subprocess.run([sys.executable, str(DM / 'android/build.py'), '--game', title_id, '--ndk', str(ndk), '--out', t, '--lib', '--jobs', str(jobs)] + ([] if debug else ['--release']) + checkpoint_args + fsr4_args,
                            capture_output=True, text=True, errors='replace', env=clean_env())
         so = Path(t) / 'libdmhost.so'
         if r.returncode or not so.is_file(): raise BuildError(f'{package}: the host did not build: ' + ((r.stderr.strip() or r.stdout.strip()).splitlines() or ['no output'])[-1])

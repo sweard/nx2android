@@ -2,13 +2,14 @@
 import os
 from pathlib import Path
 
-from nxnative.dm.android.apk.fsr4_config import LIBRARIES, MAIN, PAYLOAD_FILES, TITLE
+from nxnative.dm.adapters.totk_fsr4.fsr4_profile import MAIN, PAYLOAD_FILES, TITLE, supports_build
+from nxnative.dm.android.apk.fsr4_config import LIBRARIES
 from porter import paths
 from porter.upstream import BuildError
 
 
 def runtime(title, main):
-    if (title, main) != (TITLE, MAIN):
+    if not supports_build(title, main):
         return None
     override = os.environ.get('NX2A_FSR4_RUNTIME')
     root = Path(override) if override else paths.user_dir() / 'runtimes' / 'totk-fsr4'

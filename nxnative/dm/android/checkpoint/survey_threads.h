@@ -1,4 +1,4 @@
-// Diagnostic format. Never accepted as a runnable checkpoint.
+// CPU contexts and guest wait records for cold restore.
 #pragma once
 #include "checkpoint_io.h"
 #include "checkpoint_wait.h"
@@ -28,6 +28,11 @@ static inline uintptr_t survey_thread_root(const dm_checkpoint_wait_cpu *thread,
 static inline int survey_write_threads(int fd, const dm_checkpoint_wait *waits, unsigned n,
                                        const dm_checkpoint_wait_cpu *cpus, unsigned count) {
     survey_thread_header h = {"NX2ATD1", n, count};
+    for (unsigned i = n; i < count; ++i) {
+        if (cpus[i].svc != DM_CHECKPOINT_RETRY_GATE) continue;
+        memcpy(h.magic, "NX2ATD2", sizeof h.magic);
+        break;
+    }
     checkpoint_stream io = {.fd = fd};
     int rc = checkpoint_io(&io, &h, sizeof h);
     if (!rc) rc = checkpoint_io(&io, (void *)waits, n * sizeof *waits);
@@ -47,7 +52,9 @@ static inline int survey_validate_threads(int fd, dm_checkpoint_wait_cpu *select
     checkpoint_stream io = {.fd = fd, .loading = 1};
     survey_thread_header h;
     struct stat st;
-    if (checkpoint_io(&io, &h, sizeof h) || memcmp(h.magic, "NX2ATD1", 8) ||
+    if (checkpoint_io(&io, &h, sizeof h)) return -EBADMSG;
+    int gates = !memcmp(h.magic, "NX2ATD2", 8);
+    if ((!gates && memcmp(h.magic, "NX2ATD1", 8)) ||
         !h.cpus || h.cpus > 256 || h.waits > h.cpus || fstat(fd, &st) ||
         st.st_size != (off_t)(sizeof h + h.waits * sizeof(dm_checkpoint_wait) +
             h.cpus * sizeof(dm_checkpoint_wait_cpu) + sizeof(uint32_t))) return -EBADMSG;
@@ -59,7 +66,8 @@ static inline int survey_validate_threads(int fd, dm_checkpoint_wait_cpu *select
         dm_checkpoint_wait_cpu cpu;
         if ((rc = checkpoint_io(&io, &cpu, sizeof cpu))) break;
         if ((i < h.waits && cpu.handle != waits[i].thread) ||
-            ((i >= h.waits) != (cpu.svc == DM_CHECKPOINT_RETRY_CLOCK))) return -EBADMSG;
+            ((i >= h.waits) != dm_checkpoint_cpu_ready(cpu.svc)) ||
+            (!gates && cpu.svc == DM_CHECKPOINT_RETRY_GATE)) return -EBADMSG;
         if ((rc = dm_checkpoint_wait_cpu_supported(&cpu))) break;
         if (dm_checkpoint_thread_root(0)) {
             unsigned depth;

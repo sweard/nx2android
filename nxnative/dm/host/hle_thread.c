@@ -65,8 +65,8 @@ typedef struct thr {
     const dm_checkpoint_wait_cpu *checkpoint_retry_cpu;
     uint64_t checkpoint_deadline, checkpoint_tls, checkpoint_tlr, checkpoint_tls_owner;
     int checkpoint_guest_clock, checkpoint_installed, checkpoint_stop, checkpoint_was_started;
-    const uint64_t *clock_regs;
-    uint64_t clock_orig, clock_x18;
+    const uint64_t *checkpoint_regs;
+    uint64_t checkpoint_pc, checkpoint_x18;
 #endif
     _Atomic int sleeping;      // inside SleepThread's timed sleep (not runnable; used by dm_yield_to_core_peers)
     int yield_pending;         // this SVC woke a higher-priority thread pinned to this core: let it run before the SVC returns (svc_thread)

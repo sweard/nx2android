@@ -24,7 +24,7 @@ def _parser():
     po.add_argument('--experimental', action='store_true', help='try a game not ported to Android yet (a profile guessed from a survey of its files; it may not start)')
     po.add_argument('--package', default='', help="the app's package instead of the profile's (a test install beside another build of the game)")
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
-                    help='enable or disable runtime checkpoints for registered single-screen Vulkan game builds (default: automatic)')
+                    help='enable runtime checkpoints for this single-screen Vulkan build (experimental if unregistered), or disable them (default: enable registered builds)')
     po.add_argument('--native-keyboard', action=argparse.BooleanOptionalAction, default=True, help='use the Android Unicode keyboard (default: enabled; requires JDK and Android SDK platform/build-tools)')
     po.add_argument('--external-display', action='store_true', help='build the external-screen gamepad activity (requires Android SDK platform and build-tools)')
     po.add_argument('--fps60', action='store_true', help='60 fps: the profile\'s own frame-rate cap, else the community\'s FPSLocker-Warehouse config of the game\'s build, fetched from GitHub')

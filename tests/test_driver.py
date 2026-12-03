@@ -280,10 +280,20 @@ class HostTest(unittest.TestCase):   # porter host's update(): its refusals, the
             adb = Mock()
             adb.shell.side_effect = [PKG + '/' + launcher, shaders]
             with self.assertRaisesRegex(BuildError, error): self.host.checkpoint_build(adb, PKG, apk, True)
-        # Even an explicit request cannot enable an unregistered game.
-        out = self.host.update(HostDevice(self.t / 'a.apk', self.files()), PKG, field_checkpoint=True)
-        self.assertFalse(out['field_checkpoint'])
-        self.assertNotIn('--field-checkpoint', self.builds[0])
+
+    def test_unregistered_checkpoint_host_is_bound_to_installed_build(self):
+        from unittest.mock import patch
+        build = 'a6bd61cfb142e663f59f4d92b4ed0474'
+        files = self.files()
+        dev = HostDevice(self.t / 'a.apk', files)
+        with patch.object(self.host, 'checkpoint_build', return_value=True):
+            with self.assertRaisesRegex(BuildError, 'valid main Build ID'):
+                self.host.update(dev, PKG, field_checkpoint=True)
+            files['mods/main.fixups.tsv'] = f'# BUILD_ID\t{build}\n'
+            out = self.host.update(dev, PKG, field_checkpoint=True)
+        self.assertTrue(out['field_checkpoint'])
+        self.assertIn('--field-checkpoint', self.builds[0])
+        self.assertEqual(self.builds[0][self.builds[0].index('--checkpoint-build') + 1], build)
 
     def test_checkpoint_host_update_passes_the_build_option(self):
         from unittest.mock import patch
@@ -297,6 +307,7 @@ class HostTest(unittest.TestCase):   # porter host's update(): its refusals, the
             out = self.host.update(dev, PKG, field_checkpoint=True)
         self.assertTrue(detect.call_args.args[-1])
         self.assertIn('--field-checkpoint', self.builds[0])
+        self.assertNotIn('--checkpoint-build', self.builds[0])
         self.assertTrue(out['field_checkpoint'])
         self.assertIsNotNone(dev.installed_apk)
 

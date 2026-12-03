@@ -251,21 +251,22 @@ static void checkpoint_gate_cpu(const thr_t *t, const uint64_t *r, uintptr_t nex
     memcpy(out->cpu.v, r + 32, sizeof out->cpu.v);
 }
 
-int dm_checkpoint_clock_cpus(dm_checkpoint_wait_cpu *out, unsigned capacity, unsigned *count) {
+int dm_checkpoint_ready_cpus(dm_checkpoint_wait_cpu *out, unsigned capacity, unsigned *count) {
     *count = 0;
     int rc = 0;
     G_lock();
     for (thr_t *t = g_all; t; t = t->all) {
-        if (t->host_owned || t->exited || t->checkpoint_stop != CP_CLOCK_WAIT) continue;
+        const int gate = t->checkpoint_stop == CP_GATE;
+        if (t->host_owned || t->exited || (!gate && t->checkpoint_stop != CP_CLOCK_WAIT)) continue;
         if (*count == capacity) { rc = -ENOSPC; break; }
-        const uint64_t *r = t->clock_regs;
-        if (!r || !dm_checkpoint_memory_committed((uintptr_t)r, 816)) { rc = -ENOTSUP; break; }
-        module_t *m = module_of((void *)(uintptr_t)r[30]);
-        if (!m || !t->clock_orig || t->clock_orig >= m->text_end) { rc = -ENOTSUP; break; }
-        // Re-execute the original patched clock instruction in the new PID:
-        // it chooses the proper destination register and observes the new clock.
-        checkpoint_gate_cpu(t, r, (uintptr_t)m->base + t->clock_orig,
-                            t->clock_x18, DM_CHECKPOINT_RETRY_CLOCK, &out[*count]);
+        const uint64_t *r = t->checkpoint_regs;
+        if (!r || !dm_checkpoint_memory_committed((uintptr_t)r, 816)) {
+            LOG("[snapshot] thread %#x: no checkpoint register frame at stop %d", t->handle, t->checkpoint_stop);
+            rc = -ENOTSUP;
+            break;
+        }
+        checkpoint_gate_cpu(t, r, t->checkpoint_pc, t->checkpoint_x18,
+                            gate ? DM_CHECKPOINT_RETRY_GATE : DM_CHECKPOINT_RETRY_CLOCK, &out[*count]);
         rc = dm_checkpoint_wait_cpu_supported(&out[*count]);
         if (rc) break;
         ++*count;
@@ -309,7 +310,8 @@ done:
 
 int dm_checkpoint_wait_cpu_supported(const dm_checkpoint_wait_cpu *s) {
     const char *field = NULL;
-    if (!checkpoint_guest_pc(s->cpu.pc)) field = "pc";
+    if (!checkpoint_guest_pc(s->cpu.pc) &&
+        (s->svc != DM_CHECKPOINT_RETRY_GATE || !dm_checkpoint_spin_continuation(s->cpu.pc))) field = "pc";
     else if ((s->cpu.sp & 15) || s->cpu.sp < 816 ||
              !dm_checkpoint_memory_committed(s->cpu.sp - 816, 816)) field = "stack";
     else if (s->tls && !checkpoint_guest_bytes(s->tls, 1)) field = "TLS";
@@ -374,12 +376,12 @@ int dm_checkpoint_attach_audio(dm_checkpoint_wait_cpu *s) {
     return checkpoint_attach_thread(s);
 }
 
-int dm_checkpoint_clock_cpu_finish(dm_checkpoint_wait_cpu *s) {
-    return s->svc == DM_CHECKPOINT_RETRY_CLOCK ? checkpoint_attach_thread(s) : -EINVAL;
+int dm_checkpoint_ready_cpu_finish(dm_checkpoint_wait_cpu *s) {
+    return dm_checkpoint_cpu_ready(s->svc) ? checkpoint_attach_thread(s) : -EINVAL;
 }
 
 int dm_checkpoint_wait_cpu_finish(dm_checkpoint_wait_cpu *s) {
-    if (s->svc == DM_CHECKPOINT_RETRY_CLOCK) return -EINVAL;
+    if (dm_checkpoint_cpu_ready(s->svc)) return -EINVAL;
     int rc = checkpoint_attach_thread(s);
     if (rc) return rc;
     thr_t *t = cur();

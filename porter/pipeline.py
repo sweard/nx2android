@@ -1028,12 +1028,17 @@ class Port:
         self.fsr4_runtime = fsr4.runtime(self.g.id, main) if not self.gl else None
         if self.fsr4_runtime:
             say(f'FSR4 runtime: {self.fsr4_runtime}')
-        checkpoint = (self.o.field_checkpoint is not False and self.o.native_keyboard and not self.o.external_display
-                      and not self.gl and main in android_profile.checkpoint_builds(self.g.id))
-        say(f'Runtime checkpoints: {"enabled" if checkpoint else "disabled"} for {self.g.id} / {main}')
+        registered = main in android_profile.checkpoint_builds(self.g.id)
+        checkpoint = (self.o.native_keyboard and not self.o.external_display and not self.gl
+                      and (self.o.field_checkpoint is True or (self.o.field_checkpoint is None and registered)))
+        checkpoint_args = ['--field-checkpoint'] if checkpoint else []
+        if checkpoint and not registered:
+            checkpoint_args += ['--checkpoint-build', main]
+        mode = 'experimental' if checkpoint and not registered else 'enabled' if checkpoint else 'disabled'
+        say(f'Runtime checkpoints: {mode} for {self.g.id} / {main}')
         nsp.run([PY, DM / 'android/build.py', '--game', self.g.id, '--ndk', self.tools['ndk'], '--out', out, '--lib', '--jobs', str(self.o.jobs)] + ([] if self.o.debug else ['--release'])
                 + (['--fsr4-build', main] if self.fsr4_runtime else [])
-                + (['--field-checkpoint'] if checkpoint else []) + (['--adrenotools'] if self.o.vulkan_driver or self.o.native_keyboard or self.o.external_display else []), self.logs / 'android_host.log', env=self.env)
+                + checkpoint_args + (['--adrenotools'] if self.o.vulkan_driver or self.o.native_keyboard or self.o.external_display else []), self.logs / 'android_host.log', env=self.env)
         self.so = out / 'libdmhost.so'
         if not self.so.is_file(): raise BuildError(f'build.py made no {self.so}')
         ph = out / 'gen' / self.g.id / 'game_profile.h'   # the profile the host was built from, for the data pack (porter host compares it with its checkout's)

@@ -22,12 +22,24 @@ void dm_checkpoint_helper_idle(int entering) {
     pthread_mutex_unlock(&G);
 }
 
-void dm_checkpoint_gate_pause(void) {
+static void checkpoint_record_gate(thr_t *t, uint64_t *regs, uintptr_t pc) {
+    extern uintptr_t dm_guest_tls_owner(void);
+    t->checkpoint_regs = regs;
+    t->checkpoint_pc = pc;
+    t->checkpoint_x18 = (uintptr_t)dm_tsd_get(g_key18);
+    t->checkpoint_tls_owner = dm_guest_tls_owner();
+    t->checkpoint_tls = (uintptr_t)dm_tsd_get(g_keytls);
+    t->checkpoint_tlr = (uintptr_t)dm_tsd_get(g_keytlr);
+}
+
+void dm_checkpoint_gate_pause(uint64_t *regs, uintptr_t resume_pc) {
     thr_t *t = pthread_getspecific(g_keythr);
     if (!t || atomic_load(&dm_host_work)) return;
     G_lock();
+    checkpoint_record_gate(t, regs, resume_pc);
     t->checkpoint_stop = CP_GATE;
     checkpoint_leave_stop(t);
+    t->checkpoint_regs = NULL;
     pthread_mutex_unlock(&G);
 }
 
@@ -36,16 +48,13 @@ void dm_checkpoint_clock_wait(int entering, uint64_t *regs, uint64_t orig) {
     if (!t) return;
     G_lock();
     if (entering) {
-        extern uintptr_t dm_guest_tls_owner(void);
-        t->clock_regs = regs; t->clock_orig = orig;
-        t->clock_x18 = (uintptr_t)dm_tsd_get(g_key18);
-        t->checkpoint_tls_owner = dm_guest_tls_owner();
-        t->checkpoint_tls = (uintptr_t)dm_tsd_get(g_keytls);
-        t->checkpoint_tlr = (uintptr_t)dm_tsd_get(g_keytlr);
+        module_t *m = regs ? module_of((void *)(uintptr_t)regs[30]) : NULL;
+        uintptr_t pc = m && orig && orig < m->text_end ? (uintptr_t)m->base + orig : 0;
+        checkpoint_record_gate(t, regs, pc);
         t->checkpoint_stop = CP_CLOCK_WAIT;
     } else {
         checkpoint_leave_stop(t);
-        t->clock_regs = NULL;
+        t->checkpoint_regs = NULL;
     }
     pthread_mutex_unlock(&G);
 }

@@ -43,6 +43,15 @@ class AndroidProfiles(unittest.TestCase):
         self.assertEqual(android_profile.load(profile_dir([('status', 'boots'), ('vulkan_driver', 'turnip')]).name).vulkan_driver, 'turnip')
         with self.assertRaises(android_profile.ProfileError): android_profile.load(profile_dir([('status', 'boots'), ('vulkan_driver', 'mesa')]).name)
 
+    def test_matching_depth_extent_is_a_compiled_profile_opt_in(self):
+        rows = [('status', 'boots')]
+        default = android_profile.load(profile_dir(rows).name)
+        enabled = android_profile.load(profile_dir(rows + [('vk_match_depth_extent', 'on')]).name)
+        self.assertIn('#define DM_ANDROID_VK_MATCH_DEPTH_EXTENT 0\n', android_profile.header(default))
+        self.assertIn('#define DM_ANDROID_VK_MATCH_DEPTH_EXTENT 1\n', android_profile.header(enabled))
+        with self.assertRaisesRegex(android_profile.ProfileError, 'vk_match_depth_extent'):
+            android_profile.load(profile_dir(rows + [('vk_match_depth_extent', 'yes')]).name)
+
     def test_env_rows_checked_against_the_settings_registry(self):   # nxnative/dm/settings.tsv: a typo or a debug switch fails the profile
         self.assertEqual(android_profile.load(profile_dir([('status', 'boots'), ('env', 'DM_VK_CB_DRAWS=32')]).name).env, ['DM_VK_CB_DRAWS=32'])
         for bad in ('DM_VK_CB_DRAWZ=32', 'DM_VK_X_NOBAR=1', 'DM_VK_FDZ=yes'):
@@ -378,6 +387,28 @@ class Misc(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 port = pipeline.Port(pipeline.Options.from_args(parse(['port', tmp, '--field-checkpoint', incompatible]), vercode_offset=0))
                 with self.assertRaisesRegex(pipeline.BuildError, 'GameActivity'): port._run()
+
+    def test_port_host_checkpoints_preserve_default_and_bind_explicit_opt_in(self):
+        from types import SimpleNamespace
+        build = 'a6bd61cfb142e663f59f4d92b4ed0474'
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(pipeline.nsp, 'build_id', return_value=build), \
+                mock.patch.object(pipeline.nsp, 'run') as run, mock.patch.object(android_profile, 'checkpoint_builds') as registered:
+            root = Path(tmp)
+            (root / 'host').mkdir()
+            (root / 'host/libdmhost.so').write_bytes(b'host')
+            port = SimpleNamespace(aw=root, tools={'ndk': root / 'ndk'}, game=root, g=SimpleNamespace(id=NEO),
+                                   gl=False, logs=root, env={})
+            for requested, builds, enabled in ((None, (), False), (True, (), True), (None, (build,), True),
+                                                (False, (build,), False)):
+                with self.subTest(requested=requested, registered=bool(builds)):
+                    registered.return_value = builds
+                    port.o = pipeline.Options(root, field_checkpoint=requested)
+                    pipeline.Port.host(port)
+                    args = run.call_args.args[0]
+                    self.assertEqual('--field-checkpoint' in args, enabled)
+                    self.assertEqual('--checkpoint-build' in args, enabled and not builds)
+                    if '--checkpoint-build' in args:
+                        self.assertEqual(args[args.index('--checkpoint-build') + 1], build)
 
     def test_no_menu_button_option(self):   # --no-menu-button (issue #397): off unless given; the port then writes DM_MENU_BUTTON=0 to env.txt (front_android.c g_menu_btn)
         from porter import cli

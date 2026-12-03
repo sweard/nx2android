@@ -135,7 +135,39 @@ typedef struct {
     char name[32];
     int32_t kind, index;
 } checkpoint_mount;
-enum { field_rom = 1, field_aoc, field_save };
+enum { field_rom = 1, field_aoc, field_save, field_temp, field_cache };
+
+static int checkpoint_scratch_mount(const mount_t *m, checkpoint_mount *r) {
+    if (m->ro || m->commit[0]) return 0;
+    char path[1024], canonical[1100];
+    const char *temp = envdir("DM_TEMP", "run/platform/temp", path, sizeof path);
+    if (!strcmp(m->dir, temp)) { r->kind = field_temp; return 1; }
+    size_t base = strlen(temp);
+    if (strncmp(m->dir, temp, base) || strncmp(m->dir + base, "_cache", 6)) return 0;
+    const char *suffix = m->dir + base + 6;
+    char *end;
+    long index = strtol(suffix, &end, 10);
+    if (end == suffix || *end || index < 0 || index > INT32_MAX ||
+        strcmp(cache_dir((int)index, canonical, sizeof canonical), m->dir)) return 0;
+    r->kind = field_cache;
+    r->index = (int)index;
+    return 1;
+}
+
+static int checkpoint_scratch_copy(const char *scene, const checkpoint_mount *r, const char *live, int restore) {
+    char saved[1200];
+    int n = r->kind == field_temp ? snprintf(saved, sizeof saved, "%s/temp", scene)
+                                  : snprintf(saved, sizeof saved, "%s/cache-%d", scene, r->index);
+    if (n < 0 || n >= (int)sizeof saved) return -ENAMETOOLONG;
+    if (restore && rm_tree(live) && errno != ENOENT) return -errno;
+    return clonefile(restore ? saved : live, restore ? live : saved, CLONE_NOFOLLOW) ? -errno : 0;
+}
+
+static int checkpoint_scratch_first(const checkpoint_mount *entries, unsigned i) {
+    for (unsigned j = 0; j < i; ++j)
+        if (entries[j].kind == entries[i].kind && entries[j].index == entries[i].index) return 0;
+    return 1;
+}
 
 int dm_checkpoint_mounts(int fd, const char *scene, int restore) {
     struct {
@@ -176,11 +208,21 @@ int dm_checkpoint_mounts(int fd, const char *scene, int restore) {
                 PATH_LOCK(); // A confirmed overwrite can advance the baseline on a UI worker.
                 r->kind = field_save;
                 if (clonefile(dm_checkpoint_save_baseline(save), committed, CLONE_NOFOLLOW) || clonefile(work, working, CLONE_NOFOLLOW)) return -errno;
-            } else return -ENOTSUP;
+            } else if (checkpoint_scratch_mount(m, r)) {
+                memcpy(h.magic, "NX2AMT3", sizeof h.magic);
+                if (checkpoint_scratch_first(entries, i)) {
+                    int rc = checkpoint_scratch_copy(scene, r, m->dir, 0);
+                    if (rc) return rc;
+                }
+            } else {
+                LOG("[snapshot] unsupported file mount %s", m->name);
+                return -ENOTSUP;
+            }
         }
     }
     int rc = checkpoint_io(&io, &h, sizeof h);
-    int has_active_time = !memcmp(h.magic, "NX2AMT2", 8);
+    int scratch = !memcmp(h.magic, "NX2AMT3", 8);
+    int has_active_time = scratch || !memcmp(h.magic, "NX2AMT2", 8);
     if (rc || (!has_active_time && memcmp(h.magic, "NX2AMT1", 8)) || !h.count || h.count > MAX_MOUNT || h.poisoned || !h.game_ns)
         return rc ? rc : -ENOTSUP;
     if (has_active_time) {
@@ -199,6 +241,12 @@ int dm_checkpoint_mounts(int fd, const char *scene, int restore) {
     if (rm_tree(clone) && errno != ENOENT) return -errno;
     if (rm_tree(clone_work) && errno != ENOENT) return -errno;
     if (clonefile(committed, clone, CLONE_NOFOLLOW) || setenv("DM_SAVE", clone, 1)) return -errno;
+    char temp[1024];
+    if (scratch) {
+        int n = snprintf(temp, sizeof temp, "%s/trial-temp", scene);
+        if (n < 0 || n >= (int)sizeof temp) return -ENAMETOOLONG;
+        if (setenv("DM_TEMP", temp, 1)) return -errno;
+    }
     for (unsigned i = 0; i < h.count; ++i) {
         const checkpoint_mount *m = &entries[i];
         if (!memchr(m->name, 0, sizeof m->name) || !m->name[0] || strchr(m->name, ':') || strchr(m->name, '/')) return -EBADMSG;
@@ -209,6 +257,13 @@ int dm_checkpoint_mounts(int fd, const char *scene, int restore) {
             result = h_fs_MountSave(m->name, NULL);
             if (result || strcmp(g_mnt[g_nmnt-1].dir, clone_work)) return -EIO;
             if (rm_tree(clone_work) || clonefile(working, clone_work, CLONE_NOFOLLOW)) return -errno;
+        } else if (scratch && (m->kind == field_temp ? !m->index : m->kind == field_cache && m->index >= 0)) {
+            if (checkpoint_scratch_first(entries, i)) {
+                char cache[1100];
+                const char *live = m->kind == field_temp ? temp : cache_dir(m->index, cache, sizeof cache);
+                if ((rc = checkpoint_scratch_copy(scene, m, live, 1))) return rc;
+            }
+            result = m->kind == field_temp ? h_fs_MountTemp(m->name) : h_fs_MountCache(m->name, m->index);
         } else return -ENOTSUP;
         if (result || g_nmnt != (int)i+1) return -EIO;
     }

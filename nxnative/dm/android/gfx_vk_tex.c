@@ -292,8 +292,8 @@ static vkimg_t *img_new(const tex_t *t, const vkfmt_t *f) {
     im->layout = VK_IMAGE_LAYOUT_UNDEFINED;
     return im;
 }
-// Render-thread scratch for Three Houses' 1024-square shadow pass. It is separate from guest images and checkpoint storage.
-vkimg_t *vk_three_houses_shadow_depth(void) {
+// Render-thread scratch for the 1024-square shadow pass. It is separate from guest images and checkpoint storage.
+vkimg_t *vk_shadow_depth_scratch(void) {
     static vkimg_t *im;
     if (im) return im;
     tex_t t = {.d = {.width = 1024, .height = 1024, .depth = 1, .levels = 1,

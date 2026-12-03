@@ -12,10 +12,11 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 ADAPTER = REPO/'nxnative/dm/adapters/totk_fsr4'
 BASE = '684e2e28fb4f0c6a8cc80f60f97f4dbe70224b7f'
-TITLE = '0100F2C0115B6000'
 PACKAGE = 'org.nx2a.zeldatearsofthekingdom.fsr4probe'
 sys.path.insert(0, str(REPO/'nxnative/dm/android/apk'))
-from fsr4_config import QNN_LIBRARIES, UPSCALE_PASSES
+sys.path.insert(0, str(ADAPTER))
+from fsr4_config import QNN_LIBRARIES
+from fsr4_profile import TITLE, UPSCALE_PASSES
 MODELS = ('nf4_k1h_360.bin', 'nf4_k1h.bin')
 
 
