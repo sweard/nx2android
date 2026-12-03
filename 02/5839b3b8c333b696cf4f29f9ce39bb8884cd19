@@ -1,0 +1,38 @@
+docs/ARCHITECTURE.md
+  s_01b53c0434a069::t_010e5b835cdce0 474
+porter/cli.py
+  s_01b53c0434a069::t_51948cc4cb2b18 27
+.claude/skills/nx2android-checkpoint-triage/SKILL.en.md
+  s_01b53c0434a069::t_f3a55ef7ff5d9a 7
+docs/CHECKPOINT_ONBOARDING.en.md
+  s_01b53c0434a069::t_f3a55ef7ff5d9a 5,9
+.claude/skills/nx2android-checkpoint-triage/SKILL.md
+  s_01b53c0434a069::t_f3a55ef7ff5d9a 12
+porter/pipeline.py
+  s_01b53c0434a069::t_51948cc4cb2b18 74,1033
+docs/DEVELOPMENT_GUIDE.md
+  s_01b53c0434a069::t_010e5b835cdce0 371
+docs/CHECKPOINT_ONBOARDING.md
+  s_01b53c0434a069::t_f3a55ef7ff5d9a 5,9
+README.md
+  s_01b53c0434a069::t_010e5b835cdce0 12-22,85,121
+  s_01b53c0434a069::t_e9ed8249c5a3a5 122
+tests/test_porter.py
+  s_01b53c0434a069::t_51948cc4cb2b18 391,401-412,414-415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "025839b3b8c333b696cf4f29f9ce39bb8884cd19",
+  "prompts": {},
+  "sessions": {
+    "s_01b53c0434a069": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2347f-947a-76d3-8985-7abf3206f641",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
