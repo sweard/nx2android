@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "presets": {
+    "x9u": {
+      "version": "v262144",
+      "display": "1.1.2",
+      "modules": {
+        "main": {
+          "build": "a6bd61cfb142e663f59f4d92b4ed0474",
+          "cuts": [],
+          "obs": []
+        },
+        "sdk": {
+          "build": "a5cb2175cad2ca2afdd4c13577dbd079",
+          "cuts": [],
+          "obs": []
+        },
+        "subsdk0": {
+          "build": "220d36873cbb6d5dc39a9a37127ea80d",
+          "cuts": [],
+          "obs": []
+        }
+      },
+      "game": {},
+      "android": {
+        "package": "org.nx2a.t01003e601e324000",
+        "env": [],
+        "vulkan_driver": "turnip"
+      },
+      "port": {
+        "language": "zh-Hans",
+        "field_checkpoint": true,
+        "native_keyboard": true
+      },
+      "evidence": {
+        "device": "OPPO PMA110 (X9U)",
+        "checked": "2026-12-04",
+        "host_commit": "7e2b1be6b3569052e9a96db68b7ff8f9a8babbe9",
+        "apk_sha256": "8488303c458f8d63ab10f500f565b16993b5f467ebae9f329623edb0649a482d",
+        "libraries": {
+          "libdmhost.so": "d926d8bc3f4cf4572ab0a4ef31464ebeecbd8d320379292bef820e569d44fac5",
+          "libvulkan_freedreno.so": "398b838b5d0b82b46ba2a209f8c2bd47bf3245c1059d5eed950b1db342b5cb39",
+          "libadrenotools.so": "1c98b061a23a1c7d769fec07118e56da05e93acc6481fabc718ef9cb70fde876",
+          "libhook_impl.so": "73c5dfdaaa03c2d766cbc858cf8042cf2560b6cfc2730db71b45085cfed8aa63",
+          "libmain_hook.so": "25d694bb1d4ced141825b238d9d860d349b8ea44bfc55c6952501c01bfa21529",
+          "libfile_redirect_hook.so": "2effb686e85b025d2cb6c2e5a0b29656b2ee9628e99495bf6f2ca9ddd56ec242",
+          "libgsl_alloc_hook.so": "b1549ad698ccfa7eae2586f30a385f1d13e9f033cbcc1513e3c47f200c89e068"
+        },
+        "pack_profile_h": "86b72274db365debf29862cd8ab18feb550942c681c3ae0bdea3f4cbfd418c54",
+        "scope": "Installed export metadata and previous release deployment; player settings, saves and checkpoints excluded."
+      },
+      "profile_sources": {
+        "game.tsv": "8d4ebbf885787fc417057b18dca8eb41ad93999b62f9de3abcce362d208b97ef",
+        "android.tsv": "813af760a296c8a12cdf8b59ff90f56cbaa23147c62e27f7329740202e02bbba",
+        "fps_locks.tsv": null,
+        "ue_malloc.tsv": null,
+        "checkpoint_heap.tsv": null
+      }
+    }
+  }
+}

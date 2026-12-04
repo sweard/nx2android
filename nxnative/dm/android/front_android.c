@@ -13,6 +13,7 @@
 #include "locale_android.h"
 #include "pad_slots.h"
 #include "overlay_layout.h"
+#include "render_adapter.h"
 #include "stick_axis.h"
 #include "pixel_font.h"
 #include "saves_android.h"
@@ -190,6 +191,10 @@ static void settings_load(const char *checkpoint) {
     char p[600]; snprintf(p, sizeof p, "%s/settings.txt", g_root); FILE *f = fopen(checkpoint ? checkpoint : p, "r"); char line[128];
     int seen_overlay = 0;
     if (checkpoint && !f) return;
+#ifdef DM_RENDER_ADAPTER
+    dm_render_settings_begin(checkpoint != NULL);
+    atomic_store(&g_set_framegen, 0);
+#endif
     if (checkpoint) {
         atomic_store(&g_set_sr, 0); atomic_store(&g_set_sharp, 0); atomic_store(&g_set_zone, 0);
         atomic_store(&g_set_overlay, 1); atomic_store(&g_set_rumble, 1); atomic_store(&g_set_fps, 0);
@@ -200,6 +205,9 @@ static void settings_load(const char *checkpoint) {
     }
     while (f && fgets(line, sizeof line, f)) { int v; if (sscanf(line, "overlay=%d", &v) == 1) { atomic_store(&g_set_overlay, v != 0); seen_overlay = 1; } else if (sscanf(line, "rumble=%d", &v) == 1) atomic_store(&g_set_rumble, v != 0);
         else if (sscanf(line, "fps=%d", &v) == 1) atomic_store(&g_set_fps, v != 0);
+#ifdef DM_RENDER_ADAPTER
+        else if (dm_render_settings_read(line)) {}
+#endif
         else if (sscanf(line, "framegen=%d", &v) == 1) atomic_store(&g_set_framegen, v != 0);
         else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 90 ? 0 : 60);   // migrate the old 90 fps choice to no cap
         else if (fps_opt_parse(line)) {}
@@ -225,6 +233,9 @@ static void settings_load(const char *checkpoint) {
         else if (sscanf(line, "menu_y=%d", &v) == 1 && v >= 0 && v <= 10000) { int m = ctl_named("menu"); for (int l = 0; l < 2 && m >= 0; l++) atomic_store(&g_cust[0][l][m][1], v + 1); }   // the editor
     }
     if (f) fclose(f);
+#ifdef DM_RENDER_ADAPTER
+    atomic_store(&g_set_framegen, dm_render_settings_finish(atomic_load(&g_set_framegen)));
+#endif
     // A touch-only game's profile (DM_TOUCH): until the player sets Show gamepad themselves, the game starts with the gamepad hidden, so with dm_overlay_visible() == 2
     // every touch goes to the game's touch screen and only the menu button answers. The player's own switch is saved and wins on the next start.
     if (!seen_overlay) { const char *e = getenv("DM_TOUCH"); if (e && atoi(e)) atomic_store(&g_set_overlay, 0); }
@@ -237,6 +248,9 @@ static void settings_save(void) {
             atomic_load(&g_set_fps), atomic_load(&g_set_sr), atomic_load(&g_set_sharp), atomic_load(&g_set_opacity), atomic_load(&g_set_grid), atomic_load(&g_set_zone));
     fps_opt_write(f);
     if (atomic_load(&g_set_labels) >= 0) fprintf(f, "labels=%d\n", atomic_load(&g_set_labels));   // (only once the player chose: until then env.txt decides)
+#ifdef DM_RENDER_ADAPTER
+    dm_render_settings_write(f, atomic_load(&g_set_framegen));
+#endif
     fprintf(f, "framegen=%d\nframegen_target=%d\n", atomic_load(&g_set_framegen), atomic_load(&g_set_fg_target));
     for (int l = 0; l < 2; l++) for (int i = 0; i < OV_N; i++) {
         _Atomic int *c = g_cust[0][l][i]; int x = atomic_load(&c[0]), y = atomic_load(&c[1]), z = atomic_load(&c[2]), hid = atomic_load(&c[3]);
@@ -780,11 +794,29 @@ int dm_menu_state(void) {
     if (atomic_load(&g_edit)) return OVE_ST | atomic_load(&g_ed_st);
     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
     int lossless = vk_lsfg_available(), tab = atomic_load(&g_menu_tab);
+#ifdef DM_RENDER_ADAPTER
+    int hi = atomic_load(&g_menu_hi);
+    int switches = atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1;
+    int options = (atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9;
+    if (tab == OV_TAB_GAME) {
+        switches = (lossless && atomic_load(&g_set_framegen)) << OVM_FRAMEGEN_BIT;
+        options = atomic_load(&g_set_sr) << 9 | (atomic_load(&g_set_sharp) / 25) << 10;
+    } else if (tab == OV_TAB_ADAPTER) {
+        options = (dm_render_option(0)) << OVM_ADAPTER_BIT | (dm_render_option(1)) << OVM_ADAPTER_FAST_BIT;
+    }
+    return switches | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (hi + 1) << 4 |
+           ov_menu_tab_bits(tab) | options | atomic_load(&g_sv_st) << 20 |
+           ((tab == OV_TAB_GAMEPAD ? atomic_load(&g_set_zone) : tab == OV_TAB_GAME ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
+           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT |
+           pad_labels() << 28 |
+           lossless << OVM_FG_AVAILABLE_BIT | (dm_framegen_target() == 0) << OVM_FG_UNCAPPED_BIT;
+#else
     return atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
            (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
            atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | pad_labels() << 28 |
            (lossless && atomic_load(&g_set_framegen)) << OVM_FRAMEGEN_BIT | lossless << OVM_FG_AVAILABLE_BIT |
            (dm_framegen_target() == 0) << OVM_FG_UNCAPPED_BIT;
+#endif
 }
 int dm_ui_zh(void) {
     const char *e = getenv("DM_UI_LANG");
@@ -805,7 +837,7 @@ JNIEXPORT jboolean JNICALL Java_org_nx2a_GameUi_isChinese(JNIEnv *env, jclass cl
     return dm_ui_zh() ? JNI_TRUE : JNI_FALSE;
 }
 // gfx_vk_present.c draws the counter: not while the menu holds the game, except under the pause menu's Counter and Style tabs, where it shows what they change
-int dm_overlay_fps(void) { return atomic_load(&g_menu) ? atomic_load(&g_menu_tab) >= 2 && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on) : atomic_load(&g_set_fps); }
+int dm_overlay_fps(void) { return atomic_load(&g_menu) ? atomic_load(&g_menu_tab) >= OV_TAB_COUNTER && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on) : atomic_load(&g_set_fps); }
 int dm_overlay_sr(void) { return atomic_load(&g_set_sr); }   // gfx_vk_present.c: the present pass upscales with SGSR 1.0 when the picture grows
 int dm_overlay_sharp(void) { return atomic_load(&g_set_sharp); }   // its Sharpness, percent
 static void menu_open(int hi) {
@@ -882,6 +914,9 @@ static void menu_do(int item) {
     if (item == OVM_OVERLAY) { atomic_store(&g_set_overlay, !atomic_load(&g_set_overlay)); atomic_store(&g_overlay, 1); settings_save(); }
     else if (item == OVM_RUMBLE) { int on = !atomic_load(&g_set_rumble); atomic_store(&g_set_rumble, on); dm_haptics_android_set(on); settings_save(); }
     else if (item == OVM_FPS) { atomic_store(&g_set_fps, !atomic_load(&g_set_fps)); settings_save(); }
+#ifdef DM_RENDER_ADAPTER
+    else if (item == OVM_ADAPTER || item == OVM_ADAPTER_FAST) { dm_render_toggle(item == OVM_ADAPTER_FAST); settings_save(); }
+#endif
     else if (item == OVM_FRAMEGEN) {
         if (!vk_lsfg_available()) { dm_overlay_redraw(); return; }
         atomic_fetch_xor(&g_set_framegen, 1);

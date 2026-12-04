@@ -34,7 +34,7 @@ def _tables(path):   # CUTS, OBS and FRAME_STEP of a patch file, as patch_nso.py
     return {k: getattr(m, k, {}) for k in ('CUTS', 'OBS', 'FRAME_STEP')}
 
 
-def sdk_patches_fit(modules, title_id, extra, tools=DM / 'tools'):
+def sdk_patches_fit(modules, title_id, extra, tools=DM / 'tools', recipe=None):
     """True when this checkout's sdk_patches.py, with the game's own patches.py, gives each of the port's modules the cuts and observation gates it was rewritten with.
     modules: module_tables() of every module; extra: the port had patch files outside the repository (--fps60 cuts after the registered ones of main)."""
     if not modules or any(not m['build_id'] for m in modules): return False
@@ -45,13 +45,14 @@ def sdk_patches_fit(modules, title_id, extra, tools=DM / 'tools'):
         bid = m['build_id']
         if any(bid in t['FRAME_STEP'] for t in tables[:1]): return False   # a frame step the SDK's patches now give it
         cuts = [(o, ob.lower(), nb.lower()) for t in tables for o, ob, nb, _ in t['CUTS'].get(bid, [])]
+        if recipe and bid in recipe.get('omit_sdk_cuts', []): cuts = []
         obs = [(o, str(n).lower(), str(w).lower()) for t in tables for o, n, w, _ in t['OBS'].get(bid, [])]
         if m['obs'] != obs: return False
         if m['cuts'] != cuts and not (extra and m['cuts'][:len(cuts)] == cuts): return False
     return True
 
 
-def stale_sources(record, title_id, tools=DM / 'tools', modules=None):
+def stale_sources(record, title_id, tools=DM / 'tools', modules=None, recipe=None):
     """The rewriter's sources that changed since the port: record is mods/build_src.sha256 ("<sha256>  <path from dm/tools>" per line); another game's patches.py is left out,
     and so is a file outside the repository (a --fps60 port's patches.py in its build folder). A changed sdk_patches.py is left out too when modules (module_tables() of the
     port's modules) show it gives them what they were rewritten with (sdk_patches_fit). → [path]"""
@@ -65,7 +66,7 @@ def stale_sources(record, title_id, tools=DM / 'tools', modules=None):
         if not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != h: out.append(rel)
     if 'sdk_patches.py' in out and modules is not None:
         extra = any(DM.resolve() not in (tools / ln.strip().partition('  ')[2]).resolve().parents for ln in record.splitlines() if ln.strip().partition('  ')[2])
-        if sdk_patches_fit(modules, title_id, extra, tools): out.remove('sdk_patches.py')
+        if sdk_patches_fit(modules, title_id, extra, tools, recipe): out.remove('sdk_patches.py')
     own = DM / 'games' / title_id / 'patches.py'
     if own.is_file() and not any(Path(ln.strip().partition('  ')[2]).name == 'patches.py' and title_id.upper() in ln.upper() for ln in record.splitlines()):
         out.append(Path(os.path.relpath(own, tools)).as_posix())   # patches registered for the game since the port: its modules on the device lack them
@@ -79,9 +80,15 @@ def clean_env():   # the environment without DM_GAMES_DIR / DM_GAMES_FIRST: the 
     return {k: v for k, v in os.environ.items() if k not in ('DM_GAMES_DIR', 'DM_GAMES_FIRST')}
 
 
-def profile_header(title_id):
+def profile_header(title_id, preset=None):
     """the game_profile.h (bytes) the repository's profile of title_id makes (dm/games/game.py header, as dm/android/build.py makes it)"""
     with tempfile.TemporaryDirectory(prefix='nx2a_profile_') as t:
+        if preset:
+            from porter import export_presets
+            from porter.upstream import game
+            g = game.Game(DM / 'games' / title_id)
+            selected = export_presets.materialize(g, export_presets.load(g, preset), t, preset)
+            return game.header(selected).encode()
         h = Path(t) / 'game_profile.h'
         r = subprocess.run([sys.executable, str(DM / 'games/game.py'), 'header', title_id, str(h)], capture_output=True, text=True, errors='replace', env=clean_env())
         if r.returncode or not h.is_file(): raise BuildError(f'{title_id}: the profile header did not build: ' + ((r.stderr.strip() or r.stdout.strip()).splitlines() or ['no output'])[-1])
@@ -133,13 +140,21 @@ def check_profile(package, manifest, title_id):
     try: import game
     finally: sys.path.pop(0)
     builds = game.load(title_id).builds()
+    preset = manifest.get('export_preset')
+    if preset:
+        from porter import export_presets
+        if not isinstance(preset, dict) or set(preset) != {'name', 'sha256'}:
+            raise BuildError(f'{package}: invalid export preset receipt')
+        recipe = export_presets.load(game.Game(DM / 'games' / title_id), preset['name'])
+        if export_presets.digest(recipe) != preset['sha256'] or recipe['version'] != manifest.get('version'):
+            raise BuildError(f'{package}: export preset changed; port the game again')
     ver = manifest.get('version', '')
     if ver not in builds:
         raise BuildError(f'{package}: {ver or "no version"} is not a version the profile of {title_id} registers ({", ".join(builds) or "none"}): the port came from a derived profile '
                          f'with its own alias region; port the game again')
     if not manifest.get('profile_h'):
         raise BuildError(f'{package}: no profile_h in nx2a-data.json (a data pack made before nx2android recorded the profile the host was built from): port the game again')
-    header = profile_header(title_id).replace(b'\r\n', b'\n')   # LF, as porter port's header is (game.py writes bytes)
+    header = profile_header(title_id, preset['name'] if preset else None).replace(b'\r\n', b'\n')
     moved = without_moved(header)
     for variant in (header, windows_text(header), moved, moved and windows_text(moved)):
         if variant is None: continue
@@ -185,16 +200,27 @@ def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None):
     if not (DM / 'games' / title_id / 'game.tsv').is_file():
         raise BuildError(f'{package}: no profile of {title_id} in this checkout (an experimental port\'s profile stays in its build folder): port the game again')
     check_profile(package, manifest, title_id)
+    recipe = None
+    preset = manifest.get('export_preset')
+    if preset:
+        from porter import export_presets
+        from porter.upstream import game
+        recipe = export_presets.load(game.Game(DM / 'games' / title_id), preset['name'])
     record = adb.read_text(f'{files}/mods/build_src.sha256')
     if not record.strip(): raise BuildError(f'{package}: no mods/build_src.sha256 on the device: port the game again')
     names = sorted({n.strip().rsplit('/', 1)[-1][:-len('.cuts.tsv')] for n in adb.shell(f'ls {shlex.quote(files)}/mods', check=False).split() if n.strip().endswith('.cuts.tsv')})
     modules = [module_tables(adb.read_text(f'{files}/mods/{n}.cuts.tsv'), adb.read_text(f'{files}/mods/{n}.obs.tsv')) for n in names]
-    stale = stale_sources(record, title_id, modules=modules)
+    stale = stale_sources(record, title_id, modules=modules, recipe=recipe)
     if stale: raise BuildError(f'{package}: the game\'s code on the device was rewritten with other sources than this checkout\'s ({", ".join(stale)}): port the game again from its files')
     debug = 'DEBUGGABLE' in adb.shell(f'dumpsys package {shlex.quote(package)} | grep -m1 flags=', check=False)
     ndk, _ = toolchain.find_ndk()
     if not ndk: raise BuildError('no Android NDK found: python -m porter tools --download')
     with tempfile.TemporaryDirectory(prefix='nx2a_host_') as t:
+        build_env = clean_env()
+        if recipe:
+            pdir = Path(t) / 'profile'
+            export_presets.materialize(game.Game(DM / 'games' / title_id), recipe, pdir, preset['name'])
+            build_env.update(DM_GAMES_DIR=str(pdir), DM_GAMES_FIRST='1')
         src, out = Path(t) / 'installed.apk', Path(t) / 'host.apk'
         fixups = adb.read_text(f'{files}/mods/main.fixups.tsv')
         match = re.search(r'^# BUILD_ID\s+([0-9a-f]{32})\s*$', fixups, re.MULTILINE)
@@ -216,7 +242,7 @@ def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None):
         say(f'Runtime checkpoints: {mode} for {title_id} / {main or "unknown build"}')
         say(f'{package}: building the host of {title_id} ({"debug" if debug else "release"} build)')
         r = subprocess.run([sys.executable, str(DM / 'android/build.py'), '--game', title_id, '--ndk', str(ndk), '--out', t, '--lib', '--jobs', str(jobs)] + ([] if debug else ['--release']) + checkpoint_args + fsr4_args,
-                           capture_output=True, text=True, errors='replace', env=clean_env())
+                           capture_output=True, text=True, errors='replace', env=build_env)
         so = Path(t) / 'libdmhost.so'
         if r.returncode or not so.is_file(): raise BuildError(f'{package}: the host did not build: ' + ((r.stderr.strip() or r.stdout.strip()).splitlines() or ['no output'])[-1])
         from porter.pipeline import ui_font_assets   # the overlay's font: an APK ported before it came has none, and the new host looks for it

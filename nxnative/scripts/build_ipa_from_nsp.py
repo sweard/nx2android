@@ -969,7 +969,7 @@ def rewrite(py, repo, exe_dir, out, env, logs, g):
         PROG.say(f'[RED] {local_patches} is not loaded automatically from an external profile. Register these build-specific patches in a dm/games profile before rebuilding. '
                  'This rewrite does not apply that file.')
     key = fingerprint(('files', [repo / 'dm/tools' / f for f in ('patch_nso.py', 'nso_code.py', 'nso_asm.py')] + patch_files(repo, exe_dir, mods) + extra + list(src.values()) + ([manifest] if manifest.is_file() else [])), names, capstone.__version__,
-                      {k: env.get(k) for k in ('DM_PATCH_FRONT',)})
+                      {k: env.get(k) for k in ('DM_PATCH_FRONT', 'DM_EXPORT_SDK_UNPATCHED')})
     if all((out / f'{m}.patched.bin').is_file() for m in names) and reused(kf, key) is not None:
         PROG.end(f'{", ".join(mods)}{f" and {len(nros)} NROs" if nros else ""}, reused (inputs unchanged)'); return
     tmp = out.with_name(out.name + '.partial'); rmtree(tmp); tmp.mkdir(parents=True); logs.mkdir(parents=True, exist_ok=True)

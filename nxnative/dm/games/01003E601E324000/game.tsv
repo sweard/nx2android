@@ -1,0 +1,24 @@
+# Registered from the PMA110 release export, checked 2026-12-04.
+# Keep the guest allocator and its address space: this export has no main or SDK byte cuts.
+# Shader tables: zFitness/nx2androidX e1e831abbc0751bd0e951d35529c65c033827305.
+title_id	01003E601E324000
+program_id	01003E601E324000
+name	DRAGON QUEST III HD-2D Remake
+ipa	DragonQuestIiiHd2dRemake.ipa
+app_category	public.app-category.games
+build	v262144	1.1.2	main=a6bd61cfb142e663f59f4d92b4ed0474	subsdk0=220d36873cbb6d5dc39a9a37127ea80d	sdk=a5cb2175cad2ca2afdd4c13577dbd079
+package	v262144
+shader_versions	v262144
+modules	main subsdk0 sdk
+romfs_marker	Nicola/Content/Paks/Nicola-Switch_0_P.pak
+zip_store	.pak:.metallib
+depth_mode	zero
+fps_target	0
+mem_reserve	0x1030000000
+mem_alias	0x1008000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x5000000
+pad_layout	full
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	DRAGON QUEST III HD-2D Remake shaders

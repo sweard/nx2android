@@ -89,6 +89,11 @@ if BUILD_ID in PATCHES['FRAME_STEP'] and NAME == 'main':
     FS_STATE_OFF = KEY_PAGE_OFF + 0x4000
     PATCH_OFF = max(PATCH_OFF, (FS_STATE_OFF + 0x4000 + 0xFFFF) & ~0xFFFF)
 cuts = list(PATCHES['CUTS'].get(BUILD_ID, []))
+# An archived export may predate optional SDK cuts. Keep that choice scoped to
+# the exact SDK module, never suppress game cuts or observation/frame-step gates.
+sdk_unpatched = os.environ.get('DM_EXPORT_SDK_UNPATCHED', '').split(',')
+if NAME == 'sdk' and BUILD_ID in sdk_unpatched:
+    cuts = []
 for off, ob, nb, why in cuts:
     ob, nb = bytes.fromhex(ob), bytes.fromhex(nb)
     assert len(ob) == len(nb) and IMG[off:off + len(ob)] == ob, f'cut original bytes mismatch {off:#x}: {bytes(IMG[off:off + len(ob)]).hex()}'

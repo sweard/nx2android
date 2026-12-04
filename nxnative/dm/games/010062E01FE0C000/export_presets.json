@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "presets": {
+    "x9u": {
+      "version": "v262144",
+      "display": "1.2.2",
+      "modules": {
+        "main": {
+          "build": "135c83cdea06aec2d858e1bc7d53d72f",
+          "cuts": [],
+          "obs": []
+        },
+        "sdk": {
+          "build": "c668ae02ea221e429677aa61d3dab7c6",
+          "cuts": [],
+          "obs": []
+        },
+        "subsdk0": {
+          "build": "a870a783a09f57256d3630b73485398e",
+          "cuts": [],
+          "obs": []
+        }
+      },
+      "game": {
+        "mem_reserve": "0x940000000",
+        "mem_alias": "0x918000000"
+      },
+      "android": {
+        "package": "org.nx2a.t010062e01fe0c000",
+        "env": [],
+        "vulkan_driver": "turnip"
+      },
+      "port": {
+        "language": "zh-Hans",
+        "field_checkpoint": true,
+        "native_keyboard": true
+      },
+      "evidence": {
+        "device": "OPPO PMA110 (X9U)",
+        "checked": "2026-12-04",
+        "host_commit": "7e2b1be6b3569052e9a96db68b7ff8f9a8babbe9",
+        "apk_sha256": "71845507371a0a5c50ad4fdbf7fdc74723933d288f2d9703eba5131f3e0d44de",
+        "libraries": {
+          "libdmhost.so": "e53668f23d33b21bce9aad2e127dc422d9a57993af28d57db6da0741baa2f3dd",
+          "libvulkan_freedreno.so": "398b838b5d0b82b46ba2a209f8c2bd47bf3245c1059d5eed950b1db342b5cb39",
+          "libadrenotools.so": "e03d7ed1a64dbea5258e3f3eb884c44d0fb74b25e2b639bc26bbc7aa1b57b67a",
+          "libhook_impl.so": "ed1b2f927d118e8755f10a30ce7f51cbe13ae44b9e5bfd786a4f96c11d6a723a",
+          "libmain_hook.so": "2d3f4705d869d6e3df6c124eb71a4a0b799e8e4f36a2d264515bca167b50e34e",
+          "libfile_redirect_hook.so": "3c5feeadc5147c1e08c22de5283ea53511cee664f347714bb58befbdbb834aee",
+          "libgsl_alloc_hook.so": "648eadbfdda171c4f56c238d65ca3782443b0c89e32a191b59ba0838b80d9320"
+        },
+        "pack_profile_h": "921f9c905f4da0f8a60697e92bcc68cf1ab07128a64ebda934244d908330a29a",
+        "scope": "Installed export metadata and previous release deployment; player settings, saves and checkpoints excluded."
+      },
+      "omit_sdk_cuts": [
+        "c668ae02ea221e429677aa61d3dab7c6"
+      ],
+      "profile_sources": {
+        "game.tsv": "16d8321401cddf3527ceb81b1031262bb92bad8a4e80672d51881f73fb090808",
+        "android.tsv": "ebfa1bc779f1dcc5168b2679118158148a45ab85cea070d9b3c8be93ee3f19c3",
+        "fps_locks.tsv": null,
+        "ue_malloc.tsv": null,
+        "checkpoint_heap.tsv": null
+      }
+    },
+    "x9u-sdk-cuts": {
+      "version": "v262144",
+      "display": "1.2.2",
+      "modules": {
+        "main": {
+          "build": "135c83cdea06aec2d858e1bc7d53d72f",
+          "cuts": [],
+          "obs": []
+        },
+        "sdk": {
+          "build": "c668ae02ea221e429677aa61d3dab7c6",
+          "cuts": [
+            [
+              "0x145d0c",
+              "08fca752",
+              "087ca052",
+              "AddressRegionManager constructor: node area limit mov w8,#0x3fe00000 → mov w8,#0x3e00000"
+            ],
+            [
+              "0x145d78",
+              "09fca752",
+              "097ca052",
+              "AddressRegionManager constructor: length of the node area registered as an occupied region mov w9,#0x3fe00000 → mov w9,#0x3e00000"
+            ]
+          ],
+          "obs": []
+        },
+        "subsdk0": {
+          "build": "a870a783a09f57256d3630b73485398e",
+          "cuts": [],
+          "obs": []
+        }
+      },
+      "game": {
+        "mem_reserve": "0x940000000",
+        "mem_alias": "0x918000000"
+      },
+      "android": {
+        "package": "org.nx2a.t010062e01fe0c000",
+        "env": [],
+        "vulkan_driver": "turnip"
+      },
+      "port": {
+        "language": "zh-Hans",
+        "field_checkpoint": true,
+        "native_keyboard": true
+      },
+      "evidence": {
+        "device": "OPPO PMA110 (X9U)",
+        "checked": "2026-12-04",
+        "host_commit": "7e2b1be6b3569052e9a96db68b7ff8f9a8babbe9",
+        "apk_sha256": "71845507371a0a5c50ad4fdbf7fdc74723933d288f2d9703eba5131f3e0d44de",
+        "libraries": {
+          "libdmhost.so": "e53668f23d33b21bce9aad2e127dc422d9a57993af28d57db6da0741baa2f3dd",
+          "libvulkan_freedreno.so": "398b838b5d0b82b46ba2a209f8c2bd47bf3245c1059d5eed950b1db342b5cb39",
+          "libadrenotools.so": "e03d7ed1a64dbea5258e3f3eb884c44d0fb74b25e2b639bc26bbc7aa1b57b67a",
+          "libhook_impl.so": "ed1b2f927d118e8755f10a30ce7f51cbe13ae44b9e5bfd786a4f96c11d6a723a",
+          "libmain_hook.so": "2d3f4705d869d6e3df6c124eb71a4a0b799e8e4f36a2d264515bca167b50e34e",
+          "libfile_redirect_hook.so": "3c5feeadc5147c1e08c22de5283ea53511cee664f347714bb58befbdbb834aee",
+          "libgsl_alloc_hook.so": "648eadbfdda171c4f56c238d65ca3782443b0c89e32a191b59ba0838b80d9320"
+        },
+        "pack_profile_h": "921f9c905f4da0f8a60697e92bcc68cf1ab07128a64ebda934244d908330a29a",
+        "scope": "Formal release APK retained; validated SDK-only delta on X9U on 2026-12-04. See probes/digimon_sdk_x9u.md for device results and checkpoint compatibility limits.",
+        "sdk_delta": {
+          "source_sha256": "1b72036f9a47dcddd09903fd7409ba00fac6e1d08945fe8e118c84dcdcc3af41",
+          "result_sha256": "df5f6060d3e38aa468c1f26b0e140502f785a35ca547310ca3d2f7ee97e73d08",
+          "method": "Validated instruction delta on the installed rewritten module, not a full re-export"
+        }
+      },
+      "profile_sources": {
+        "game.tsv": "16d8321401cddf3527ceb81b1031262bb92bad8a4e80672d51881f73fb090808",
+        "android.tsv": "ebfa1bc779f1dcc5168b2679118158148a45ab85cea070d9b3c8be93ee3f19c3",
+        "fps_locks.tsv": null,
+        "ue_malloc.tsv": null,
+        "checkpoint_heap.tsv": null
+      }
+    }
+  }
+}

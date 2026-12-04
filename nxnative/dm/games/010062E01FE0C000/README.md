@@ -55,3 +55,4 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 - **work in progress**: it plays, but only a short session, including one crowded area, has been tested, in both modes; more of the game needs testing.
 - A brief stutter shows the first time an area is entered; after that the area runs smoothly.
 - A blue line artifact showed in earlier builds; it was not reproduced on a recheck.
+- On X9U / Adreno 840, selecting the Qualcomm system driver (512.842.53) caused a black field background and menu ghosting. Selecting **Game → Vulkan driver → Package default** and cold-starting loaded the packaged Turnip (Mesa 27.0.0-devel, git-2648b2059f) and resolved both in the tested scene. The player selection overrides the packaged default; see the [device comparison](../../../../probes/digimon_render_x9u.md).

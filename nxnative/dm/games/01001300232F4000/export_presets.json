@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "presets": {
+    "x9u": {
+      "version": "v262144",
+      "display": "1.0.4",
+      "modules": {
+        "main": {
+          "build": "c7c4e3fe091eb9a0adc4df5cbe0c9da9",
+          "cuts": [
+            [
+              "0x12e40",
+              "90310294",
+              "1f2003d5",
+              "nninitStartup: bl 0x9f480 (FMallocBinned3 constructor, 37 GB of address space) \u2192 nop; the host allocator is in the object already (hle_uemalloc.c)"
+            ]
+          ],
+          "obs": []
+        },
+        "sdk": {
+          "build": "7bba185a35ee9b4d0af66a4df910a823",
+          "cuts": [
+            [
+              "0x1423fc",
+              "08fca752",
+              "087ca052",
+              "AddressRegionManager constructor: node area limit mov w8,#0x3fe00000 \u2192 mov w8,#0x3e00000"
+            ],
+            [
+              "0x142468",
+              "09fca752",
+              "097ca052",
+              "AddressRegionManager constructor: length of the node area registered as an occupied region mov w9,#0x3fe00000 \u2192 mov w9,#0x3e00000"
+            ]
+          ],
+          "obs": []
+        },
+        "subsdk0": {
+          "build": "ca7f78a09c547c54beac3a33ed6bf364",
+          "cuts": [],
+          "obs": []
+        }
+      },
+      "game": {},
+      "android": {
+        "package": "org.nx2a.t01001300232f4000",
+        "env": [],
+        "vulkan_driver": "turnip"
+      },
+      "port": {
+        "language": "zh-Hans",
+        "field_checkpoint": true,
+        "native_keyboard": true
+      },
+      "evidence": {
+        "device": "OPPO PMA110 (X9U)",
+        "checked": "2026-12-04",
+        "host_commit": "7e2b1be6b3569052e9a96db68b7ff8f9a8babbe9",
+        "apk_sha256": "1f9c0f1d39f63facc19d1a6a97708604e084489baa6061bbdbca9057d63e48ea",
+        "libraries": {
+          "libdmhost.so": "0c2f06bd57314046b72c65c5b7c0e37aa197b57e77299c84f86a48e8d382f354",
+          "libvulkan_freedreno.so": "398b838b5d0b82b46ba2a209f8c2bd47bf3245c1059d5eed950b1db342b5cb39",
+          "libadrenotools.so": "e03d7ed1a64dbea5258e3f3eb884c44d0fb74b25e2b639bc26bbc7aa1b57b67a",
+          "libhook_impl.so": "ed1b2f927d118e8755f10a30ce7f51cbe13ae44b9e5bfd786a4f96c11d6a723a",
+          "libmain_hook.so": "2d3f4705d869d6e3df6c124eb71a4a0b799e8e4f36a2d264515bca167b50e34e",
+          "libfile_redirect_hook.so": "3c5feeadc5147c1e08c22de5283ea53511cee664f347714bb58befbdbb834aee",
+          "libgsl_alloc_hook.so": "648eadbfdda171c4f56c238d65ca3782443b0c89e32a191b59ba0838b80d9320"
+        },
+        "pack_profile_h": "3909c9683a61cecc6fba685ef3d103e57e54fb287d009daa79109ea070e55212",
+        "scope": "Installed export metadata and previous release deployment; player settings, saves and checkpoints excluded."
+      },
+      "regenerate_shaders": true,
+      "profile_sources": {
+        "game.tsv": "776a0f33fade5975b601e7d40d7ccd1746add76e9aa140ed1894be26c5b9eaa9",
+        "android.tsv": "2ce67776cde70a014cdc4684b18db72158d9bbff7803c135dcb38dea56b19efb",
+        "fps_locks.tsv": "b420b6ad98d897d4d101e0e41c0b4dce34f2c96da8eb1164df351891a801d966",
+        "ue_malloc.tsv": "9ab7ddeff8ba53214ed000742deecfc8d692a9fd152e86e701a6b9b512cf5f3d",
+        "checkpoint_heap.tsv": "855762f5dd2b581c3468ff5ba9e5a7bcbeb573af6b67f0f2e4a1c9d37c41e521"
+      }
+    }
+  }
+}

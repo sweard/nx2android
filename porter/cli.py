@@ -22,6 +22,7 @@ def _parser():
     po.add_argument('--replace-signer', action='store_true', help='uninstall an app of the same package signed with another key first (deletes its saves)')
     po.add_argument('--debug', action='store_true', help='a development build: debug information, debuggable, DM_CTL key presses')
     po.add_argument('--experimental', action='store_true', help='try a game not ported to Android yet (a profile guessed from a survey of its files; it may not start)')
+    po.add_argument('--export-preset', default='', help="version-bound export recipe from the game's export_presets.json (for example x9u)")
     po.add_argument('--package', default='', help="the app's package instead of the profile's (a test install beside another build of the game)")
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
                     help='runtime checkpoints for single-screen NVN/Vulkan ports with the system keyboard (default: enabled; unregistered builds are experimental)')

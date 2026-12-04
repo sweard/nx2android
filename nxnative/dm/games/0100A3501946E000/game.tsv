@@ -1,0 +1,23 @@
+# Registered from the PMA110 release export, checked 2026-12-04.
+# Keep the guest allocator and its address space: this export has no main or SDK byte cuts.
+# Shader tables: zFitness/nx2androidX e1e831abbc0751bd0e951d35529c65c033827305.
+title_id	0100A3501946E000
+program_id	0100A3501946E000
+name	OCTOPATH TRAVELER II
+ipa	OctopathTravelerII.ipa
+app_category	public.app-category.games
+build	v131072	1.1.1	main=0d9649011312f62e93f6a5673a09d7e9	subsdk0=dade22cfe6f24efe62d76409522c850b	sdk=5bcf525f24eb28658a8d67ac27800d9b
+package	v131072
+shader_versions	v131072
+modules	main subsdk0 sdk
+romfs_marker	Majesty/Content/Paks/Majesty-Switch.pak
+zip_store	.awb:.pak:.usm:.metallib
+fps_target	0
+mem_reserve	0x1038000000
+mem_alias	0x1008000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x5000000
+pad_layout	simple
+shader_groups	GlobalShaderCache=global #Engine/=engine #Majesty/=game
+shader_note	OCTOPATH TRAVELER II shaders

@@ -7,7 +7,7 @@ import hashlib, importlib.util, json, os, re, shlex, shutil, sys, time, tracebac
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from porter import config, datapack, dumps, fpslocker, fsr4, install, paths, profiles, product_cache, romfs_pack, toolchain
+from porter import config, datapack, dumps, export_presets, fpslocker, fsr4, install, paths, profiles, product_cache, romfs_pack, toolchain
 from porter.adb import NO_ADB, Adb, AdbError
 from porter.paths import DM, NXNATIVE
 from porter.upstream import BuildError, PROG, android_profile, game, nacp, nsp, profile_guess, say, trinity, uepak
@@ -62,6 +62,7 @@ class Options:
     replace_signer: bool = False       # uninstall an app of the same package signed with another key
     debug: bool = False                # a development build: debug information, debuggable, DM_CTL
     experimental: bool = False         # a game not ported to Android yet: a provisional profile from upstream's survey (or a copy of its iOS profile), status experimental
+    export_preset: str = ''            # version-bound recipe in the game's export_presets.json
     package: str = ''                  # the app's package instead of the profile's (a test install beside another build of the game)
     fps60: bool = False                # 60 fps: the profile's own frame-rate cap, else the build's FPSLocker-Warehouse config (porter/fpslocker.py)
     vulkan_driver: Path = None         # an arm64 Vulkan driver (Mesa's Turnip) packed in the APK and used instead of the system's (DM_VK_DRIVER, dm/android/gfx_vk_core.c)
@@ -329,6 +330,18 @@ class Port:
             if not o.experimental: raise BuildError(f'{what}: --experimental tries it anyway (profiles: `porter profiles`)')
             g, ap = self.experimental_profile(g, tid)
         self.g, self.ap = g, ap
+        self.export_recipe = None
+        if o.export_preset:
+            g = game.Game(DM / 'games' / tid)
+            self.export_recipe = export_presets.load(g, o.export_preset)
+            export_presets.apply_options(o, self.export_recipe)
+            pdir = self.work / 'profile-export'
+            g = export_presets.materialize(g, self.export_recipe, pdir, o.export_preset)
+            self.use_profile_dir(pdir, first=True)
+            ap = android_profile.AndroidProfile(g)
+            self.g, self.ap = g, ap
+            self.env['DM_EXPORT_SDK_UNPATCHED'] = ','.join(self.export_recipe.get('omit_sdk_cuts', []))
+            say(f'export preset: {o.export_preset} ({export_presets.digest(self.export_recipe)[:12]})')
         self.package = o.package or ap.package
         if not re.fullmatch(r'[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+', self.package): raise BuildError(f'not a package name: {self.package}')
         say(f'game profile: {g.id} {g.get("name", "")} (Android: {ap.status}' + (f', tested on {ap.tested}' if ap.tested else '') + ')')
@@ -337,6 +350,8 @@ class Port:
             if lib: o.vulkan_driver = lib.resolve(); say(f"the profile asks for Mesa's Turnip driver (vulkan_driver turnip): {lib} is packed (--vulkan-driver system: the device's driver)")
             else: say("[RED] the profile asks for Mesa's Turnip driver (vulkan_driver turnip), and none was found: the device's own driver is used. "
                       "Give one with --vulkan-driver <libvulkan_freedreno.so>, or porter config turnip <path>")
+        if self.export_recipe:
+            export_presets.verify_driver(self.export_recipe, o.vulkan_driver)
         builds, need = g.builds(), g.words('shader_versions')
         have = nsp.nsp_versions(self.fam, builds)
         self.derived, self.derived_mem, self.lost = '', '', []
@@ -430,6 +445,9 @@ class Port:
             say(f'{self.derived}: packing {self.pkg_ver} from a profile derived from it')
             self.versions, self.dirs = [self.pkg_ver], {self.pkg_ver: self.dirs[self.pkg_ver]}
         self.game = self.dirs[self.pkg_ver]
+        if getattr(self, 'export_recipe', None):
+            export_presets.verify_modules(self.export_recipe, self.game / 'ExeFS')
+            if bad: raise BuildError('export preset Build IDs do not match')
         nsp.rmtree(self.work / 'profile-mem')   # an earlier run's --alias-headroom copy (mem_profile)
         if self.derived:   # the derived profile (android.tsv included) goes into the build folder, and every tool takes it first
             pdir = self.work / 'profile-derived'   # not profile/: an experimental port's copy there is the profile it derives from
@@ -939,6 +957,8 @@ class Port:
     def rewrite(self):
         self.patched = self.aw / f'patched_{self.pkg_ver}'   # beside, not over, an iOS build's patched_<version>: the rewrite's reuse key does not include the target
         nsp.rewrite(PY, NXNATIVE, self.game / 'ExeFS', self.patched, dict(self.env, DM_TARGET='android'), self.logs, self.g)
+        if getattr(self, 'export_recipe', None):
+            export_presets.verify_patches(self.export_recipe, self.patched)
         if self.derived or self.provisional:   # the keys that need the rewritten modules (upstream's provisional steps)
             nsp.provisional_prep(PY, NXNATIVE, self.env, self.logs, self.g)
             self.g = nsp.refine_after_rewrite(self.g, self.game, self.patched)
@@ -1139,6 +1159,8 @@ class Port:
                              + (['DM_MENU_BUTTON=0'] if self.o.no_menu_button else [])
                              + ([f'DM_VK_DRIVER={driver_lib_name(self.o.vulkan_driver)}'] if self.o.vulkan_driver else []), settings=TOUCH_SETTINGS if self.o.touch else None,
                              files={**self.fps_files, **font_files}, profile_h=getattr(self, 'profile_h', None),
+                             export_preset=({'name': self.o.export_preset, 'sha256': export_presets.digest(self.export_recipe)}
+                                            if getattr(self, 'export_recipe', None) else None),
                              progress=lambda what: PROG.set(step=f'linking {what}'))
         self.data_path = dst; self.result['data'] = str(dst)
         PROG.end(f'{man["files"]:,} files, {man["bytes"] / 2**30:.1f} GB')

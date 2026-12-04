@@ -1,15 +1,66 @@
-// Isolated 1.4.3 FSR 4.1.1 experiment. The regular path remains available via DM_TOTK_FSR4=0.
-#include "totk_fsr4.h"
+// Exact-build adapter: scene signatures and NPU ABI are private to this module.
+#include "gfx_vk_adapter.h"
+#include "render_adapter.h"
+#include "game_fsr4.h"
 #include <dlfcn.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
-void dm_nvn_fstep_scene_ready(void);
-
-extern PFN_vkGetInstanceProcAddr vk_fsr_get_gipa(void);
-extern VkCommandBuffer vk_fsr_flush(VkFence fence);
-extern VkResult vk_fsr_wait_queue(void);
-extern int vk_fsr_features;
-extern int vk_cmd_parts_left(void);
+static int vk_fsr_features, fsr_has_ext;
+static int totk_fsr_active, totk_fsr_fast, totk_fsr_observe;
+int dm_totk_fsr4_mode(void);
+int dm_totk_fsr4_fast_mode(void);
+void totk_fsr_scene_ready(void);
+static int has_extension(const VkExtensionProperties *list, unsigned n, const char *name) {
+    for (unsigned i = 0; i < n; ++i) if (!strcmp(list[i].extensionName, name)) return 1;
+    return 0;
+}
+void dm_render_extensions(const VkExtensionProperties *available, unsigned count,
+                          const char **enabled, unsigned *enabled_count, unsigned capacity) {
+    static const char *fsr_exts[] = {
+        "VK_EXT_descriptor_buffer", "VK_EXT_mutable_descriptor_type",
+        "VK_KHR_compute_shader_derivatives", "VK_KHR_push_descriptor",
+        "VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf"
+    };
+    fsr_has_ext = *enabled_count + sizeof fsr_exts / sizeof *fsr_exts <= capacity;
+    for (unsigned i = 0; i < sizeof fsr_exts / sizeof *fsr_exts; ++i) {
+        if (!has_extension(available, count, fsr_exts[i])) {
+            VKLOG("FSR4 probe: Vulkan missing %s", fsr_exts[i]);
+            fsr_has_ext = 0;
+        }
+    }
+    if (fsr_has_ext) for (unsigned i = 0; i < sizeof fsr_exts / sizeof *fsr_exts; ++i) enabled[(*enabled_count)++] = fsr_exts[i];
+}
+void *dm_render_features(void *next, int device_address) {
+    static VkPhysicalDeviceDescriptorBufferFeaturesEXT fsr_desc = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT};
+    static VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT fsr_mutable = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT, &fsr_desc};
+    static VkPhysicalDeviceComputeShaderDerivativesFeaturesNV fsr_deriv = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_NV, &fsr_mutable};
+    fsr_desc.pNext = NULL;
+    vk_fsr_features = 0;
+    if (fsr_has_ext) {
+        VkPhysicalDeviceFeatures2 fsr_query = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &fsr_deriv};
+        vkGetPhysicalDeviceFeatures2(V.pd, &fsr_query);
+        vk_fsr_features = fsr_desc.descriptorBuffer && fsr_mutable.mutableDescriptorType &&
+                          fsr_deriv.computeDerivativeGroupLinear && device_address;
+        if (vk_fsr_features) {
+            fsr_desc.descriptorBufferCaptureReplay = VK_FALSE;
+            fsr_desc.pNext = next;
+            next = &fsr_deriv;
+        }
+        VKLOG("FSR4 probe: descriptorBuffer %d mutable types %d linear derivatives %d device address %d",
+              fsr_desc.descriptorBuffer, fsr_mutable.mutableDescriptorType, fsr_deriv.computeDerivativeGroupLinear, device_address);
+    }
+    return next;
+}
+int dm_render_configure(void) {
+    totk_fsr_active = dm_totk_fsr4_mode();
+    totk_fsr_fast = totk_fsr_active ? dm_totk_fsr4_fast_mode() : 0;
+    const char *observe = getenv("DM_TOTK_FSR4_FRAMELOG");
+    totk_fsr_observe = observe && atoi(observe);
+    return totk_fsr_active || totk_fsr_observe;
+}
 
 typedef struct {
     uint64_t frame, depth, light, link_addr, link_vertex;
@@ -60,35 +111,36 @@ static void fsr_glsl_matrix(float out[16], const float in[16]) {
     for (int r=0; r<4; ++r) for (int c=0; c<4; ++c) out[4*c+r]=in[4*r+c];
 }
 
-static void totk_fsr_draw(uint64_t vertex, uint64_t fragment) {
+void dm_render_draw(uint64_t vertex, uint64_t fragment) {
+    vk_draw_snapshot state; vk_adapter_snapshot(&state);
     f_fragment=fragment;
-    if (!vk_fsr_features || f_failed || f_done==g_tex_frame) return;
-    if (f_now.frame!=g_tex_frame) {
+    if (!vk_fsr_features || f_failed || f_done==state.frame) return;
+    if (f_now.frame!=state.frame) {
         f_old=f_now;
-        f_now=(TotkFsrFrame){.frame=g_tex_frame};
+        f_now=(TotkFsrFrame){.frame=state.frame};
     }
-    if (S.ncol<4 || S.dfmt!=VK_FORMAT_D32_SFLOAT || !P_att[8].im || !P_att[5].im ||
-        P_att[5].fmt!=VK_FORMAT_B10G11R11_UFLOAT_PACK32 || S.pass_w<960 || S.pass_h<540) return;
+    if (state.colors<4 || state.depth_format!=VK_FORMAT_D32_SFLOAT || !state.attachment[8].image || !state.attachment[5].image ||
+        state.attachment[5].format!=VK_FORMAT_B10G11R11_UFLOAT_PACK32 || state.width<960 || state.height<540) return;
 
     const int link_vertex=vertex==0x79914e5159677c9full;
     // Some G-buffer views draw Link with the same camera block without drawing the scene anchor.
-    if ((vertex==0xa64ac59e405f5703ull && f_now.depth!=S.rt_dep.serial) || (link_vertex && !f_now.depth)) {
-        const p_bind_buf *camera=&S.ubo[0][1];
+    if ((vertex==0xa64ac59e405f5703ull && f_now.depth!=state.depth_serial) || (link_vertex && !f_now.depth)) {
+        const p_bind_buf *camera=&state.camera;
         if (camera->size==0x940 && vk_pool_of(camera->addr,112)) {
-            f_now.depth=S.rt_dep.serial;
-            f_now.light=S.rt_col[5].serial;
-            f_now.width=S.pass_w; f_now.height=S.pass_h;
-            f_now.object_ids=P_att[0].im;
+            f_now.depth=state.depth_serial;
+            f_now.light=state.color_serial[5];
+            f_now.width=state.width; f_now.height=state.height;
+            f_now.object_ids=state.attachment[0].image;
             vk_ubd_read(camera->addr+48,64,(uint8_t *)f_now.camera);
-            memcpy(f_now.vp,S.vp[0],4*sizeof(float));
-            if (!f_now.vp[2] && !f_now.vp[3]) { f_now.vp[2]=S.pass_w; f_now.vp[3]=S.pass_h; }
-            if (g_lower_left && !g_flipy) { f_now.vp[1]=S.pass_h-f_now.vp[1]; f_now.vp[3]=-f_now.vp[3]; }
-            else if (!g_lower_left && g_flipy) { f_now.vp[1]+=f_now.vp[3]; f_now.vp[3]=-f_now.vp[3]; }
-            f_now.vp[4]=S.dnear; f_now.vp[5]=S.dfar;
+            memcpy(f_now.vp,state.viewport,4*sizeof(float));
+            if (!f_now.vp[2] && !f_now.vp[3]) { f_now.vp[2]=state.width; f_now.vp[3]=state.height; }
+            if (state.lower_left && !state.flip_y) { f_now.vp[1]=state.height-f_now.vp[1]; f_now.vp[3]=-f_now.vp[3]; }
+            else if (!state.lower_left && state.flip_y) { f_now.vp[1]+=f_now.vp[3]; f_now.vp[3]=-f_now.vp[3]; }
+            f_now.vp[4]=state.near_depth; f_now.vp[5]=state.far_depth;
         }
     }
-    if (!link_vertex || !S.ds.dw || !S.ds.dt || f_now.link_addr) return;
-    const p_bind_buf *bones=&S.ubo[0][2], *place=&S.ubo[0][4];
+    if (!link_vertex || !state.depth_write || !state.depth_test || f_now.link_addr) return;
+    const p_bind_buf *bones=&state.bones, *place=&state.placement;
     if (bones->size!=4656 || place->size!=256 ||
         !vk_pool_of(bones->addr,48) || !vk_pool_of(place->addr+112,16)) return;
     float origin[4];
@@ -97,7 +149,7 @@ static void totk_fsr_draw(uint64_t vertex, uint64_t fragment) {
     for (int i=0; i<3; ++i) f_now.link[i*4+3]+=origin[i];
     f_now.link[15]=1.f;
     f_now.link_addr=bones->addr;
-    f_now.link_vertex=S.vbuf[0].address;
+    f_now.link_vertex=state.vertex_address;
 }
 
 static FsrImage fsr_sample(vkimg_t *image, VkImageAspectFlags aspect) {
@@ -112,35 +164,35 @@ static FsrImage fsr_sample(vkimg_t *image, VkImageAspectFlags aspect) {
     return (FsrImage){image->img,view,image->w,image->h,image->fmt};
 }
 
-static void totk_fsr_scene(void) {
-    if ((!totk_fsr_active && !totk_fsr_observe) || !vk_fsr_features || f_failed || f_done==g_tex_frame ||
-        f_now.frame!=g_tex_frame || !f_now.depth || f_now.depth!=S.rt_dep.serial ||
-        (f_now.light!=S.rt_col[0].serial && f_fragment!=0x0ac9a54938974396ull) ||
-        f_now.width!=S.pass_w || f_now.height!=S.pass_h ||
-        !P_att[0].im || !P_att[8].im || !P_da.imageView ||
-        P_att[0].fmt!=VK_FORMAT_B10G11R11_UFLOAT_PACK32 || P_att[8].fmt!=VK_FORMAT_D32_SFLOAT) return;
-    for (int i=1;i<8;++i) if (P_ca[i].imageView) return;
-    f_now.scene_color=P_att[0].im;
-    f_now.scene_depth=P_att[8].im;
+void dm_render_end_pass(void) {
+    vk_draw_snapshot state; vk_adapter_snapshot(&state);
+    if ((!totk_fsr_active && !totk_fsr_observe) || !vk_fsr_features || f_failed || f_done==state.frame ||
+        f_now.frame!=state.frame || !f_now.depth || f_now.depth!=state.depth_serial ||
+        (f_now.light!=state.color_serial[0] && f_fragment!=0x0ac9a54938974396ull) ||
+        f_now.width!=state.width || f_now.height!=state.height ||
+        !state.attachment[0].image || !state.attachment[8].image || !state.attachment[8].bound ||
+        state.attachment[0].format!=VK_FORMAT_B10G11R11_UFLOAT_PACK32 || state.attachment[8].format!=VK_FORMAT_D32_SFLOAT) return;
+    for (int i=1;i<8;++i) if (state.attachment[i].bound) return;
+    f_now.scene_color=state.attachment[0].image;
+    f_now.scene_depth=state.attachment[8].image;
 }
 
-static void totk_fsr_before_hud(void) {
+void dm_render_before_draw(void) {
+    vk_draw_snapshot state; vk_adapter_snapshot(&state);
     // Only this game's visible HUD loads the full-size compositing image.
-    if (!vk_fsr_features || f_failed || f_done==g_tex_frame ||
-        !S.sh[1] || S.sh[1]->key!=0x309199f103aa91e3ull || S.rt_has_dep) return;
-    int eligible=f_now.frame==g_tex_frame && f_now.scene_color && f_now.scene_depth &&
-                 S.rt_col[0].d.width==1920 && S.rt_col[0].d.height==1080 &&
+    if (!vk_fsr_features || f_failed || f_done==state.frame ||
+        !state.fragment || state.fragment!=0x309199f103aa91e3ull || state.has_depth) return;
+    int eligible=f_now.frame==state.frame && f_now.scene_color && f_now.scene_depth &&
+                 state.target_width==1920 && state.target_height==1080 &&
                  f_now.width<=1920 && f_now.height<=1080 && f_now.width>=960 && f_now.height>=540;
     static uint64_t f_observed=UINT64_MAX;
-    if (totk_fsr_observe && f_observed!=g_tex_frame) {
-        f_observed=g_tex_frame;
-        VKLOG("FSR4 input: present %llu %ux%u eligible %d enabled %d", (unsigned long long)g_tex_frame,
+    if (totk_fsr_observe && f_observed!=state.frame) {
+        f_observed=state.frame;
+        VKLOG("FSR4 input: present %llu %ux%u eligible %d enabled %d", (unsigned long long)state.frame,
               f_now.width,f_now.height,eligible,totk_fsr_active);
     }
     if (!totk_fsr_active || !eligible || vk_cmd_parts_left()<1) return;
-    if (S.pass_open==1) vk_end_pass();
-    vkimg_t *destination=NULL;
-    vk_tex_view(&S.rt_col[0],S.rt_has_cview[0] ? &S.rt_cview[0] : NULL,0xff,0,0,&destination);
+    vkimg_t *destination=vk_adapter_color_target();
     if (!destination || destination->fmt!=VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
         destination->w!=1920 || destination->h!=1080 || destination->layout!=VK_IMAGE_LAYOUT_GENERAL ||
         !(destination->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return;
@@ -151,12 +203,12 @@ static void totk_fsr_before_hud(void) {
     if (f_now.object_ids && f_now.object_ids!=f_now.scene_color && f_now.object_ids!=f_now.scene_depth)
         scene.object_ids=fsr_sample(f_now.object_ids,VK_IMAGE_ASPECT_COLOR_BIT);
     scene.destination=(FsrImage){destination->img,VK_NULL_HANDLE,destination->w,destination->h,destination->fmt};
-    scene.frame=g_tex_frame;
+    scene.frame=state.frame;
     scene.mode=totk_fsr_active==2?2:1;
     scene.fast=totk_fsr_fast;
     scene.width=f_now.width; scene.height=f_now.height;
     memcpy(scene.viewport,f_now.vp,sizeof scene.viewport);
-    scene.reset=f_done+1!=g_tex_frame || f_old.width!=f_now.width || f_old.height!=f_now.height;
+    scene.reset=f_done+1!=state.frame || f_old.width!=f_now.width || f_old.height!=f_now.height;
     float inverse[16], m[16];
     if (!fsr_inverse(inverse,f_now.camera)) return;
     fsr_multiply(m,scene.reset?f_now.camera:f_old.camera,inverse);
@@ -189,18 +241,18 @@ static void totk_fsr_before_hud(void) {
     FsrStats stats={0};
     struct timespec t0,t1;
     clock_gettime(CLOCK_MONOTONIC,&t0);
-    if (!f_run(V.inst,V.pd,V.dev,V.qf,vk_fsr_get_gipa(),vkGetDeviceProcAddr,path,&scene,&cb,
-               vk_fsr_flush,vk_fsr_wait_queue,&stats)) {
+    if (!f_run(V.inst,V.pd,V.dev,V.qf,vk_instance_proc_addr(),vkGetDeviceProcAddr,path,&scene,&cb,
+               vk_flush_to_fence,vk_wait_queue_idle,&stats)) {
         VKLOG("[RED] FSR4 probe dispatch failed, disabling for this process");
         f_failed=1;
         return;
     }
     clock_gettime(CLOCK_MONOTONIC,&t1);
-    f_done=g_tex_frame;
+    f_done=state.frame;
     static int f_scene_announced;
     if (!f_scene_announced && scene.mode==2 && stats.async_queued) {
         f_scene_announced=1;
-        dm_nvn_fstep_scene_ready();
+        totk_fsr_scene_ready();
     }
     if (++f_runs<=8 || f_runs%60==0 || getenv("DM_TOTK_FSR4_FRAMELOG"))
         VKLOG("FSR4 result: present %llu, %ux%u, mode %u, output %llu, delayed %u, head %u, HTP %.3f ms, fence %.3f ms, tail wait %.3f ms, record %.3f ms, reset %u, fast %u",

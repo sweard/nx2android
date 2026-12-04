@@ -32,6 +32,9 @@ typedef struct {
     int kmin;                 // the last call's kmin (a lower one takes effect at once)
     double debt;              // real time the game is behind, in vsyncs
     int late_run, fit_run, trial;   // late frames in a row; frames in a row whose cost fits k − 1; frames left of a trial at k − 1 (0 = none)
+    int fit_two_window;       // Optional measured headroom to retry hold 2 from hold 3
+    int late_limit;           // Consecutive late samples required to extend the hold (0 = default 3)
+    int no_speculative_probe; // Require measured headroom for a shorter hold for an external workload policy
     int probe, grace;         // 1: the trial in progress is a probe; 2: a probe held and its run at kmin has not ended yet; frames left of the probe's grace
     double hold, since;       // vsyncs a trial waits for after a step up; vsyncs since the last step up
     double shown_slack;       // vsyncs a frame on time may show longer than k (set by the caller): one refresh on screens whose rate is not a multiple of 60; the cost keeps FSTEP_LATE
@@ -41,6 +44,18 @@ typedef struct {
     int ckmin;                // the kmin run, crun and cref belong to
     uint64_t late, paid, ups, downs, failed, probes; double dropped;   // statistics for the log
 } nvn_fstep;
+
+// The first gameplay submission is a new workload. Start at the two-vsync trial and retain timing debt and lifetime counters.
+static inline void nvn_fstep_begin_scene(nvn_fstep *s) {
+    s->k = 2;
+    if (!s->step) s->step = 2;
+    s->kmin = 1;
+    s->late_run = s->fit_run = s->probe = s->grace = 0;
+    s->trial = FSTEP_RUN;
+    s->since = s->run = s->crun = s->cref = s->ccur = 0;
+    s->ck = s->ckmin = s->cn = 0;
+    s->hold = FSTEP_HOLD0;
+}
 
 // Whether the cost at the longer hold is the cost that held kmin (a probe without a slowed report)
 static inline int nvn_fstep_same(const nvn_fstep *s) { return s->cref > 0 && s->cn >= FSTEP_RUN && s->ccur <= FSTEP_SAME * s->cref; }
@@ -80,7 +95,8 @@ static inline int nvn_fstep_next(nvn_fstep *s, double shown, double cost, int km
         if (held != s->ck) { s->ck = held; s->cn = 0; }
         if (!late) { s->ccur = s->cn ? s->ccur + (cost - s->ccur) / 8 : cost; s->cn++; }
     }
-    if (s->late_run >= 3 && s->k < kmax) {   // step up to the cost, at least one vsync
+    int late_limit = s->late_limit ? s->late_limit : 3;
+    if (s->late_run >= late_limit && s->k < kmax) {   // step up to the cost, at least one vsync
         int want = (int)ceil(cost - 0.05);
         if (want < s->k + 1) want = s->k + 1;
         if (want > kmax) want = kmax;
@@ -90,8 +106,9 @@ static inline int nvn_fstep_next(nvn_fstep *s, double shown, double cost, int km
         s->k = want; s->ups++; s->late_run = s->fit_run = 0; s->since = 0; s->probe = 0;
     } else if (s->trial && !grace && !--s->trial) { if (s->probe) { s->probe = 2; s->since = 0; } else s->hold = FSTEP_HOLD0; }   // the trial held (a probe's run at kmin is judged at the next step up)
     if (!late) s->fit_run = s->k > kmin && cost <= FSTEP_FIT * (s->k - 1) ? s->fit_run + 1 : 0;
-    if (s->fit_run >= FSTEP_RUN && s->since >= s->hold && !s->trial) { s->k--; s->downs++; s->trial = FSTEP_RUN; s->fit_run = 0; }
-    else if ((slow || nvn_fstep_same(s)) && s->k > kmin && s->since >= s->hold && !s->trial) {   // probe: straight to kmin, so the controller sees the whole deadline
+    int retry_two = held == 3 && s->k == 3 && !late && s->fit_two_window;
+    if ((s->fit_run >= FSTEP_RUN || retry_two) && s->since >= s->hold && !s->trial) { s->k--; s->downs++; s->trial = FSTEP_RUN; s->fit_run = 0; }
+    else if (!s->no_speculative_probe && (slow || nvn_fstep_same(s)) && s->k > kmin && s->since >= s->hold && !s->trial) {   // probe: straight to kmin, so the controller sees the whole deadline
         s->k = kmin; s->downs++; s->probes++; s->trial = FSTEP_RUN; s->probe = 1; s->grace = FSTEP_GRACE; s->fit_run = s->late_run = 0;
     }
     s->step = s->k + (s->debt >= 1 && s->k < FSTEP_MAX);

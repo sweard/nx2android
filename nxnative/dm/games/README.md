@@ -17,6 +17,14 @@ The chain version is not in the profile: one version serves every game (`dm/gfx/
 
 Everything game-specific belongs here. Code reads the profile; it does not hard-code a game.
 
+Android export recipes may be archived as `export_presets.json` in the same
+folder. `porter port --export-preset <name>` checks the registered version and
+module Build IDs, materializes normal profile files, and checks the resulting
+rewrite receipts. A recipe may preserve a deployment's memory layout and SDK
+cut selection without changing the profile's defaults for other exports. The
+generated `export_preset` key supplies a stable source label in the header;
+it does not add a runtime macro. See the repository's development guide.
+
 | Who | Picks the profile with | Reads |
 |---|---|---|
 | Shader tools (`shader_split.py`, `dmsh_chain.py`, `dmsh_build.py`, `dmsh_facts.py`) | `DM_GAME=<id>` | tables, `shader_*` keys |

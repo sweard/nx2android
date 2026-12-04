@@ -1,0 +1,21 @@
+# DRAGON QUEST III HD-2D Remake
+
+## Game version
+
+1.1.2 (`v262144`). Build IDs are in `game.tsv`.
+
+## Frame rate
+
+The archived export keeps the guest frame limit (`fps_target 0`). No new FPS or allocator patch is enabled.
+
+## Tested devices
+
+OPPO PMA110 (X9U), release host `7e2b1be`, Turnip. The 2026-12-04 archive reads installed export metadata; it is not a new gameplay qualification.
+
+## Options
+
+Use `porter port <folder> --export-preset x9u` for the archived export settings. User settings, saves and checkpoints are not profile inputs.
+
+## Quirks and known issues
+
+Keep the recorded guest address layout when updating an existing checkpoint-capable host. The shader description tables originate from [this fixed source revision](https://github.com/zFitness/nx2androidX/tree/e1e831abbc0751bd0e951d35529c65c033827305/nxnative/dm/games/01003E601E324000); they contain metadata, not game assets. A full shader re-export from the player's dumps remains a separate check.

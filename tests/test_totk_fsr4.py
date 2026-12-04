@@ -9,13 +9,19 @@ from unittest.mock import patch
 
 import csrc
 
-from nxnative.dm.adapters.totk_fsr4 import overlay
 from porter import datapack, fsr4, paths
 from porter.upstream import BuildError, android_profile
+from nxnative.dm.adapters.registry import sources
 
 
 class TotkFsr4Test(unittest.TestCase):
     def test_runtime_is_selected_only_for_the_registered_build(self):
+        self.assertEqual({p.name for p in sources('fsr4', fsr4.TITLE, fsr4.MAIN)},
+                         {'render.c', 'settings.c', 'pacing.c'})
+        for capability, title, main in [('other', fsr4.TITLE, fsr4.MAIN),
+                                        ('fsr4', 'another title', fsr4.MAIN),
+                                        ('fsr4', fsr4.TITLE, 'another build')]:
+            with self.assertRaises(ValueError): sources(capability, title, main)
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, NX2A_FSR4_RUNTIME=directory):
             for title, main in [('another title', fsr4.MAIN), (fsr4.TITLE, 'another build')]:
                 self.assertIsNone(fsr4.runtime(title, main))
@@ -44,28 +50,31 @@ class TotkFsr4Test(unittest.TestCase):
             self.assertEqual({p.relative_to(payload).as_posix() for p in payload.rglob('*') if p.is_file()},
                              set(fsr4.PAYLOAD_FILES))
 
-    def test_release_overlay_keeps_the_regular_root_and_lsfg_failure_path(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)
-            overlay.prepare(paths.DM, output)
-            front = (output / 'android/front_android.c').read_text()
-            self.assertIn('act->externalDataPath', front)
-            self.assertNotIn('/probe-data', front)
-            self.assertIn('int dm_totk_fsr4_mode(void)', front)
-            present = (output / 'android/gfx_vk_present.c').read_text()
-            self.assertIn('vk_lsfg_prepare(', present)
-            self.assertNotIn('run_game_fsr4_fg', present)
-            self.assertIn('checkpoint_saving(menu)', present)
-            self.assertFalse((output / 'android/gfx_vk_lsfg.c').exists())
-            self.assertNotIn('totk_motion_probe.inc', (output / 'android/gfx_vk_exec_passes.inc').read_text())
+    def test_adapter_is_compiled_without_rewriting_core_sources(self):
+        adapter = paths.DM / 'adapters/totk_fsr4'
+        self.assertFalse(list(adapter.glob('*.patch')))
+        self.assertFalse((adapter / 'overlay.py').exists())
+        build = (paths.DM / 'android/build.py').read_text()
+        self.assertNotIn('prepare(DM,', build)
+        self.assertIn('DM_RENDER_ADAPTER=1', build)
+        front = (paths.DM / 'android/front_android.c').read_text()
+        self.assertIn('act->externalDataPath', front)
+        self.assertNotIn('/probe-data', front)
+        self.assertNotIn('dm_totk_', front)
+        present = (paths.DM / 'android/gfx_vk_present.c').read_text()
+        self.assertIn('vk_lsfg_prepare(', present)
+        self.assertIn('checkpoint_saving(menu)', present)
+        render = (adapter / 'render.c').read_text()
+        self.assertNotRegex(render, r'\bS\.|\bP_att\[|#include.*\.inc')
+        self.assertIn('vk_adapter_snapshot(&state)', render)
 
     @unittest.skipUnless(shutil.which('cc'), 'a host C compiler is required')
     def test_lsfg_settings_migration_and_frame_step(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            overlay.prepare(paths.DM, root)
-            front = (root / 'android/front_android.c').read_text()
-            nvn = (root / 'gfx/nvn/hle_nvn.c').read_text()
+            front = (paths.DM / 'android/front_android.c').read_text()
+            settings = (paths.DM / 'adapters/totk_fsr4/settings.c').read_text()
+            nvn = (paths.DM / 'gfx/nvn/hle_nvn.c').read_text()
             code = r'''
 #include <assert.h>
 #include <stdatomic.h>
@@ -80,8 +89,7 @@ static int dll;
 static const char *legacy;
 static const char *getenv(const char *key) { assert(!strcmp(key, "DM_TOTK_FSR4_FG")); return legacy; }
 static int vk_lsfg_available(void) { return dll; }
-''' + '\n'.join(csrc.function(front, head) for head in
-                           ('static int saved_lsfg_enabled(', 'int dm_framegen_enabled('))
+''' + csrc.function(settings, 'static int saved_lsfg_enabled(') + csrc.function(front, 'int dm_framegen_enabled(') + csrc.function(settings, 'int dm_render_frame_cap(')
             code += csrc.function(nvn, 'static int fps_step_cap(')
             code += r'''
 int main(void) {
@@ -113,14 +121,13 @@ int main(void) {
             source = root / 'switches.c'
             source.write_text(code)
             executable = root / 'switches'
-            subprocess.run(['cc', '-std=c11', source, '-o', executable], check=True)
+            subprocess.run(['cc', '-std=c11', '-DDM_RENDER_ADAPTER=1', source, '-o', executable], check=True)
             subprocess.run([executable], check=True)
 
     @unittest.skipUnless(shutil.which('cc'), 'a host C compiler is required')
     def test_fsr4_tab_layout_and_state_roundtrip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            overlay.prepare(paths.DM, root)
             (root / 'android_profile.h').write_text(android_profile.header(None))
             source = root / 'tabs.c'
             source.write_text(r'''
@@ -139,19 +146,19 @@ int main(void) {
         int bits = ov_menu_tab_bits(tab);
         assert(!(bits & (OVT_ST | OVE_ST | OVS_ST | (7 << OVM_CHECKPOINT_SHIFT))));
         assert(ov_menu_state_tab(bits | (OVM_ROWS << 4)) == tab);
-        assert(contains(tab, OVM_FSR4) == (tab == OV_TAB_FSR4));
-        assert(contains(tab, OVM_FSR4_FAST) == (tab == OV_TAB_FSR4));
+        assert(contains(tab, OVM_ADAPTER) == (tab == OV_TAB_ADAPTER));
+        assert(contains(tab, OVM_ADAPTER_FAST) == (tab == OV_TAB_ADAPTER));
         assert(contains(tab, OVM_FRAMEGEN) == (tab == OV_TAB_GAME));
         assert(contains(tab, OVM_FG_IMPORT) == (tab == OV_TAB_GAME));
         assert(contains(tab, OVM_FG_TARGET) == (tab == OV_TAB_GAME));
     }
-    assert(ov_menu_body_count(OV_TAB_FSR4) == 2);
+    assert(ov_menu_body_count(OV_TAB_ADAPTER) == 2);
     assert(contains(OV_TAB_STYLE, OVM_SIZE));
     return 0;
 }
 ''')
             executable = root / 'tabs'
-            subprocess.run(['cc', '-std=gnu11', '-I', root / 'android', '-I', root,
+            subprocess.run(['cc', '-std=gnu11', '-DDM_RENDER_ADAPTER=1', '-I', root,
                             '-I', paths.DM / 'android', '-I', paths.DM / 'host',
                             source, '-lm', '-o', executable], check=True)
             subprocess.run([executable], check=True)

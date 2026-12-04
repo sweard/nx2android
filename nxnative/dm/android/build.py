@@ -50,15 +50,14 @@ out = Path(a.out) if a.out else DM / 'android/out' / (a.game + ('-release' if a.
 DBG = [] if a.release else ['-g']
 obj = out / 'obj'; gen = out / 'gen'; obj.mkdir(parents=True, exist_ok=True); (gen / a.game).mkdir(parents=True, exist_ok=True)
 
-overlay = None
+adapter_sources = ()
 if a.fsr4_build:
-    sys.path.insert(0, str(DM / 'adapters/totk_fsr4'))
-    from fsr4_profile import supports_build
-    from overlay import prepare
-    if not supports_build(a.game, a.fsr4_build) or a.gfx != 'vk' or not a.lib:
-        ap.error('--fsr4-build requires the registered 1.4.3 Android Vulkan library build')
-    overlay = out.resolve() / 'fsr4-src'
-    prepare(DM, overlay)
+    sys.path.insert(0, str(DM))
+    from adapters.registry import sources
+    if a.gfx != 'vk' or not a.lib:
+        ap.error('--fsr4-build requires an Android Vulkan library build')
+    try: adapter_sources = sources('fsr4', a.game, a.fsr4_build)
+    except ValueError as e: ap.error(str(e))
 
 # the game profile header, as the Makefile makes it
 subprocess.run([sys.executable, str(DM / 'games/game.py'), 'header', a.game, str(gen / a.game / 'game_profile.h')], check=True)
@@ -117,6 +116,9 @@ CFLAGS = [TARGET, f'-O{a.O}'] + DBG + ['-fPIC', '-fno-omit-frame-pointer', '-ffi
           '-Wno-format', '-Wno-deprecated-declarations', '-Wno-gnu-folding-constant', '-Werror=implicit-function-declaration', '-Werror=return-type',
           '-Werror=incompatible-pointer-types', '-Werror=int-conversion', '-D_GNU_SOURCE', '-DDM_ANDROID=1', '-fno-strict-aliasing', '-fvisibility=hidden'] + (['-DDM_RELEASE=1'] if a.release else [])
 if a.manual_checkpoint: CFLAGS.append('-DDM_MANUAL_CHECKPOINT=1')
+if adapter_sources:
+    PORT += list(adapter_sources)
+    CFLAGS.append('-DDM_RENDER_ADAPTER=1')
 if a.field_checkpoint:
     CFLAGS.append('-DDM_FIELD_CHECKPOINT=1')
     sys.path.insert(0, str(DM / 'android/tools'))
@@ -175,7 +177,7 @@ def dep_stale(o, d, s):
 
 def compile_one(s):
     rel = s.relative_to(DM); o = obj / (str(rel).replace(os.sep, '_').replace('/', '_') + '.o'); d = o.with_suffix('.d')
-    src = overlay / rel if overlay and (overlay / rel).is_file() else s
+    src = s
     if s.suffix == '.S':   # Mach-O assembly → ELF
         src = gen / (s.stem + '.elf.S')
         if not src.exists() or src.stat().st_mtime < s.stat().st_mtime:

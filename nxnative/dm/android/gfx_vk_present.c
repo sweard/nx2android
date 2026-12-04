@@ -451,7 +451,13 @@ static const char *ovm_label(int it) {
     case OVM_IMPORT: return TR("Import save", "导入存档");
     case OVM_PAD: return TR("Face buttons", "按键布局");
     case OVM_AUDIO: return TR("Audio output", "音频输出");
+#ifdef DM_RENDER_ADAPTER
+    case OVM_ADAPTER: return dm_render_label(0, dm_ui_zh());
+    case OVM_ADAPTER_FAST: return dm_render_label(1, dm_ui_zh());
+    case OVM_FRAMEGEN: return dm_render_label(-2, dm_ui_zh());
+#else
     case OVM_FRAMEGEN: return TR("Frame generation", "帧生成");
+#endif
     case OVM_FG_TARGET: return TR("Target FPS", "目标帧率");
     case OVM_DRIVER: return TR("Vulkan driver", "Vulkan 驱动");
     case OVM_FG_IMPORT: return "Lossless.dll";
@@ -511,14 +517,20 @@ static int checkpoint_saving(int st) {
 static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpoint_phase) {
     float p[4] = {0, 0, (float)cv->w, (float)cv->h}, r[4]; ov_menu_view_rowrect(p, 0, r);
     float rh = r[3], rw = r[2], gap = rh * 0.35f, sh = rh * 0.40f, sw = sh * 1.85f;
-    int tab = (st >> 8 & 1) | (st >> 15 & 1) << 1, sel = (st >> 4 & 15) - 1, op = OV_OPACITY_MIN + (st >> 9 & 63), fo = dm_fps_opts();
+    int tab = ov_menu_state_tab(st), sel = (st >> 4 & 15) - 1, op = OV_OPACITY_MIN + (st >> 9 & 63), fo = dm_fps_opts();
     int checkpoint = st >> OVM_CHECKPOINT_SHIFT & 7;
     float offset = fmaxf(0, fminf(ov_menu_scroll_rows(position), ov_menu_scroll_limit(tab)));
     int is = (int)fmaxf(1, roundf(rh * 0.30f / PF_CAP));
     for (; is > 1; is--) {   // the widest row: its label, a gap and its control
         float need = 0;
+#ifdef DM_RENDER_ADAPTER
+        for (int row = 1; row < OVM_ROWS - 1; row++) {
+            int i = ov_menu_item(tab, row);
+            if (i < 0) continue;
+#else
         for (int i = 0; i < OVM_N; i++) {
             if (i >= OVM_RESUME && i != OVM_ZONE) continue;
+#endif
             float lw = cv_text_w(ovm_label(i), is); const char *btn = ovm_button(i);
             float cw = ov_val_n(i) ? ov_val_w(i, is) + 2 * sh
                      : i == OVM_MODE || i == OVM_PAD || i == OVM_ZONE ? 2 * (fmaxf(cv_text_w(ovm_segment(i, 0), is), cv_text_w(ovm_segment(i, 1), is)) + sh)
@@ -549,8 +561,8 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
             cv_rrect(target, r[0] + tab * tw, cy - th / 2, r[0] + (tab + 1) * tw, cy + th / 2, th / 2, C_ACCENT);
             int ts = is;
             for (int k = 0; k < OVM_TABS; k++)
-                while (ts > 1 && cv_text_w(OVM_TAB_NAMES[k], ts) > tw - sh) ts--;
-            for (int k = 0; k < OVM_TABS; k++) cv_text(target, r[0] + k * tw + (tw - cv_text_w(OVM_TAB_NAMES[k], ts)) / 2, cy, OVM_TAB_NAMES[k], ts, k == tab ? C_WHITE : C_DIM);
+                while (ts > 1 && cv_text_w(ov_menu_tab_name(k), ts) > tw - sh) ts--;
+            for (int k = 0; k < OVM_TABS; k++) cv_text(target, r[0] + k * tw + (tw - cv_text_w(ov_menu_tab_name(k), ts)) / 2, cy, ov_menu_tab_name(k), ts, k == tab ? C_WHITE : C_DIM);
             cv_rrect(target, r[0], r[1] + rh - 1, r[0] + rw, r[1] + rh, 0.5f, C_LINE);
             continue;
         }
@@ -619,6 +631,10 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                                                k == cur ? C_WHITE : C_DIM);
         } else {   // a switch
             int bit = it == OVM_OVERLAY ? 0 : it == OVM_RUMBLE ? 1 : it == OVM_FRAMEGEN ? OVM_FRAMEGEN_BIT : it == OVM_SR ? 9 : 3;
+#ifdef DM_RENDER_ADAPTER
+            if (it == OVM_ADAPTER) bit = OVM_ADAPTER_BIT;
+            if (it == OVM_ADAPTER_FAST) bit = OVM_ADAPTER_FAST_BIT;
+#endif
             int disabled = it == OVM_FRAMEGEN && !(st >> OVM_FG_AVAILABLE_BIT & 1);
             int on = it >= OVM_ROW_FPS && it <= OVM_ROW_GRAPH ? fpso_rows(fo) >> (it - OVM_ROW_FPS) & 1 : !disabled && (st >> bit & 1);
             float sx0 = x1 - sw;

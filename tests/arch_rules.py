@@ -1,9 +1,10 @@
-# docs/ARCHITECTURE.md's rules, checked on the committed tree (tests/test_architecture.py runs it; also `python tests/arch_rules.py`).
+# docs/ARCHITECTURE.md's rules, checked on the working tree, including new files.
 import ast, re, subprocess, sys
 from pathlib import Path
 
 R = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent).resolve()
-files = subprocess.run(['git', '-C', str(R), 'ls-files'], capture_output=True, text=True, check=True).stdout.splitlines()
+files = subprocess.run(['git', '-C', str(R), 'ls-files', '--cached', '--others', '--exclude-standard'], capture_output=True, text=True, check=True).stdout.splitlines()
+files = sorted({f for f in files if (R / f).is_file()})
 fails, notes = [], []
 def check(name, ok, detail=''):
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f": {detail}" if detail else ''))
@@ -43,6 +44,15 @@ for f in files:
         if n in code: hits.append(f'{f}: {n}')
 check('dm/android has no game-specific code', not hits, '; '.join(hits[:5]))
 
+# Optional adapters compile against explicit interfaces, not patched core copies.
+bad = []
+for f in files:
+    if not f.startswith('nxnative/dm/adapters/'): continue
+    s = (R / f).read_text(encoding='utf-8', errors='replace')
+    if f.endswith('.patch') or re.search(r'git[^\n]*apply|#include\s+"[^"\n]*gfx_vk_exec.*\.inc"', s): bad.append(f)
+    if f.endswith(('.c', '.h', '.inc')) and re.search(r'\bS\.|\bP_att\[|\bP_ca\[|\bP_da\.', strip_c(s)): bad.append(f)
+check('adapters use interfaces without patching core or reading replay private state', not bad, ', '.join(bad))
+
 # 2. Core, shared: no title IDs in code outside the profiles (upstream's own per-game rules live in patches.py / sdk_patches.py)
 hits = []
 for f in files:
@@ -65,7 +75,7 @@ for f in files:
     if f.endswith(('.c', '.h', '.m', '.cs', '.sh')) or (f.endswith('.py') and m.group(2) != 'patches.py'): bad.append(f)
 check('profiles hold data only (code only as patches.py)', not bad, ', '.join(bad))
 # a game folder holds only the files the tools read: the page is README.md (ANDROID.md is its old name, d12d4d49); no test output (smoke.tsv), notes or subfolders
-GAME_FILES = {'README.md', 'android.tsv', 'game.tsv', 'patches.py', 'fps_locks.tsv', 'ue_malloc.tsv', 'checkpoint_heap.tsv',
+GAME_FILES = {'README.md', 'android.tsv', 'game.tsv', 'patches.py', 'export_presets.json', 'fps_locks.tsv', 'ue_malloc.tsv', 'checkpoint_heap.tsv',
               'bf_want.tsv', 'pso_manifest.tsv', 'pso_pairs.tsv', 'shader_facts.tsv', 'shader_facts_manual.tsv', 'shader_map.tsv',
               'shader_map.tsv.conflicts.tsv', 'shader_pairs.tsv', 'android_shader_handles.tsv', 'vk_capture.tsv', 'gl_capture.tsv'}
 bad = []

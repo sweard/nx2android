@@ -87,6 +87,36 @@ python -m porter host --package org.nx2a.supermario3dworld
 
 It refuses when the game's code on the device was rewritten with other rewriter sources than this checkout's; then port the game again from its files. It also refuses a host built from another profile header than this checkout's (another layout, `--alias-headroom` or a derived profile); a header that differs only by defines added later that are off (`ADDED_DEFINES` in `porter/host.py`) is accepted. The data pack is not changed. How it works: [ARCHITECTURE.md](ARCHITECTURE.md#the-port).
 
+### Archived export presets
+
+`python -m porter port <folder> --export-preset x9u` selects the named recipe in
+that game's `export_presets.json`. The nine PMA110 exports archived on 2026-12-04
+pin their game version, every module Build ID, package, language, guest memory
+layout, Android environment and rewrite receipts. Supply the player's matching
+dumps and keys as usual. A Turnip preset also requires the recorded driver's
+SHA-256 (`--vulkan-driver <library>` or the configured Turnip library). Drivers,
+models, game assets and keys are not stored in the recipe.
+Inherited profile source hashes are pinned too: changing a base profile requires
+reviewing its archived preset before exporting again, rather than silently
+adopting the new memory, runtime or engine-table defaults.
+
+The [X9U archive inventory](X9U_EXPORT_ARCHIVE.md) lists versions and patch counts,
+and distinguishes the installed state from later repository defaults.
+
+Presets materialize ordinary profile files inside the game's build folder and
+run the regular pipeline. A mismatched build or rewritten cut/observation table
+stops the export. The Digimon recipe explicitly retains its unpatched SDK; this
+does not remove that SDK's patches from the default registry. A preset's shader
+tables can request regeneration from its pinned update. This is distinct from
+verifying the shader bundle currently installed on a phone.
+
+The new data pack records the preset name and digest. `porter host` requires the
+same recipe and generated header before updating such a pack; old packs without
+a preset receipt retain the existing strict checks. Archiving a recipe does not
+retroactively certify an old header hash. The archived `pack_profile_h` is
+provenance, not an update bypass. Presets neither import nor replace player
+settings, saves or checkpoints; the normal installer still preserves settings.
+
 ## Layout
 
 - `porter/`: the port pipeline (`python -m porter`).

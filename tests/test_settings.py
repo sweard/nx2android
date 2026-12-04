@@ -23,11 +23,6 @@ class SettingsRegistry(unittest.TestCase):
     def setUpClass(cls):
         cls.reg = settings_registry.load()
         cls.src = dict(core_sources())
-        from nxnative.dm.adapters.totk_fsr4 import overlay
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            overlay.prepare(DM, root)
-            cls.src.update(('totk-fsr4/' + rel, source) for rel, source in core_sources(root))
 
     def test_rows_parse_and_are_sorted(self):
         names = [l.split('\t', 1)[0] for l in settings_registry.PATH.read_text(encoding='utf-8').splitlines() if l.startswith('DM_')]

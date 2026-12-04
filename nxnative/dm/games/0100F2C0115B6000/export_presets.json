@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "presets": {
+    "x9u": {
+      "version": "v720896",
+      "display": "1.4.3",
+      "modules": {
+        "main": {
+          "build": "277178b7dba1b6d4949a84778d4abc58",
+          "cuts": [
+            [
+              "0x2db18c",
+              "09604139",
+              "5401f714",
+              "frame step from the host in whole vsyncs, by elapsed time until it has decided one (state page target fps; 0 = original interval logic)"
+            ],
+            [
+              "0x2daa54",
+              "605242bd",
+              "5903f714",
+              "game step reads the float fps (original integer fps and scvtf when off)"
+            ],
+            [
+              "0x2daa6c",
+              "00d8215e",
+              "1f2003d5",
+              "scvtf moved into the stub at the load"
+            ],
+            [
+              "0x3e562c",
+              "c05242bd",
+              "6dd8f214",
+              "game step reads the float fps (original integer fps and scvtf when off)"
+            ],
+            [
+              "0x3e5638",
+              "00d8215e",
+              "1f2003d5",
+              "scvtf moved into the stub at the load"
+            ],
+            [
+              "0x1fbc80",
+              "0820201e0a04081f",
+              "e27efa141f2003d5",
+              "D-pad menu fade starts at full rate under fractional steps (FPSLocker)"
+            ],
+            [
+              "0xbe14a8",
+              "61a24039",
+              "eae8d214",
+              "swapchain argument 1 when on (FPSLocker)"
+            ],
+            [
+              "0x2b36100",
+              "b6f37097",
+              "db955594",
+              "movie starts: 30 fps cap"
+            ],
+            [
+              "0x2b33918",
+              "de170214",
+              "d99f5514",
+              "movie ends"
+            ],
+            [
+              "0xd5ca0",
+              "05317cbd",
+              "fa16ff14",
+              "Android docked scene at 1920x1080 before the host render scale"
+            ],
+            [
+              "0xd5cc0",
+              "08d0a852",
+              "0817ff14",
+              "view render size x the host render scale (1.0 = original)"
+            ],
+            [
+              "0xd5d80",
+              "062940bd",
+              "e316ff14",
+              "dynamic resolution only at render scale 1.0"
+            ]
+          ],
+          "obs": []
+        },
+        "sdk": {
+          "build": "574284b40c06cf1821a44857939083be",
+          "cuts": [
+            [
+              "0x145d0c",
+              "08fca752",
+              "087ca052",
+              "AddressRegionManager constructor: node area limit mov w8,#0x3fe00000 \u2192 mov w8,#0x3e00000"
+            ],
+            [
+              "0x145d78",
+              "09fca752",
+              "097ca052",
+              "AddressRegionManager constructor: length of the node area registered as an occupied region mov w9,#0x3fe00000 \u2192 mov w9,#0x3e00000"
+            ]
+          ],
+          "obs": []
+        },
+        "subsdk0": {
+          "build": "f39f4c431234c72eb520cfdd1001bbcf",
+          "cuts": [],
+          "obs": []
+        }
+      },
+      "game": {},
+      "android": {
+        "package": "org.nx2a.zeldatearsofthekingdom",
+        "env": [
+          "DM_VK_FDZ=0",
+          "DM_NVN_ASYNC=1",
+          "DM_PIN_REPLAY=prime"
+        ],
+        "vulkan_driver": "turnip"
+      },
+      "port": {
+        "language": "zh-Hans",
+        "field_checkpoint": true,
+        "native_keyboard": true
+      },
+      "evidence": {
+        "device": "OPPO PMA110 (X9U)",
+        "checked": "2026-12-04",
+        "host_commit": "7e2b1be6b3569052e9a96db68b7ff8f9a8babbe9",
+        "apk_sha256": "56b71064100588fcd020763aff197784d5b2a91d75177c08f53955af31b170ae",
+        "libraries": {
+          "libdmhost.so": "a9869d43cef6f3cf05d5565407402208ff91026d1f98217e8b78f2b3c4de418f",
+          "libvulkan_freedreno.so": "398b838b5d0b82b46ba2a209f8c2bd47bf3245c1059d5eed950b1db342b5cb39",
+          "libmain_hook.so": "25d694bb1d4ced141825b238d9d860d349b8ea44bfc55c6952501c01bfa21529",
+          "libgsl_alloc_hook.so": "b1549ad698ccfa7eae2586f30a385f1d13e9f033cbcc1513e3c47f200c89e068",
+          "libfile_redirect_hook.so": "2effb686e85b025d2cb6c2e5a0b29656b2ee9628e99495bf6f2ca9ddd56ec242",
+          "libadrenotools.so": "1c98b061a23a1c7d769fec07118e56da05e93acc6481fabc718ef9cb70fde876",
+          "libhook_impl.so": "73c5dfdaaa03c2d766cbc858cf8042cf2560b6cfc2730db71b45085cfed8aa63",
+          "libgame_fsr4.so": "4f1da2bef9558c0c928fab0f22ffac2e2ee53b4b1400ffbf6e580a5c1c5f70dc",
+          "libQnnSystem.so": "077a8b20a53b216d006b85b58dd754a9e958e02f98e9c79d46619db6f8edfec9",
+          "libQnnHtp.so": "c0488f2df87932a42ca0a563883e6fba190896bca439ad0fdaa2428358ab5092",
+          "libQnnHtpV81.so": "0262f2b7309fdf358dcb2b823efe549c0cb68db1b88579011a12f5d7c4b779b9",
+          "libQnnHtpV81Stub.so": "479da62bd52bb7cb5791d5898442457272d5403e42244af690a137b52d67f939",
+          "libQnnHtpV81Skel.so": "0b4fa7419e7265ae33d5e57f214d49cd11abbf7302149bb7ff78d9b602903899",
+          "libQairtHtpV81Skel.so": "279a84ce80f1b9c3680f7f027b173978307ab2a54dc5f225735491829bd28a60"
+        },
+        "pack_profile_h": "7f2b96c21f58f28b1a723b0b1a6887a87a1a5f73cbf7ea0b7f1500fe168364bf",
+        "scope": "Installed export metadata and previous release deployment; player settings, saves and checkpoints excluded."
+      },
+      "profile_sources": {
+        "game.tsv": "42a9d813f48623f0850716aceb7e009b907d77b995fd132cb737b5ee7e7084a6",
+        "android.tsv": "45f5ed969b44da869f04b4bf813daaaa5e9da327ee1953094e02c16ba0609c98",
+        "fps_locks.tsv": null,
+        "ue_malloc.tsv": null,
+        "checkpoint_heap.tsv": null
+      }
+    }
+  }
+}

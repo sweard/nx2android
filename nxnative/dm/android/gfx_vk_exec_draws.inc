@@ -211,6 +211,9 @@ static int prepare_draw(int prim, int indexed) {
     { uint64_t fs = S.sh[1] ? S.sh[1]->key : 0; if (g_x_cutfs && S.pass_open == 1 && (fs == g_x_cutfs || g_prev_fs == g_x_cutfs)) vk_end_pass(); g_prev_fs = fs; }
     if (g_rd_sync_nvs && S.rast_discard) rd_sync_before_draw();
     if (g_order_pending) { g_order_pending = 0; g_order_check = S.pass_open == 1; }   // an order-only barrier kept the pass open: decided below, once the draw's images are known
+#ifdef DM_RENDER_ADAPTER
+    if (g_render_adapter_active) dm_render_before_draw();
+#endif
     if (!begin_pass() || !pass_commit()) { g_vkst.skip_rt++; return 0; }
     if (g_x_tracepass >= 0 && g_sub_pass - 1 == g_x_tracepass) g_tracing = 1;
     uint64_t t0 = tick();
@@ -218,6 +221,9 @@ static int prepare_draw(int prim, int indexed) {
     if (g_no_cull < 0) g_no_cull = getenv("DM_VK_NOCULL") != NULL;
     pkey k; memset(&k, 0, sizeof k);
     for (int i = 0; i < 3; i++) k.key[i] = S.sh[i] ? S.sh[i]->key : 0;
+#ifdef DM_RENDER_ADAPTER
+    if (g_render_adapter_active) dm_render_draw(k.key[0], k.key[1]);
+#endif
     if (g_x_listpasses && (g_list_vs != k.key[0] || g_list_fs != k.key[1])) {
         VKLOG("    shaders at draw %llu: vs %016llx fs %016llx", (unsigned long long)g_pass_draws, (unsigned long long)k.key[0], (unsigned long long)k.key[1]); g_list_vs = k.key[0]; g_list_fs = k.key[1];
     }
