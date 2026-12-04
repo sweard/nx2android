@@ -1,0 +1,47 @@
+nxnative/dm/android/front_android.c
+  s_3c3e43706a93b6::t_ef327f9a61fc4b 628-629,634-635,1428-1430,1432
+docs/ARCHITECTURE.md
+  s_2c69462e831954::t_c551fc60bd8c64 446
+docs/DEVELOPMENT_GUIDE.md
+  s_2c69462e831954::t_3bea918dd9dc1d 150,157
+  s_3c3e43706a93b6::t_d199691fe22917 152-156
+  s_2c69462e831954::t_217beabda43386 151
+tests/test_floating_stick_render.py
+  s_2c69462e831954::t_f42a221c29be93 1-112
+tests/test_overlay_visibility.py
+  s_3c3e43706a93b6::t_d199691fe22917 79-80,400-436,439,509-510
+  s_3c3e43706a93b6::t_1ba01c1175c90d 32
+  s_3c3e43706a93b6::t_144c9883a028ba 511
+nxnative/dm/android/gfx_vk_present.c
+  s_3c3e43706a93b6::t_ef327f9a61fc4b 266,767,1010,1013-1015,1064,1067-1068,1178-1180
+nxnative/dm/android/overlay_layout.h
+  s_3c3e43706a93b6::t_ef327f9a61fc4b 439-450
+probes/half_screen_sticks_x9u.md
+  s_2c69462e831954::t_d23e46f1365cfd 1-25
+nxnative/dm/android/java/org/nx2a/ExternalActivity.java
+  s_3c3e43706a93b6::t_ef327f9a61fc4b 210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "19a4f31aeec94dafc4095ad594f1232fbbf0b7d3",
+  "prompts": {},
+  "sessions": {
+    "s_2c69462e831954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a23bf9-450a-7b81-9a20-7fabe796530a",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_3c3e43706a93b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bf9-450a-7b81-9a20-7fabe796530a",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
