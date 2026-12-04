@@ -29,6 +29,7 @@ class OverlayVisibility(unittest.TestCase):
         menu = (csrc.function(front, 'int dm_framegen_enabled(void)') + csrc.function(front, 'static void menu_set_fg_choice(')
                 + csrc.function(front, 'static void menu_do('))
         zone = csrc.function(front, 'static int zone_stick(')
+        stick_draw = csrc.between(front, 'int dm_overlay_stick_zone(void)', 'static void stick_at_clear(')
         events = csrc.between(front, 'static void touch_event(AInputEvent *e) {', 'static int on_input(')
         harness = r'''
 #include <assert.h>
@@ -75,7 +76,8 @@ void dm_checkpoint_request(void) {}
 int dm_checkpoint_state(void) { return DM_CHECKPOINT_DISABLED; }
 static void menu_close(void) {}
 static void dm_overlay_redraw(void) {}
-''' + visible + hidden + hit + menu + r'''
+int dm_menu_state(void) { return atomic_load(&g_edit) ? OVE_ST : -1; }
+''' + visible + hidden + hit + menu + stick_draw + r'''
 // Synthetic Android events. The production dispatch and touch handlers below consume them.
 enum { AINPUT_SOURCE_TOUCHSCREEN = 1, AINPUT_SOURCE_GAMEPAD = 2, AINPUT_SOURCE_JOYSTICK = 4, AINPUT_SOURCE_KEYBOARD = 8 };
 enum { AINPUT_EVENT_TYPE_KEY = 1, AINPUT_EVENT_TYPE_MOTION };
@@ -395,8 +397,46 @@ static void edge_stick(void) {
     }
 }
 
+static void floating_stick(void) {
+    width = layout ? 2400 : 1920; height = 1080;
+    atomic_store(&g_set_overlay, 1); atomic_store(&g_overlay, 1);
+    atomic_store(&g_set_zone, 1); atomic_store(&g_edit, 0); atomic_store(&g_menu, 0);
+    for (int side = 0; side < 2; side++) {
+        const ov_ctl *stick = NULL, *other = NULL;
+        for (int i = 0; i < OV_N; i++) {
+            if (OV_CTLS[i].kind == (side ? OV_STICK_R : OV_STICK_L)) stick = &OV_CTLS[i];
+            if (OV_CTLS[i].kind == (side ? OV_STICK_L : OV_STICK_R)) other = &OV_CTLS[i];
+        }
+        assert(stick && other); float b[4];
+        assert(!ov_draw_box(stick, width, height, b));
+        // An edge press also starts at zero output, with its base exactly at the touch.
+        float x = side ? width * .65f : 0, y = height * .45f;
+        AInputEvent tap = {.source=AINPUT_SOURCE_TOUCHSCREEN, .type=AINPUT_EVENT_TYPE_MOTION,
+                          .action=AMOTION_EVENT_ACTION_DOWN, .x=x, .y=y};
+        assert(handle_event(&tap) == 1);
+        assert(ov_draw_box(stick, width, height, b));
+        assert(fabsf(b[0]-x) < .3f && fabsf(b[1]-y) < .3f);
+        assert(touch_sticks[side*2] == 0 && touch_sticks[side*2+1] == 0);
+        assert(!ov_draw_box(other, width, height, b));
+        tap.action = 5; tap.x += 30; assert(handle_event(&tap) == 1);
+        assert(ov_draw_box(stick, width, height, b) && fabsf(b[0]-x) < .3f);
+        assert(touch_sticks[side*2] > 0);
+        tap.action = side ? AMOTION_EVENT_ACTION_CANCEL : AMOTION_EVENT_ACTION_UP;
+        assert(handle_event(&tap) == 1 && !ov_draw_box(stick, width, height, b));
+        assert(touch_sticks[side*2] == 0 && touch_sticks[side*2+1] == 0);
+        atomic_store(&g_edit, 1);
+        assert(ov_draw_box(stick, width, height, b));
+        atomic_store(&g_edit, 0); atomic_store(&g_set_zone, 0);
+        float fixed[4]; ov_box(stick, width, height, fixed);
+        assert(ov_draw_box(stick, width, height, b) && !memcmp(b, fixed, sizeof b));
+        atomic_store(&g_set_zone, 1);
+    }
+    atomic_store(&g_set_zone, 0);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2); int test = atoi(argv[1]);
+    if (test == 12) { for (layout = 0; layout < 2; layout++) floating_stick(); return 0; }
     if (test == 10) { players(); return 0; }
     if (test == 11) { for (layout = 0; layout < 2; layout++) edge_stick(); return 0; }
     if (test == 9) { for (layout = 0; layout < 2; layout++) no_menu_button(); return 0; }
@@ -465,6 +505,9 @@ int main(int argc, char **argv) {
 
     def test_stick_edges_reach_full_output_with_fixed_sensitivity(self):
         self.run_case(11)
+
+    def test_half_screen_sticks_show_only_during_touch_and_editor(self):
+        self.run_case(12)
 
     def test_hidden_controls_are_omitted_in_play_and_selectable_in_editor(self):
         self.run_case(8)

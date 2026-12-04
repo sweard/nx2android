@@ -147,6 +147,14 @@ On Windows, `build_bootloader.py` compiles PyInstaller's launcher on this PC (it
 
 `dist/nx2android/` and `dist/nx2android-<version>-<os>-<cpu>.zip` (`windows-x64`, `macos-arm64`, `linux-x64`, `linux-arm64`): the app, the committed `nxnative/` and the install guide; no toolchains, keys or game files. Publishing a release builds the macOS, Windows and Linux zips on GitHub's runners and attaches them (`.github/workflows/release-macos.yml`, `release-windows.yml`, `release-linux.yml`, which builds both Linux cpus on Ubuntu 24.04 (`ubuntu-latest` for x64, so the system libraries the bundle carries are never older than glibc 2.39); `--clobber` replaces a zip of the same name, so do not upload them by hand). The Linux workflow also packs each Linux bundle as `nx2android-<version>-linux-<cpu>.AppImage` (`packaging/build_appimage.py`, on Linux after `build_bundle.py`; it downloads appimagetool and the AppImage runtime at pinned versions) and starts it once as a check. An AppImage is a read-only mount at a new path each launch, so the app copies `nxnative/` to the user folder once for each AppImage and runs the engine from there (`porter/paths.py` `engine_copy`). Run either workflow by hand (Actions → Run workflow) for a test build of a branch, kept as the run's artifact.
 
+## Android gamepad
+
+In **Gamepad → Stick area → Half**, each stick appears at the touch-down point
+only while its finger is held, and disappears on release or cancellation. This
+applies to themed controls, the fallback overlay and the external-screen
+controller. **Circle** keeps its fixed, visible sticks. The layout editor always
+shows the sticks so their size and saved placement can still be adjusted.
+
 ## Android motion
 
 The default accelerometer shake detector still sends `DM_BTN_SHAKE` on devices

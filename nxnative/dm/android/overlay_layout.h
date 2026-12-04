@@ -436,6 +436,18 @@ enum { OVE_SMALLER, OVE_BIGGER, OVE_RESET, OVE_CANCEL, OVE_SAVE, OVE_GRID, OVE_H
 // the editor's state in dm_menu_state: bit 17, bit 0 the prompt is open, bit 1 something changed, bit 2 grid snapping, bit 3 the chosen control is hidden,
 // bits 4..7 the button held + 1, bits 8..15 the chosen control + 1
 #define OVE_ST 0x20000
+// Drawing only: half-screen sticks have no idle image. Keep their fixed boxes
+// in the layout editor and in hit-testing, so hiding an idle stick does not disable it.
+static inline int ov_stick_floating(void) {
+    int state = dm_menu_state();
+    return dm_overlay_stick_zone() && !(state >= 0 && (state & OVE_ST) && !(state & OVT_ST));
+}
+static inline int ov_draw_box(const ov_ctl *c, float W, float H, float b[4]) {
+    ov_box(c, W, H, b);
+    if (c->kind != OV_STICK_L && c->kind != OV_STICK_R) return 1;
+    if (!ov_stick_floating()) return 1;
+    return dm_overlay_stick_at(c->kind == OV_STICK_R, W, H, b);
+}
 #define OVE_GRID_ON 4
 #define OVE_SEL_HIDDEN 8
 #define OVE_GRID_ROWS 20   // Snap to grid's rows; its cells are square
