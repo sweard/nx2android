@@ -13,7 +13,11 @@ int dm_checkpoint_waits_install(const dm_checkpoint_wait *items, unsigned count)
 // Called on the recreated waiting thread before returning through the SVC gate.
 int dm_checkpoint_wait_finish(uint64_t *regs);
 int dm_checkpoint_events_save(int fd);
-int dm_checkpoint_events_restore(int fd);
+typedef struct {
+    unsigned count;
+    void *events[512];
+} dm_checkpoint_vsync_events;
+int dm_checkpoint_events_restore(int fd, dm_checkpoint_vsync_events *vsync);
 // Create kernel thread identities in a fresh host before installing waiters.
 // Rebuild guest execution and host-owned callbacks separately before release.
 int dm_checkpoint_handles_save(int fd);

@@ -14,6 +14,10 @@ class TextureFormatAliases(unittest.TestCase):
         code=code.replace('/* CACHE LIFETIME */',part('enum { EVICT_KEEP', 'static vkimg_t *vk_tex_(const tex_t *t);'))
         code=code.replace('/* CONTENT KIND */',part('enum { TEX_CONTENT_NONE', 'static int cpu_content_tex('))
         code=code.replace('/* LOOKUP */',part('static vkimg_t *vk_tex_(const tex_t *t) {', '// Packaged textures give up'))
+        from csrc import function
+        bindings = part('enum { TREG_OLD', 'uint64_t g_samp_gen')
+        bindings += 'static pthread_mutex_t g_rmu;\n' + function(src, 'static void forget_pool_bindings(const void *pool) {')
+        code=code.replace('/* TEXTURE BINDINGS */', bindings)
         code=code.replace('/* DROP POOL */',part('void vk_tex_drop_pool(', '// CPU-written textures'))
         self.run_c(code)
 

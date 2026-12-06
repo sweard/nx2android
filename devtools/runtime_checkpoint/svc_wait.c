@@ -110,7 +110,7 @@ void svc_wait_checkpoint(uintptr_t heap, uintptr_t stack, const char *mods, int 
         state->workers[i] = r[1];
     }
     if (restore) {
-        if (dm_checkpoint_events_restore(events_fd)) {
+        if (dm_checkpoint_events_restore(events_fd, NULL)) {
             fprintf(stderr, "event table restore refused\n"); _exit(1);
         }
         int rc = dm_checkpoint_waits_install(state->records, state->count);

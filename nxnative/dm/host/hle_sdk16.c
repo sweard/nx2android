@@ -1,6 +1,7 @@
 // System service interfaces used by games on newer SDKs (16.x): oe / time / pl (shared font) / vi vsync / diag.
 // On the real device all of these go through Horizon system services (IPC); the host gives values directly or makes them "unavailable".
 #include "hle.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <pthread/qos.h>
@@ -345,13 +346,51 @@ static void *vsync_thread(void *ev) {
 HLE_FORCE("_ZN2nn2vi33GetIndirectImageMemoryRequirementEPmS1_ii", "indirect layer image memory: RGBA8 linear, 4 KB aligned", Result, h_vi_IndirectReq, size_t *size, size_t *align, int w, int h) {
     *size = ((size_t)(w > 0 ? w : 0) * (size_t)(h > 0 ? h : 0) * 4 + 0xfff) & ~(size_t)0xfff; *align = 0x1000; return RES_OK;
 }
-static void *g_vsync_ev[4]; static int g_nvsync; static pthread_mutex_t g_vsync_mu = PTHREAD_MUTEX_INITIALIZER;   // the events that have a thread
+// Keep one producer per guest SystemEvent address, including reopened displays.
+typedef struct vsync_event {
+    void *event;
+    struct vsync_event *next;
+} vsync_event;
+static vsync_event *vsync_events;
+static pthread_mutex_t g_vsync_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static int has_vsync_event(const void *ev) {
+    for (vsync_event *v = vsync_events; v; v = v->next)
+        if (v->event == ev) return 1;
+    return 0;
+}
+
+int hle_is_vsync_event(const void *ev) {
+    pthread_mutex_lock(&g_vsync_mu);
+    int active = has_vsync_event(ev);
+    pthread_mutex_unlock(&g_vsync_mu);
+    return active;
+}
+
+// The caller has already bound the SystemEvent, either through the SDK or
+// by restoring its kernel handles. Never run guest SDK code on this thread.
+int hle_start_vsync_event(void *ev) {
+    int rc = 0;
+    pthread_mutex_lock(&g_vsync_mu);
+    if (!has_vsync_event(ev)) {
+        vsync_event *v = malloc(sizeof *v);
+        if (v) {
+            pthread_t thread;
+            rc = pthread_create(&thread, NULL, vsync_thread, ev);
+            if (!rc) {
+                pthread_detach(thread);
+                *v = (vsync_event){ev, vsync_events};
+                vsync_events = v;
+            } else free(v);
+        } else rc = ENOMEM;
+    }
+    pthread_mutex_unlock(&g_vsync_mu);
+    return -rc;
+}
+
 HLE_FORCE("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE", "vsync event: a host thread signals it at 60 Hz", Result, h_vi_VsyncEvent, void *ev, void *disp) {
     (void)disp; hle_bind_system_event(ev, 1);
-    // asked again for the same event (a display opened again): its thread runs on and signals the binding by address; a second one would signal twice a period for good, and a thread stayed per call
-    pthread_mutex_lock(&g_vsync_mu); int have = 0; for (int i = 0; i < g_nvsync; i++) have |= g_vsync_ev[i] == ev; if (!have && g_nvsync < (int)(sizeof g_vsync_ev / sizeof *g_vsync_ev)) g_vsync_ev[g_nvsync++] = ev; pthread_mutex_unlock(&g_vsync_mu);
-    if (have) { LOG("vi::GetDisplayVsyncEvent: %p again, its host thread goes on", ev); return RES_OK; }
-    pthread_t th; if (pthread_create(&th, NULL, vsync_thread, ev)) die("cannot start the vsync thread"); pthread_detach(th);
+    if (hle_start_vsync_event(ev)) die("cannot start the vsync thread");
     LOG("vi::GetDisplayVsyncEvent: %p signalled by the host at 60 Hz", ev); return RES_OK;
 }
 

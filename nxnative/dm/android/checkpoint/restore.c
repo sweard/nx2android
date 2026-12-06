@@ -117,6 +117,7 @@ static int restore_resources(const char *module_dir, const char *section_dir, ch
                              enum checkpoint_replay_mode mode, const int *fd,
                              survey_roster *all, dm_checkpoint_wait_cpu *selected) {
     const char *mods[] = DM_GAME_MODULES;
+    dm_checkpoint_vsync_events vsync = {0};
     int rc = dm_checkpoint_modules_begin(module_dir, mods, DM_GAME_NMOD, fd[SECTION_MODULES]);
     if (!rc) {
         load(module_dir, mods, DM_GAME_NMOD);
@@ -140,7 +141,7 @@ static int restore_resources(const char *module_dir, const char *section_dir, ch
     if ((rc = dm_checkpoint_bindings_restore(fd[SECTION_BINDINGS]))) {
         fprintf(stderr, "scene descriptor table refused: %d\n", rc); return 1;
     }
-    if ((rc = dm_checkpoint_events_restore(fd[SECTION_EVENTS]))) {
+    if ((rc = dm_checkpoint_events_restore(fd[SECTION_EVENTS], &vsync))) {
         fprintf(stderr, "scene event table refused: %d\n", rc); return 1;
     }
     if ((rc = dm_checkpoint_handles_restore(fd[SECTION_HANDLES]))) {
@@ -163,6 +164,11 @@ static int restore_resources(const char *module_dir, const char *section_dir, ch
         if (rc) { LOG("[snapshot] graphics timeline refused (%d)", rc); return 1; }
         rc = dm_checkpoint_renderer(fd[SECTION_RENDERER], 1, &audio_worker);
         if (rc) { LOG("[snapshot] renderer state refused (%d)", rc); return 1; }
+        for (unsigned i = 0; i < vsync.count; ++i) {
+            rc = hle_start_vsync_event(vsync.events[i]);
+            if (rc) { LOG("[snapshot] display VSync producer refused (%d)", rc); return 1; }
+        }
+        if (vsync.count) LOG("[snapshot] resumed %u display VSync event producers", vsync.count);
     }
     return 0;
 }

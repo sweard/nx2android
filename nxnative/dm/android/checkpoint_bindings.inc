@@ -25,12 +25,16 @@ static int checkpoint_binding_range(uintptr_t ptr, uint64_t n) {
     return off >= m->data_off && off < m->size && n <= m->size - off;
 }
 
-static int checkpoint_binding_valid(const treg_ver *v) {
-    if (!v->ok) return 1;
+static const char *checkpoint_binding_error(const treg_ver *v) {
+    if (!v->ok) return NULL;
     const tex_t *t = &v->t;
-    return v->ok == 1 && v->has_v <= 1 && t->magic == MAGIC('T','E','X',0) && t->serial &&
-        (!t->mem || checkpoint_binding_range((uintptr_t)t->mem, t->L.size ? t->L.size : 1)) &&
-        (!t->pool || checkpoint_binding_range((uintptr_t)t->pool, sizeof *t->pool));
+    if (v->ok != 1 || v->has_v > 1) return "registration flags";
+    if (t->magic != MAGIC('T','E','X',0) || !t->serial) return "texture identity";
+    if (t->mem && !checkpoint_binding_range((uintptr_t)t->mem, t->L.size ? t->L.size : 1))
+        return "texture storage range";
+    if (t->pool && !checkpoint_binding_range((uintptr_t)t->pool, sizeof *t->pool))
+        return "pool object range";
+    return NULL;
 }
 
 // NVN IDs are local to a pool. Host registration indices include its base.
@@ -67,10 +71,12 @@ int dm_checkpoint_bindings_save(int fd) {
         if (binding->old) memcpy(b.version + 1, binding->old, TREG_OLD * sizeof(treg_ver));
         for (unsigned k = 0; k <= TREG_OLD; ++k) {
             if (!b.version[k].ok) memset(&b.version[k], 0, sizeof(treg_ver));
-            else if (!checkpoint_binding_valid(&b.version[k])) {
+            else {
+                const char *reason = checkpoint_binding_error(&b.version[k]);
+                if (!reason) continue;
                 const tex_t *t = &b.version[k].t;
-                LOG("[snapshot] binding %d version %u: unsupported texture %llu, pool=%p memory=%p bytes=%llu",
-                    i, k, (unsigned long long)t->serial, (void *)t->pool, (void *)t->mem, (unsigned long long)t->L.size);
+                LOG("[snapshot] binding %d version %u: unsupported texture %llu (%s), pool=%p memory=%p bytes=%llu",
+                    i, k, (unsigned long long)t->serial, reason, (void *)t->pool, (void *)t->mem, (unsigned long long)t->L.size);
                 rc = -ENOTSUP; break;
             }
         }
@@ -118,7 +124,7 @@ int dm_checkpoint_bindings_restore(int fd) {
         if (b.id >= nt || (i && b.id <= last) || b.reserved) { rc = -EBADMSG; break; }
         last = b.id;
         for (unsigned k = 0; k <= TREG_OLD; ++k)
-            if (!checkpoint_binding_valid(&b.version[k])) { rc = -EBADMSG; break; }
+            if (checkpoint_binding_error(&b.version[k])) { rc = -EBADMSG; break; }
         if (rc) break;
         textures[b.id].cur = b.version[0];
         if (b.version[1].ok) {

@@ -21,6 +21,102 @@ class CheckpointResources(unittest.TestCase):
                             '-o', str(exe)], input=source, text=True, check=True)
             subprocess.run([exe], check=True)
 
+    def test_vsync_event_checkpoint(self):
+        waits = (ANDROID / 'checkpoint_wait.inc').read_text()
+        self.run_c(r'''
+#include "checkpoint_wait.h"
+#include "checkpoint_io.h"
+#include <assert.h>
+#include <stddef.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+enum { MAX_H = 10, O_EVENT_W = 1, O_EVENT_R = 2 };
+typedef struct { unsigned refs, signaled; } event_t;
+static struct { unsigned type; event_t *obj; } g_h[MAX_H];
+static struct { void *ev; uint32_t wh, rh; } g_se[512];
+static int g_nse;
+static pthread_mutex_t G = PTHREAD_MUTEX_INITIALIZER, g_se_lock = PTHREAD_MUTEX_INITIALIZER;
+#define G_lock() pthread_mutex_lock(&G)
+static uintptr_t source;
+static int hle_is_vsync_event(void *p) { return (uintptr_t)p == source; }
+static int checkpoint_guest_bytes(uint64_t p, uint64_t n) { return p && n == 1; }
+''' + csrc.between(waits, 'typedef struct { uint32_t owner, type, signaled;', 'static int checkpoint_guest_pc(') + r'''
+int main(void) {
+    for (int modern = 0; modern <= 1; ++modern) {
+        FILE *f = tmpfile(); assert(f);
+        int fd = fileno(f);
+        event_t a = {2, 1}, b = {2, 0};
+        g_h[1] = (typeof(*g_h)){O_EVENT_W, &a}; g_h[2] = (typeof(*g_h)){O_EVENT_R, &a};
+        g_h[3] = (typeof(*g_h)){O_EVENT_W, &b}; g_h[4] = (typeof(*g_h)){O_EVENT_R, &b};
+        g_se[0] = (typeof(*g_se)){(void *)256, 0x1001, 0x1002};
+        g_se[1] = (typeof(*g_se)){(void *)512, 0x1003, 0x1004};
+        g_nse = 2; source = modern ? 512 : 0;
+        assert(!dm_checkpoint_events_save(fd));
+        char magic[8]; assert(pread(fd, magic, 8, 0) == 8);
+        assert(!memcmp(magic, modern ? "NX2AEV2" : "NX2AEV1", 8));
+        memset(g_h, 0, sizeof g_h); g_nse = 0;
+        dm_checkpoint_vsync_events v = {.count = 5};
+        assert(!dm_checkpoint_events_restore(fd, &v));
+        assert(g_nse == 2 && v.count == (unsigned)modern);
+        if (modern) assert(v.events[0] == (void *)512);
+        assert(g_h[1].obj == g_h[2].obj && g_h[3].obj == g_h[4].obj);
+        free(g_h[1].obj); free(g_h[3].obj);
+        memset(g_h, 0, sizeof g_h); g_nse = 0;
+        if (modern) {
+            checkpoint_events table;
+            assert(pread(fd, &table, sizeof table, 0) == sizeof table);
+            table.vsync[1] = 2;  // Unknown producer, even with a valid checksum.
+            uint32_t sum = crc32(0, (const void *)&table, sizeof table);
+            assert(pwrite(fd, &table, sizeof table, 0) == sizeof table);
+            assert(pwrite(fd, &sum, sizeof sum, sizeof table) == sizeof sum);
+            assert(dm_checkpoint_events_restore(fd, &v) == -EBADMSG && !g_nse && !g_h[1].obj);
+        }
+        fclose(f);
+    }
+}
+''')
+
+    def test_restored_wait_exposes_original_guest_gate_until_return(self):
+        waits = (ANDROID / 'checkpoint_wait.inc').read_text()
+        self.run_c(r'''
+#include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
+typedef struct { struct { uint64_t sp, pc, x[31]; } cpu; unsigned svc; } dm_checkpoint_wait_cpu;
+typedef struct { dm_checkpoint_wait_cpu *checkpoint_retry_cpu; } thr_t;
+typedef struct { char *base; } module_t;
+static char text[16];
+static uint64_t gate[102];
+static module_t module = {text};
+static thr_t thread;
+static pthread_mutex_t G = PTHREAD_MUTEX_INITIALIZER;
+#define G_lock() pthread_mutex_lock(&G)
+static int active, wait_result;
+static thr_t *cur(void) { return &thread; }
+static int dm_checkpoint_cpu_ready(unsigned svc) { return 0; }
+static int checkpoint_attach_thread(dm_checkpoint_wait_cpu *s) { return 0; }
+static module_t *module_of(void *pc) { return pc == text + 12 ? &module : NULL; }
+static void thr_svc_enter(uint64_t *regs, uint64_t pc) {
+    assert(!active && regs == gate && pc == 8); active = 1;
+}
+static int dm_checkpoint_wait_finish(uint64_t *regs) {
+    assert(active && thread.checkpoint_retry_cpu->cpu.x == regs);
+    return wait_result;
+}
+static void thr_svc_leave(void) { assert(active && !thread.checkpoint_retry_cpu); active = 0; }
+''' + csrc.function(waits, 'int dm_checkpoint_wait_cpu_finish(') + r'''
+int main(void) {
+    dm_checkpoint_wait_cpu s = {.cpu = {.pc = (uintptr_t)(text + 12), .sp = (uintptr_t)(gate + 102)}};
+    assert(!dm_checkpoint_wait_cpu_finish(&s) && !active);
+    wait_result = -EINVAL;
+    assert(dm_checkpoint_wait_cpu_finish(&s) == -EINVAL && !active);
+}
+''')
+
     def test_module_section_round_trips_frame_step_state(self):
         modules = (ANDROID / 'checkpoint_modules.inc').read_text()
         self.run_c(r'''

@@ -539,7 +539,9 @@ void vk_tex_sweep(void) {
 }
 // The keys are gathered first, 64 a pass, then deleted (a delete rehashes the table): a rescan from the start after each delete went over the whole table once per image,
 // under the lock the replay's texture lookups take, for each of the pools Pokémon Scarlet drops while a capture loads
+static void forget_pool_bindings(const void *pool);
 void vk_tex_drop_pool(const void *pool) {   // the pool is finalized: its textures' images go once the GPU is done with them
+    forget_pool_bindings(pool);
     pthread_mutex_lock(&g_img_mu);
     for (int n = 64; n == 64;) {
         akey ks[64]; n = 0;
@@ -863,6 +865,32 @@ typedef struct { samp_par p; uint64_t seq; } sreg_ver;
 static uint64_t *g_sseq; static sreg_ver *g_sold; static uint64_t g_sregs;   // the current version's count, SREG_OLD older ones per ID (newest first)
 uint64_t mtl_samp_seq(void) { return __atomic_load_n(&g_sregs, __ATOMIC_ACQUIRE); }
 static pthread_mutex_t g_rmu = PTHREAD_MUTEX_INITIALIZER;
+// MemoryPoolFinalize drains submitted replay jobs before dropping the pool.
+static void forget_pool_bindings(const void *pool) {
+    pthread_mutex_lock(&g_rmu);
+    for (int i = 0; i < g_ntreg; ++i) {
+        treg_t *binding = &g_treg[i];
+        if (binding->cur.ok && binding->cur.t.pool == pool) {
+            memset(&binding->cur, 0, sizeof binding->cur);
+            ++g_tex_gen;
+        }
+        if (!binding->old) continue;
+        unsigned keep = 0;
+        for (unsigned k = 0; k < TREG_OLD && binding->old[k].ok; ++k) {
+            if (binding->old[k].t.pool == pool) continue;
+            if (keep != k) binding->old[keep] = binding->old[k];
+            ++keep;
+        }
+        if (!keep) {
+            free(binding->old);
+            binding->old = NULL;
+        } else if (keep < TREG_OLD) {
+            memset(binding->old + keep, 0, (TREG_OLD - keep) * sizeof *binding->old);
+        }
+    }
+    pthread_mutex_unlock(&g_rmu);
+}
+
 __attribute__((weak)) uint64_t nvn_jobs_queued(void) { return 0; }
 __attribute__((weak)) uint64_t nvn_replaying_job(void) { return 0; }
 void mtl_reg_tex(int tid, const tex_t *t, const view_t *v) {

@@ -149,6 +149,7 @@ typedef struct {
     uint32_t bindings, reserved;
     checkpoint_event_slot slots[MAX_H];
     checkpoint_event_binding system[512];
+    uint8_t vsync[512];  // NX2AEV2: one source flag for each bound SystemEvent
 } checkpoint_events;
 
 int dm_checkpoint_events_save(int fd) {
@@ -156,7 +157,7 @@ int dm_checkpoint_events_save(int fd) {
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size) return -EINVAL;
     checkpoint_events *table = calloc(1, sizeof *table);
     if (!table) return -ENOMEM;
-    memcpy(table->magic, "NX2AEV1", 8);
+    size_t bytes = offsetof(checkpoint_events, vsync);
     G_lock();
     pthread_mutex_lock(&g_se_lock);
     for (unsigned i = 1; i < MAX_H; ++i) {
@@ -167,29 +168,35 @@ int dm_checkpoint_events_save(int fd) {
         table->slots[i] = (checkpoint_event_slot){first, g_h[i].type, e->signaled};
     }
     table->bindings = g_nse;
-    for (int i = 0; i < g_nse; ++i)
+    for (int i = 0; i < g_nse; ++i) {
+        if ((table->vsync[i] = hle_is_vsync_event(g_se[i].ev))) bytes = sizeof *table;
         table->system[i] = (checkpoint_event_binding){(uintptr_t)g_se[i].ev, g_se[i].wh, g_se[i].rh};
+    }
+    memcpy(table->magic, bytes == sizeof *table ? "NX2AEV2" : "NX2AEV1", 8);
     pthread_mutex_unlock(&g_se_lock);
     pthread_mutex_unlock(&G);
     checkpoint_stream stream = {.fd = fd};
-    int rc = checkpoint_io(&stream, table, sizeof *table);
+    int rc = checkpoint_io(&stream, table, bytes);
     uint32_t crc = stream.crc;
     if (!rc) rc = checkpoint_io(&stream, &crc, sizeof crc);
     free(table);
     return rc;
 }
 
-int dm_checkpoint_events_restore(int fd) {
+int dm_checkpoint_events_restore(int fd, dm_checkpoint_vsync_events *vsync) {
     struct stat st;
-    if (fstat(fd, &st) || st.st_size != sizeof(checkpoint_events) + sizeof(uint32_t)) return -EBADMSG;
-    checkpoint_events *table = malloc(sizeof *table);
+    if (fstat(fd, &st)) return -errno;
+    size_t bytes = offsetof(checkpoint_events, vsync);
+    if (st.st_size == sizeof(checkpoint_events) + sizeof(uint32_t)) bytes = sizeof(checkpoint_events);
+    else if (st.st_size != bytes + sizeof(uint32_t)) return -EBADMSG;
+    checkpoint_events *table = calloc(1, sizeof *table);
     event_t **owners = calloc(MAX_H, sizeof *owners);
     if (!table || !owners) { free(table); free(owners); return -ENOMEM; }
     checkpoint_stream stream = {.fd = fd, .loading = 1};
-    int rc = checkpoint_io(&stream, table, sizeof *table);
+    int rc = checkpoint_io(&stream, table, bytes);
     uint32_t expected = stream.crc, footer;
     if (!rc) rc = checkpoint_io(&stream, &footer, sizeof footer);
-    if (!rc && (footer != expected || memcmp(table->magic, "NX2AEV1", 8) ||
+    if (!rc && (footer != expected || memcmp(table->magic, bytes == sizeof *table ? "NX2AEV2" : "NX2AEV1", 8) ||
                 table->reserved || table->bindings > 512 || table->slots[0].type)) rc = -EBADMSG;
     G_lock();
     pthread_mutex_lock(&g_se_lock);
@@ -208,6 +215,8 @@ int dm_checkpoint_events_restore(int fd) {
         if (!owners[s.owner]) { rc = -EBADMSG; break; }
         owners[s.owner]->refs++;
     }
+    for (unsigned i = 0; !rc && i < sizeof table->vsync; ++i)
+        if (table->vsync[i] > 1 || (table->vsync[i] && i >= table->bindings)) rc = -EBADMSG;
     for (unsigned i = 0; !rc && i < table->bindings; ++i) {
         checkpoint_event_binding b = table->system[i];
         unsigned w = b.write - 0x1000, r = b.read - 0x1000;
@@ -216,12 +225,15 @@ int dm_checkpoint_events_restore(int fd) {
             rc = -EBADMSG;
     }
     if (!rc) {
+        if (vsync) vsync->count = 0;
         for (unsigned i = 1; i < MAX_H; ++i) if (table->slots[i].type) {
             g_h[i].type = table->slots[i].type; g_h[i].obj = owners[table->slots[i].owner];
         }
         for (unsigned i = 0; i < table->bindings; ++i) {
             checkpoint_event_binding b = table->system[i];
-            g_se[g_nse++] = (typeof(g_se[0])){(void *)(uintptr_t)b.object, b.write, b.read};
+            void *ev = (void *)(uintptr_t)b.object;
+            g_se[g_nse++] = (typeof(g_se[0])){ev, b.write, b.read};
+            if (vsync && table->vsync[i]) vsync->events[vsync->count++] = ev;
         }
     }
     pthread_mutex_unlock(&g_se_lock);
@@ -385,9 +397,16 @@ int dm_checkpoint_wait_cpu_finish(dm_checkpoint_wait_cpu *s) {
     int rc = checkpoint_attach_thread(s);
     if (rc) return rc;
     thr_t *t = cur();
+    // This waiter has not returned through its original guest SVC gate yet.
+    // Publish that restored register frame just as a normal SVC would, so a
+    // concurrent SetThreadActivity/GetThreadContext3 can pause and inspect it.
+    module_t *m = module_of((void *)(uintptr_t)s->cpu.pc);
+    if (!m || s->cpu.pc - (uintptr_t)m->base < 4) return -EINVAL;
+    thr_svc_enter((uint64_t *)(uintptr_t)(s->cpu.sp - 816), s->cpu.pc - (uintptr_t)m->base - 4);
     G_lock(); t->checkpoint_retry_cpu = s; pthread_mutex_unlock(&G);
     rc = dm_checkpoint_wait_finish(s->cpu.x);
     G_lock(); t->checkpoint_retry_cpu = NULL; pthread_mutex_unlock(&G);
+    thr_svc_leave();
     return rc;
 }
 
@@ -430,6 +449,10 @@ int dm_checkpoint_handles_save(int fd) {
 }
 
 int dm_checkpoint_handles_restore(int fd) {
+    // Cold replay bypasses svc_thread_main_init, but the restored guest can
+    // still use SetThreadActivity to suspend a running thread for GC.
+    int signal_rc = pause_install();
+    if (signal_rc) return signal_rc;
     pthread_once(&g_thread_key_once, make_thread_key);
     struct stat st;
     snapshot_thread_table h;

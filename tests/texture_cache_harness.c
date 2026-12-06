@@ -57,6 +57,7 @@ static void nvn_dirty_protect(const void *mem,size_t size) {(void)mem;(void)size
 /* CACHE KEYS */
 /* CACHE LIFETIME */
 /* LOOKUP */
+/* TEXTURE BINDINGS */
 /* DROP POOL */
 static uint8_t storage[4096]={0x83};
 static pool_t pool={.mem=storage};
@@ -71,6 +72,31 @@ static void reset(void) {
 }
 static int same(tex_t a,tex_t b) {reset();vkimg_t *x=vk_tex_(&a),*y=vk_tex_(&b);assert(x && y);return x==y;}
 int main(void) {
+    // Two descriptor slots share retiring storage, including an older version
+    // between live versions. The pool address may be reused after Finalize.
+    pool_t other_pool = {0};
+    treg_ver dead = {.ok=1, .t={.pool=&pool, .serial=1}};
+    treg_ver live = {.ok=1, .t={.pool=&other_pool, .serial=2}};
+    treg_ver older = live;
+    older.t.serial = 3;
+    treg_t bindings[2] = {{.cur=dead}, {.cur=live}};
+    g_treg = bindings;
+    g_ntreg = 2;
+    bindings[0].old = calloc(TREG_OLD, sizeof(treg_ver));
+    bindings[1].old = calloc(TREG_OLD, sizeof(treg_ver));
+    assert(bindings[0].old && bindings[1].old);
+    bindings[0].old[0] = dead;
+    bindings[1].old[0] = live;
+    bindings[1].old[1] = dead;
+    bindings[1].old[2] = older;
+    vk_tex_drop_pool(&pool);
+    assert(!bindings[0].cur.ok && !bindings[0].old);
+    assert(bindings[1].cur.t.serial == 2 && bindings[1].old[0].t.serial == 2);
+    assert(bindings[1].old[1].t.serial == 3 && !bindings[1].old[2].ok);
+    vk_tex_drop_pool(&other_pool);
+    assert(!bindings[1].cur.ok && !bindings[1].old);
+    g_ntreg = 0;
+    g_treg = NULL;
     const int families[2][4]={{NVN_FORMAT_RGBA8,NVN_FORMAT_RGBA8_SRGB,NVN_FORMAT_RGBX8,NVN_FORMAT_RGBX8_SRGB},
                              {NVN_FORMAT_BGRA8,NVN_FORMAT_BGRA8_SRGB,NVN_FORMAT_BGRX8,NVN_FORMAT_BGRX8_SRGB}};
     for(int family=0;family<2;family++)for(int array=0;array<2;array++)for(int i=0;i<4;i++)for(int j=0;j<4;j++) {
