@@ -21,6 +21,76 @@ class CheckpointResources(unittest.TestCase):
                             '-o', str(exe)], input=source, text=True, check=True)
             subprocess.run([exe], check=True)
 
+    def test_shader_key_checkpoint_restores_serials_and_pending_controls(self):
+        nvn = (ANDROID.parent / 'gfx/nvn/hle_nvn.c').read_text()
+        timeline = (ANDROID / 'checkpoint/graphics_timeline.inc').read_text()
+        self.run_c(r'''
+#include "checkpoint_io.h"
+#include <assert.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define LOG(...) ((void)0)
+#define MAGIC(a,b,c,d) 0x474f5250
+#define KERN_SUCCESS 0
+typedef uintptr_t vm_address_t;
+typedef size_t vm_size_t;
+typedef struct { uint32_t magic; uint64_t serial; } prog_t;
+static prog_t guest = {MAGIC('P','R','O','G'), 19}, copy;
+#define mach_task_self() 0
+static int vm_read_overwrite(int task, uintptr_t addr, size_t size, uintptr_t dst, size_t *got) {
+    if ((addr != (uintptr_t)&guest && addr != (uintptr_t)&copy) || size != sizeof guest) return -1;
+    memcpy((void *)dst, (void *)addr, size); *got = size; return 0;
+}
+static uint64_t g_nvn_serial;
+''' + csrc.between(nvn, 'enum { PK_CAP', 'uint64_t dm_nvn_frame_count(void);') + csrc.function(
+            timeline, 'static int checkpoint_program_keys(') + r'''
+static void cold_start(void) {
+    for (unsigned i = 0; i < g_pk_n; ++i)
+        for (int stage = 0; stage < 6; ++stage) free(g_pk[i].ctl[stage]);
+    memset(g_pk_bucket, 0, sizeof g_pk_bucket);
+    g_nvn_serial = g_pk_n = g_pk_nctl = g_pk_head = g_pk_tail = 0;
+}
+int main(void) {
+    FILE *file = tmpfile(); assert(file);
+    checkpoint_stream io = {.fd = fileno(file)};
+    uint64_t gone = 0;
+    pk_rec *first = pk_new(10, &gone);
+    pk_rec *second = pk_new(20, &gone);
+    first->ok = 2; memcpy(first->key[1], "stageone", 8);
+    first->ctl[0] = calloc(1, 0x760); assert(first->ctl[0]);
+    uint32_t len = 0x760; memcpy(first->ctl[0] + 0x20, &len, 4);
+    first->ctl[0][0x75f] = 91; g_pk_nctl = 1;
+    pk_front(first); g_nvn_serial = 24;
+    assert(!checkpoint_program_keys(&io, 0));
+    cold_start();
+    io = (checkpoint_stream){.fd = fileno(file), .loading = 1};
+    assert(!checkpoint_program_keys(&io, 0));
+    first = pk_find(10); second = pk_find(20);
+    assert(first == &g_pk[g_pk_head-1] && second == &g_pk[g_pk_tail-1]);
+    assert(g_nvn_serial == 24 && g_pk_nctl == 1 && first->ctl[0][0x75f] == 91);
+    assert(first->ok == 2 && !memcmp(first->key[1], "stageone", 8));
+    cold_start();
+    io = (checkpoint_stream){.fd = fileno(file)};
+    copy = guest; uint64_t second_addr = (uintptr_t)&copy;
+    uint64_t legacy[] = {24, 2, (uintptr_t)&guest};
+    uint8_t keys[49] = {42}; keys[48] = 1;
+    assert(!checkpoint_io(&io, legacy, sizeof legacy) && !checkpoint_io(&io, keys, sizeof keys));
+    keys[8] = 43; keys[48] = 2;
+    assert(!checkpoint_io(&io, &second_addr, sizeof second_addr) && !checkpoint_io(&io, keys, sizeof keys));
+    io = (checkpoint_stream){.fd = fileno(file), .loading = 1};
+    assert(!checkpoint_program_keys(&io, 1));
+    assert(pk_find(19)->ok == 3 && pk_find(19)->key[0][0] == 42 && pk_find(19)->key[1][0] == 43);
+    cold_start();
+    guest.magic = 0;
+    io = (checkpoint_stream){.fd = fileno(file), .loading = 1};
+    assert(checkpoint_program_keys(&io, 1) == -EBADMSG && !g_pk_n);
+    fclose(file);
+    return 0;
+}
+''')
+
     def test_vsync_event_checkpoint(self):
         waits = (ANDROID / 'checkpoint_wait.inc').read_text()
         self.run_c(r'''

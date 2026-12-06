@@ -299,6 +299,9 @@ class HostTest(unittest.TestCase):   # porter host's update(): its refusals, the
         from unittest.mock import patch
         title = '010062E01FE0C000'
         files = self.files(title_id=title, version='v262144', profile_h=self.host.profile_hash(title))
+        import hashlib
+        patch_path = REPO / 'nxnative/dm/games' / title / 'patches.py'
+        files['mods/build_src.sha256'] += f'{hashlib.sha256(patch_path.read_bytes()).hexdigest()}  ../games/{title}/patches.py\n'
         files['mods/main.fixups.tsv'] = '# BUILD_ID\t135c83cdea06aec2d858e1bc7d53d72f\n'
         dev = HostDevice(self.t / 'a.apk', files)
         with self.assertRaisesRegex(BuildError, 'activity'):

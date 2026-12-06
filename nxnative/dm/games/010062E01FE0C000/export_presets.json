@@ -57,11 +57,12 @@
       ],
       "profile_sources": {
         "game.tsv": "16d8321401cddf3527ceb81b1031262bb92bad8a4e80672d51881f73fb090808",
-        "android.tsv": "ebfa1bc779f1dcc5168b2679118158148a45ab85cea070d9b3c8be93ee3f19c3",
+        "android.tsv": "bbb5eb46c6faf66b5bac83fd4d975bed4ea606c8aa00f6edfb4c75129865f975",
         "fps_locks.tsv": null,
         "ue_malloc.tsv": null,
         "checkpoint_heap.tsv": null
-      }
+      },
+      "omit_main_patches_sha256": "fde6c990bfcce9819ce2dfcea0ccce1e9792dc763cae3de14b0d4d2618e91c3d"
     },
     "x9u-sdk-cuts": {
       "version": "v262144",
@@ -79,13 +80,13 @@
               "0x145d0c",
               "08fca752",
               "087ca052",
-              "AddressRegionManager constructor: node area limit mov w8,#0x3fe00000 → mov w8,#0x3e00000"
+              "AddressRegionManager constructor: node area limit mov w8,#0x3fe00000 \u2192 mov w8,#0x3e00000"
             ],
             [
               "0x145d78",
               "09fca752",
               "097ca052",
-              "AddressRegionManager constructor: length of the node area registered as an occupied region mov w9,#0x3fe00000 → mov w9,#0x3e00000"
+              "AddressRegionManager constructor: length of the node area registered as an occupied region mov w9,#0x3fe00000 \u2192 mov w9,#0x3e00000"
             ]
           ],
           "obs": []
@@ -134,11 +135,16 @@
       },
       "profile_sources": {
         "game.tsv": "16d8321401cddf3527ceb81b1031262bb92bad8a4e80672d51881f73fb090808",
-        "android.tsv": "ebfa1bc779f1dcc5168b2679118158148a45ab85cea070d9b3c8be93ee3f19c3",
+        "android.tsv": "bbb5eb46c6faf66b5bac83fd4d975bed4ea606c8aa00f6edfb4c75129865f975",
         "fps_locks.tsv": null,
         "ue_malloc.tsv": null,
         "checkpoint_heap.tsv": null
-      }
+      },
+      "omit_main_patches_sha256": "fde6c990bfcce9819ce2dfcea0ccce1e9792dc763cae3de14b0d4d2618e91c3d"
     }
+  },
+  "compatible_receipts": {
+    "ce44146d09f59f48f766e224c7fddb317f4f18822c0db1df2cc5600bdca2369e": "d9b911c6e247835324c063fddf37a397587ec8fd7c5d9b362fe44a8f0dd215ae",
+    "e16d3bad7608bbed4bf706a1500eea9b82d1399fce38751668ec54d45766c8fe": "bb223b9f5030db15226deeb01d42a709e7bf83f1d8014c7ee852fdd1e9109b77"
   }
 }

@@ -32,6 +32,10 @@ class ExportPresets(unittest.TestCase):
                     manifest = {'version': recipe['version'], 'profile_h': hashlib.sha256(game.header(one).encode()).hexdigest(),
                                 'export_preset': {'name': name, 'sha256': exports.digest(recipe)}}
                     host.check_profile('org.example.test', manifest, g.id)
+                    for old, current in json.loads(path.read_text()).get('compatible_receipts', {}).items():
+                        if current == exports.digest(recipe):
+                            manifest['export_preset']['sha256'] = old
+                            host.check_profile('org.example.test', manifest, g.id)
                     manifest['export_preset']['sha256'] = '0' * 64
                     with self.assertRaisesRegex(BuildError, 'preset changed'):
                         host.check_profile('org.example.test', manifest, g.id)
@@ -68,6 +72,27 @@ class ExportPresets(unittest.TestCase):
         with patch.object(exports, 'profile_sources', return_value={}):
             with self.assertRaisesRegex(BuildError, 'base profile changed'):
                 exports.load(g, 'x9u')
+
+    def test_archived_main_without_new_title_patches(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            exe = root / 'ExeFS'; exe.mkdir()
+            fixture_nso(exe / 'main')
+            image = bytearray((exe / 'main').read_bytes())
+            bid = '135c83cdea06aec2d858e1bc7d53d72f'
+            image[0x40:0x50] = bytes.fromhex(bid)
+            (exe / 'main').write_bytes(image)
+            profile = root / 'profile/0100000000AAA000'; profile.mkdir(parents=True)
+            (profile / 'game.tsv').write_text('title_id\t0100000000AAA000\nmodules\tmain\n')
+            g = game.Game(profile)
+            env = dict(os.environ, J='1', DM_TARGET='android', DM_EXPORT_MAIN_UNPATCHED=bid)
+            out, logs = root / 'mods', root / 'logs'
+            nsp.rewrite(sys.executable, REPO / 'nxnative', exe, out, env, logs, g)
+            for name in ('main.cuts.tsv', 'main.obs.tsv'):
+                self.assertEqual((out / name).read_text().strip(), '# BUILD_ID\t' + bid)
+            del env['DM_EXPORT_MAIN_UNPATCHED']
+            with self.assertRaises(BuildError):
+                nsp.rewrite(sys.executable, REPO / 'nxnative', exe, out, env, logs, g)
 
     def test_sdk_omission_is_scoped_and_invalidates_rewrite_cache(self):
         with tempfile.TemporaryDirectory() as root:

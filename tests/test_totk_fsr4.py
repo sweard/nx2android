@@ -135,6 +135,7 @@ int main(void) {
 #include "overlay_layout.h"
 int dm_menu_lossless_import_available(void) { return 1; }
 int dm_menu_audio_available(void) { return 1; }
+int dm_menu_external_size_available(void) { return 1; }
 int dm_menu_driver_available(void) { return 1; }
 static int contains(int tab, int item) {
     for (int row = 1; row < OVM_ROWS - 1; row++)

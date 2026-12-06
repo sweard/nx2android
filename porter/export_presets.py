@@ -42,6 +42,10 @@ def load(g, name):
             raise ValueError('only this version\'s SDK cuts may be omitted')
         if recipe.get('omit_sdk_cuts') and recipe['modules']['sdk']['cuts']:
             raise ValueError('omitted SDK must have an empty recorded cut list')
+        if 'omit_main_patches_sha256' in recipe:
+            main = recipe['modules']['main']
+            if main['cuts'] or main['obs'] or hashlib.sha256(g.table('patches.py').read_bytes()).hexdigest() != recipe['omit_main_patches_sha256']:
+                raise ValueError('review game patches before reproducing this archived export')
         if not re.fullmatch(r'[a-z0-9_-]+', name): raise ValueError('invalid preset name')
         allowed = {'language', 'field_checkpoint', 'native_keyboard'}
         if set(recipe['port']) - allowed: raise ValueError('unsupported port option')
@@ -91,8 +95,8 @@ def materialize(g, recipe, root, name):
 def apply_options(options, recipe):
     if options.version and options.version != recipe['version']:
         raise BuildError('--version conflicts with the export preset')
-    if options.fps60 or options.alias_headroom or options.mt_replay or options.external_display:
-        raise BuildError('the export preset cannot be combined with FPS, memory, replay or display overrides')
+    if options.fps60 or options.alias_headroom or options.mt_replay or options.external_display or options.mods or options.aspect:
+        raise BuildError('the export preset cannot be combined with mods, FPS, memory, replay or display overrides')
     options.version = recipe['version']
     options.alias_headroom = 0
     for key, value in recipe['port'].items():

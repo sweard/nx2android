@@ -47,6 +47,8 @@ def sdk_patches_fit(modules, title_id, extra, tools=DM / 'tools', recipe=None):
         cuts = [(o, ob.lower(), nb.lower()) for t in tables for o, ob, nb, _ in t['CUTS'].get(bid, [])]
         if recipe and bid in recipe.get('omit_sdk_cuts', []): cuts = []
         obs = [(o, str(n).lower(), str(w).lower()) for t in tables for o, n, w, _ in t['OBS'].get(bid, [])]
+        if recipe and recipe.get('omit_main_patches_sha256') and bid == recipe['modules']['main']['build']:
+            cuts, obs = [], []
         if m['obs'] != obs: return False
         if m['cuts'] != cuts and not (extra and m['cuts'][:len(cuts)] == cuts): return False
     return True
@@ -146,7 +148,9 @@ def check_profile(package, manifest, title_id):
         if not isinstance(preset, dict) or set(preset) != {'name', 'sha256'}:
             raise BuildError(f'{package}: invalid export preset receipt')
         recipe = export_presets.load(game.Game(DM / 'games' / title_id), preset['name'])
-        if export_presets.digest(recipe) != preset['sha256'] or recipe['version'] != manifest.get('version'):
+        current = export_presets.digest(recipe)
+        receipts = json.loads((DM / 'games' / title_id / export_presets.FILE).read_text()).get('compatible_receipts', {})
+        if (preset['sha256'] != current and receipts.get(str(preset['sha256'])) != current) or recipe['version'] != manifest.get('version'):
             raise BuildError(f'{package}: export preset changed; port the game again')
     ver = manifest.get('version', '')
     if ver not in builds:

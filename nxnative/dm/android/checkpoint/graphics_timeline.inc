@@ -17,59 +17,97 @@ static void checkpoint_reset_window_pace(win_t *w) {
     memset(w->avail, 0, sizeof w->avail);
 }
 
-// ProgramSetShaders owns the only reliable lifetime for the control section.
-// Persist keys captured at registration, plus the allocator high-water mark
-// so later programs and textures cannot collide with restored serials.
-static int checkpoint_program_keys(checkpoint_stream *io) {
-    uint64_t serial = g_nvn_serial;
-    int rc = checkpoint_io(io, &serial, sizeof serial);
-    if (rc || serial == UINT64_MAX) return rc ? rc : -EBADMSG;
-    uint64_t count = g_pk ? CFDictionaryGetCount(g_pk) : 0;
+// Replay has drained and guest threads are parked. Write oldest first so pk_new
+// reconstructs the same eviction order, including deferred control-section copies.
+static int checkpoint_program_keys(checkpoint_stream *io, int legacy) {
+    uint64_t high = g_nvn_serial, count = g_pk_n;
     if (io->loading && count) return -EBUSY;
-    if ((rc = checkpoint_io(io, &count, sizeof count))) return rc;
-    if (count > 1048576) return -EFBIG;
-    const void **programs = NULL;
-    if (!io->loading && count) {
-        programs = calloc(count, sizeof *programs);
-        if (!programs) return -ENOMEM;
-        CFDictionaryGetKeysAndValues(g_pk, programs, NULL);
-    }
-    for (uint64_t i = 0; !rc && i < count; ++i) {
-        uintptr_t addr = programs ? (uintptr_t)programs[i] : 0;
-        prog_keys_t keys = {0};
-        if (programs) keys = *(const prog_keys_t *)CFDictionaryGetValue(g_pk, programs[i]);
-        if ((rc = checkpoint_io(io, &addr, sizeof addr)) ||
-            (rc = checkpoint_io(io, &keys, sizeof keys))) break;
-        // The address is an opaque dictionary key, never dereferenced here.
-        if (!addr || (keys.ok & ~63u)) { rc = -EBADMSG; break; }
-        if (io->loading) {
-            if (g_pk && CFDictionaryGetValue(g_pk, (void *)addr)) { rc = -EBADMSG; break; }
-            prog_keys_t *slot = pk_get((void *)addr, 1);
-            if (!slot) { rc = -ENOMEM; break; }
-            *slot = keys;
+    int rc = checkpoint_io(io, &high, sizeof high);
+    if (!rc) rc = checkpoint_io(io, &count, sizeof count);
+    if (rc) return rc;
+    if (high == UINT64_MAX) return -EBADMSG;
+    if (count > PK_CAP) return -EFBIG;
+    uint32_t index = g_pk_tail;
+    for (uint64_t i = 0; i < count; ++i) {
+        pk_rec *r = io->loading ? NULL : &g_pk[index - 1];
+        uint64_t id = r ? r->serial : 0;
+        if ((rc = checkpoint_io(io, &id, sizeof id))) return rc;
+        if (legacy) {
+            // GT2 and GT3 indexed keys by guest NVNprogram address. Guest memory
+            // has already been restored. Read through the kernel to validate it.
+            prog_t program;
+            vm_size_t got = 0;
+            if (vm_read_overwrite(mach_task_self(), id, sizeof program, (vm_address_t)&program, &got) != KERN_SUCCESS ||
+                got != sizeof program || program.magic != MAGIC('P', 'R', 'O', 'G')) return -EBADMSG;
+            id = program.serial;
         }
+        if (!id || id > high) return -EBADMSG;
+        if (io->loading) {
+            uint64_t gone = 0;
+            r = pk_find(id);
+            if (r && !legacy) return -EBADMSG;
+            if (!r) r = pk_new(id, &gone);
+        }
+        if (legacy) {
+            // Two guest addresses may hold copies of one program. Its old
+            // entries can describe different stages of the same serial.
+            uint8_t keys[6][8], ok;
+            if ((rc = checkpoint_io(io, keys, sizeof keys)) ||
+                (rc = checkpoint_io(io, &ok, sizeof ok))) return rc;
+            if (ok & ~63u) return -EBADMSG;
+            for (int st = 0; st < 6; ++st) {
+                if (!(ok & (1u << st))) continue;
+                if ((r->ok & (1u << st)) && memcmp(r->key[st], keys[st], 8)) return -EBADMSG;
+                memcpy(r->key[st], keys[st], 8);
+            }
+            r->ok |= ok;
+            continue;
+        }
+        if ((rc = checkpoint_io(io, r->key, sizeof r->key)) ||
+            (rc = checkpoint_io(io, &r->ok, sizeof r->ok))) return rc;
+        if (r->ok & ~63u) return -EBADMSG;
+        for (int st = 0; st < 6; ++st) {
+            uint32_t len = 0;
+            if (r->ctl[st]) {
+                memcpy(&len, r->ctl[st] + 0x20, sizeof len);
+                if (len < 0x760 || len > 0x880) len = 0x880;
+            }
+            if ((rc = checkpoint_io(io, &len, sizeof len))) return rc;
+            if (!len) continue;
+            if (len < 0x760 || len > 0x880 || (r->ok & (1u << st))) return -EBADMSG;
+            if (io->loading) {
+                r->ctl[st] = malloc(len);
+                if (!r->ctl[st]) return -ENOMEM;
+                ++g_pk_nctl;
+            }
+            if ((rc = checkpoint_io(io, r->ctl[st], len))) return rc;
+            uint32_t own;
+            memcpy(&own, r->ctl[st] + 0x20, sizeof own);
+            if ((own >= 0x760 && own < 0x880 ? own : 0x880) != len) return -EBADMSG;
+        }
+        if (!io->loading) index = r->prev;
     }
-    free(programs);
-    if (!rc && io->loading) g_nvn_serial = serial;
-    if (!rc) LOG("[snapshot] %s shader keys for %llu programs", io->loading ? "restored" : "captured", (unsigned long long)count);
-    return rc;
+    if (io->loading) g_nvn_serial = high;
+    LOG("[snapshot] %s shader keys for %llu programs", io->loading ? "restored" : "captured", (unsigned long long)count);
+    return 0;
 }
 
 // The capture gate has drained all jobs, Vulkan completions and presents.
 // Keep their guest-visible numbering while using fresh physical Vulkan fences.
 int dm_checkpoint_graphics_timeline(int fd, int restore) {
     struct { char magic[8]; uint64_t frame, jobs, device, ticket; } t = {
-        .magic = "NX2AGT3", .frame = g_frame, .jobs = g_job_done,
+        .magic = "NX2AGT4", .frame = g_frame, .jobs = g_job_done,
         .device = NVN_FENCE_BASE + mtl_last_fence()
     };
     checkpoint_stream io = {.fd = fd, .loading = restore};
     int rc = restore ? 0 : dm_checkpoint_present_ticket(&t.ticket, 0);
     if (!rc) rc = checkpoint_io(&io, &t, sizeof t);
-    int has_modes = !memcmp(t.magic, "NX2AGT3", 8);
+    int serial_keys = !memcmp(t.magic, "NX2AGT4", 8);
+    int has_modes = serial_keys || !memcmp(t.magic, "NX2AGT3", 8);
     uint32_t dm_checkpoint_clip_modes(void);
     uint32_t modes = dm_checkpoint_clip_modes();
     if (!rc && has_modes) rc = checkpoint_io(&io, &modes, sizeof modes);
-    if (!rc && (has_modes || !memcmp(t.magic, "NX2AGT2", 8))) rc = checkpoint_program_keys(&io);
+    if (!rc && (has_modes || !memcmp(t.magic, "NX2AGT2", 8))) rc = checkpoint_program_keys(&io, !serial_keys);
     else if (!rc && memcmp(t.magic, "NX2AGT1", 8)) rc = -EBADMSG;
     uint32_t expected = io.crc, sum = expected;
     if (!rc) rc = checkpoint_io(&io, &sum, sizeof sum);

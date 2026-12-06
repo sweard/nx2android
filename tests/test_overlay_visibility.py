@@ -50,6 +50,7 @@ static int vk_lsfg_available(void) { return lossless_available; }
 int dm_menu_driver_available(void) { return 0; }
 int dm_menu_audio_available(void) { return 0; }
 int dm_menu_lossless_import_available(void) { return 1; }
+static _Atomic int g_set_touch, g_set_display, g_fps_ver;
 int dm_overlay_layout(void) { return layout; }
 float dm_overlay_scale(void) { return 1; }
 int dm_external_active(void) { return 0; }
@@ -64,16 +65,18 @@ static int dm_opmode(void) { return 0; }
 static void dm_set_opmode(int mode) { (void)mode; }
 static int pad_labels(void) { return 0; }
 static void menu_tab(int tab) { (void)tab; }
+static void menu_display(int v) { atomic_store(&g_set_display, v); }
 static int fps_opt_press(int item) { (void)item; return 0; }
 static void ed_open(void) {}
 static void sp_open(void) {}
 static void save_export(void) {}
-static void menu_audio(void) {}
 static int dll_imports;
 static int g_lossless_import_method = 1, g_driver_menu_method = 2;
 static void menu_document_action(int method) { if (method == g_lossless_import_method) ++dll_imports; }
 void dm_checkpoint_request(void) {}
 int dm_checkpoint_state(void) { return DM_CHECKPOINT_DISABLED; }
+static void *g_audio_menu_method, *g_external_size_menu_method;
+static void menu_java(void *method, const char *name) { (void)method; (void)name; }
 static void menu_close(void) {}
 static void dm_overlay_redraw(void) {}
 int dm_menu_state(void) { return atomic_load(&g_edit) ? OVE_ST : -1; }
@@ -158,6 +161,7 @@ void dm_pad_set_player(int p, uint64_t b, int32_t lx, int32_t ly, int32_t rx, in
 void dm_input_set(uint64_t b, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     touch_buttons = b; touch_sticks[0] = lx; touch_sticks[1] = ly; touch_sticks[2] = rx; touch_sticks[3] = ry;
 }
+static void touch_log(const dm_touch *points, int n) { (void)points; (void)n; }
 void dm_touch_set(const dm_touch *points, int n) { (void)points; touches = n; }
 static void (*dm_picture_rect)(float r[4]);
 ''' + pad + zone + events + r'''
@@ -481,6 +485,8 @@ int main(int argc, char **argv) {
             int before = dll_imports;
             menu_do(OVM_FG_IMPORT);
             assert(dll_imports == before + 1 && saves == 4);
+            menu_do(OVM_DISPLAY); assert(atomic_load(&g_set_display) == OV_FILL); menu_do(OVM_DISPLAY); menu_do(OVM_DISPLAY);   // a press steps Fit, Fill, Stretch and round
+            assert(atomic_load(&g_set_display) == OV_FIT);
         }
     }
     return 0;
