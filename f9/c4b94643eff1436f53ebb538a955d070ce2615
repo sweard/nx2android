@@ -1,0 +1,29 @@
+tests/test_dirty_swap.py
+  s_c1e3d701c4d5aa::t_ec1a831df8c935 1
+  s_c1e3d701c4d5aa::t_c7e210122bf86f 57-64,73,75,77-85,88-90,92-95,105-107,256
+  s_c1e3d701c4d5aa::t_ccdb784e4c0623 65-71,86-87,91,96-104
+nxnative/dm/android/gfx_vk_core.c
+  s_c1e3d701c4d5aa::t_ec1a831df8c935 685-686
+  s_c1e3d701c4d5aa::t_3d732daf142691 690-691
+  s_c1e3d701c4d5aa::t_c7e210122bf86f 695
+  s_c1e3d701c4d5aa::t_9494a3fb29b834 684,687,689,692-694,696-697,700-704,706-710,979
+  s_c1e3d701c4d5aa::t_ccdb784e4c0623 18,20,676-681,688,698-699,705,723
+tests/test_vk_memory_diagnostics.py
+  s_c1e3d701c4d5aa::t_ccdb784e4c0623 192-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f9c4b94643eff1436f53ebb538a955d070ce2615",
+  "prompts": {},
+  "sessions": {
+    "s_c1e3d701c4d5aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
