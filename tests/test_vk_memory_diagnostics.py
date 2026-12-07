@@ -189,6 +189,8 @@ static VkResult vkBindBufferMemory(VkDevice d, VkBuffer b, VkDeviceMemory m, VkD
 }
 static void vkDestroyBuffer(VkDevice d, VkBuffer b, const void *alloc) { (void)d; (void)alloc; assert(b); destroyed++; }
 static void vkFreeMemory(VkDevice d, VkDeviceMemory m, const void *alloc) { (void)d; (void)alloc; assert(m); freed++; }
+enum { DMA_BUF_SYNC_START = 0, DMA_BUF_SYNC_RW = 3, DMA_BUF_SYNC_END = 4 };
+static int sync_pool_fd(int fd, uint64_t flags) { (void)fd; (void)flags; assert(0); return -EIO; }
 HELPERS
 FUNCTION
 int main(void) {

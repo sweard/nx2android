@@ -1,4 +1,4 @@
-"""nvn_dirty_swap replaces a tracked range's pages while another thread writes them, and no write is lost: also when the range is retired part way, or another range overlaps it."""
+"""Eager pool copies preserve bytes, and lazy swaps preserve concurrent writes across overlap and retirement."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -54,9 +54,57 @@ static void retire_stage(void);
 DIRTY
 static int fail_fixed = -1;   // the n-th fixed mapping in gfx_vk_core.c's zc_fill fails (0: the next one)
 static void *checked_mmap(void *a, size_t n, int prot, int flags, int f, off_t off) { if ((flags & MAP_FIXED) && fail_fixed >= 0 && fail_fixed-- == 0) { errno = ENOMEM; return MAP_FAILED; } return mmap(a, n, prot, flags, f, off); }
+static int residency, checks;
+static int checked_mincore(void *addr, size_t bytes, void *states) {
+    (void)addr;
+    checks++;
+    if (residency < 0) return -1;
+    memset(states, residency, bytes / (size_t)getpagesize());
+    return 0;
+}
+enum { DMA_BUF_SYNC_START = 0, DMA_BUF_SYNC_RW = 3, DMA_BUF_SYNC_END = 4 };
+static unsigned sync_calls, sync_failure;
+static int sync_pool_fd(int fd, uint64_t flags) {
+    assert(fd == 9);
+    assert(flags == (DMA_BUF_SYNC_RW | ((sync_calls & 1) ? DMA_BUF_SYNC_END : DMA_BUF_SYNC_START)));
+    return ++sync_calls == sync_failure ? -EIO : 0;
+}
 #define mmap checked_mmap
+#define mincore checked_mincore
 ZCFILL
+#undef mincore
 #undef mmap
+static void check_eager_copy(size_t page) {
+    const size_t bytes = 1u << 20;
+    uint8_t *src = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    uint8_t *dst = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    assert(src != MAP_FAILED && dst != MAP_FAILED);
+    memset(src + page, 0xc7, page);
+    memset(dst + 2 * page, 0x5a, page);
+    assert(mprotect(dst + 3 * page, bytes - 3 * page, PROT_READ) == 0);
+    atomic_store(&g_zc_fast_reads, 1);
+    zc_copy(dst, src, bytes, 9, 0);   // The identical read-only pages must not be written.
+    assert(checks == 1 && sync_calls == 2 && memcmp(src, dst, bytes) == 0);
+    assert(mprotect(dst, bytes, PROT_READ | PROT_WRITE) == 0);
+    for (residency = -1; residency <= 1; residency += 2) {
+        memset(dst, 0x23, bytes);
+        zc_copy(dst, src, bytes, 9, 0);
+        assert(memcmp(src, dst, bytes) == 0);
+    }
+    assert(checks == 3);
+    memset(dst, 0x23, bytes);
+    zc_copy(dst, src, bytes, 9, 1);
+    assert(checks == 3 && sync_calls == 2 && memcmp(src, dst, bytes) == 0);
+    residency = 0;
+    for (sync_failure = 1; sync_failure <= 2; sync_failure++) {
+        sync_calls = 0;
+        memset(dst, 0x23, bytes);
+        zc_copy(dst, src, bytes, 9, 0);
+        assert(sync_calls == sync_failure && memcmp(src, dst, bytes) == 0);
+    }
+    atomic_store(&g_zc_fast_reads, 0);
+    assert(munmap(src, bytes) == 0 && munmap(dst, bytes) == 0);
+}
 static void handle_fault(int sig, siginfo_t *info, void *uc) { (void)sig; if (!fault_hook(info->si_addr, 1, uc)) _exit(99); }   // not the tracker's: a lost or stuck write
 static uint8_t *mem; static size_t pg, np, swapped; static int fd, fd2, fills, fail_at = -1; static atomic_int stop; static uint32_t *last;
 static int fill(void *at, size_t n, size_t off, void *ctx) {   // as gfx_vk_core.c's zc_fill: the old pages into the new ones, the new ones mapped over them read-only
@@ -205,6 +253,7 @@ static void overlap_run(int *rc) {
 }
 int main(void) {
     pg = (size_t)getpagesize();
+    check_eager_copy(pg);
     struct sigaction sa = {0}; sa.sa_sigaction = handle_fault; sa.sa_flags = SA_SIGINFO; sigemptyset(&sa.sa_mask);
     assert(sigaction(SIGSEGV, &sa, NULL) == 0 && sigaction(SIGBUS, &sa, NULL) == 0);
     int rc;

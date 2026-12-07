@@ -1,8 +1,6 @@
 #include "checkpoint_pools.h"
 #include "checkpoint_memory.h"
 #include "checkpoint_io.h"
-#include <linux/dma-buf.h>
-#include <sys/ioctl.h>
 #include <sys/stat.h>
 
 typedef struct {
@@ -52,13 +50,6 @@ static pool_header pool_identity(uint32_t count) {
     memcpy(h.device_uuid, ids.deviceUUID, sizeof h.device_uuid);
     memcpy(h.driver_uuid, ids.driverUUID, sizeof h.driver_uuid);
     return h;
-}
-
-static int sync_pool_fd(int fd, uint64_t flags) {
-    struct dma_buf_sync op = {.flags = flags};
-    int rc;
-    do { rc = ioctl(fd, DMA_BUF_IOCTL_SYNC, &op); } while (rc && errno == EINTR);
-    return rc ? -errno : 0;
 }
 
 static int compare_pool_mapping(const void *a, const void *b) {
