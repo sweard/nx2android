@@ -1,5 +1,4 @@
 """Native text input packaging; an explicit opt-out keeps the controller-only APK SDK-free."""
-import os
 import subprocess
 from pathlib import Path
 import tempfile
@@ -20,32 +19,30 @@ class NativeKeyboard(unittest.TestCase):
         self.assertFalse(cli._parser().parse_args(['port','/game','--no-native-keyboard']).native_keyboard)
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            for name in ('platforms/android-36/android.jar','build-tools/36/d8'+('.bat' if os.name=='nt' else '')):
-                p=root/name; p.parent.mkdir(parents=True); p.touch()
-            for external in (False,True):
-                port=pipeline.Port(pipeline.Options(folder=root,native_keyboard=True,external_display=external))
-                port.aw=root/'out'; port.logs=root/'logs'; port.env={}
-                with mock.patch.object(pipeline.toolchain,'_sdk_roots',return_value=[root]), mock.patch.object(pipeline.shutil,'which',return_value='javac'), mock.patch.object(pipeline.nsp,'run') as run:
-                    args=port.activity_args()
-                self.assertEqual(args[-1], 'org.nx2a.KeyboardExternalActivity' if external else 'org.nx2a.GameActivity')
-                if external:
-                    sources=[str(x) for x in run.call_args_list[0].args[0]]
-                    self.assertTrue(any(x.endswith('GameKeyboard.java') for x in sources))
-                    self.assertFalse(any(Path(x).name == 'GameActivity.java' for x in sources))
-                    self.assertEqual(args[0],'--dex')
-                else:
-                    run.assert_not_called()
-                    self.assertEqual(args[0],'--compose-dir')
+            platform = root / 'platforms/android-36/android.jar'
+            platform.parent.mkdir(parents=True)
+            platform.touch()
+            for external, keyboard, activity in (
+                (False, True, 'GameActivity'), (True, True, 'KeyboardExternalActivity'),
+                (True, False, 'ExternalActivity'), (False, False, None),
+            ):
+                with self.subTest(external=external, keyboard=keyboard):
+                    port = pipeline.Port(pipeline.Options(folder=root, native_keyboard=keyboard, external_display=external))
+                    port.aw = root / 'out'
+                    with mock.patch.object(pipeline.toolchain, '_sdk_roots', return_value=[root]):
+                        args = port.activity_args()
+                    expected = ['--compose-dir', port.aw / 'compose', '--compose-sdk', root,
+                                '--activity', 'org.nx2a.' + activity] if activity else []
+                    self.assertEqual(args, expected)
         self.assertTrue(pipeline.Options(folder=Path('/game')).native_keyboard)
 
     def test_requested_keyboard_requires_available_sdk(self):
         port=pipeline.Port(pipeline.Options(folder=Path('/game'),native_keyboard=True))
         with mock.patch.object(pipeline.toolchain,'_sdk_roots',return_value=[]), mock.patch.object(pipeline.shutil,'which',return_value=None):
-            with self.assertRaisesRegex(pipeline.BuildError,'single-screen Android menu'): port.activity_args()
+            with self.assertRaisesRegex(pipeline.BuildError,'Android pause menu'): port.activity_args()
 
     def test_external_display_without_keyboard_keeps_native_activity(self):
         source = pipeline.DM / 'android/java/org/nx2a/ExternalActivity.java'
-        self.assertIn('extends NativeActivity', source.read_text(encoding='utf-8'))
         self.assertNotIn('readKeyboard(', source.read_text(encoding='utf-8'))
 
 

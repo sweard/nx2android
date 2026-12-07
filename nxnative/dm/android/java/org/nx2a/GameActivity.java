@@ -1,19 +1,12 @@
 package org.nx2a;
 
-import android.app.NativeActivity;
 import android.content.Intent;
-import android.content.res.Configuration;
 import java.nio.charset.StandardCharsets;
 
 /** System text input and document import for ordinary single-screen games. */
-public class GameActivity extends NativeActivity {
+public class GameActivity extends PauseActivity {
     private final GameKeyboard keyboard = new GameKeyboard(this);
     private final GameFiles files = new GameFiles(this);
-    private final PauseMenu pauseMenu = new PauseMenu(this);
-
-    // The native input thread hands the paused game to the Android UI thread.
-    private void showPauseMenu() { runOnUiThread(pauseMenu::refresh); }
-
     private int preferredGameRefreshRate;
 
     // Called by the Vulkan presenter when the selected FPS limit changes.
@@ -52,12 +45,8 @@ public class GameActivity extends NativeActivity {
         return keyboard.read(text(title), text(subtitle), text(guide), text(initial), min, max);
     }
 
-    @Override protected void onResume() { super.onResume(); keyboard.pause(false); pauseMenu.setActive(true); }
-    @Override protected void onPause() { pauseMenu.setActive(false); keyboard.pause(true); super.onPause(); }
-    @Override public void onConfigurationChanged(Configuration configuration) {
-        super.onConfigurationChanged(configuration);
-        pauseMenu.configurationChanged(configuration);
-    }
+    @Override protected void onResume() { super.onResume(); keyboard.pause(false); }
+    @Override protected void onPause() { keyboard.pause(true); super.onPause(); }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) {
@@ -65,5 +54,5 @@ public class GameActivity extends NativeActivity {
             checkpoint.saveWhenReady();
         }
     }
-    @Override protected void onDestroy() { pauseMenu.setActive(false); checkpoint.close(); driver.close(); files.close(); keyboard.pause(true); super.onDestroy(); }
+    @Override protected void onDestroy() { checkpoint.close(); driver.close(); files.close(); keyboard.pause(true); super.onDestroy(); }
 }

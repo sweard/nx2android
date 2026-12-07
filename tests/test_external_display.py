@@ -1,10 +1,8 @@
 """Exercise external-display attach/detach without an Android device."""
-import os
 import pathlib
 import subprocess
 import tempfile
 import unittest
-from unittest import mock
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -54,18 +52,9 @@ public class CanvasCheck {
 }
 
 class ExternalDisplayTest(unittest.TestCase):
-    def test_optional_port_builds_activity_with_sdk(self):
-        from porter import cli, pipeline
+    def test_external_display_cli_flag(self):
+        from porter import cli
         self.assertTrue(cli._parser().parse_args(['port', '/game', '--external-display']).external_display)
-        with tempfile.TemporaryDirectory() as t:
-            root = pathlib.Path(t); platform = root / 'platforms/android-36/android.jar'; platform.parent.mkdir(parents=True); platform.touch()
-            d8 = root / 'build-tools/36.0.0' / ('d8.bat' if os.name == 'nt' else 'd8'); d8.parent.mkdir(parents=True); d8.touch()   # what external_activity looks for
-            port = pipeline.Port(pipeline.Options(folder=root, external_display=True, native_keyboard=False)); port.aw = root / 'out'; port.logs = root / 'logs'; port.env = {}
-            with mock.patch.object(pipeline.toolchain, '_sdk_roots', return_value=[root]), mock.patch.object(pipeline.shutil, 'which', return_value='/usr/bin/javac'), mock.patch.object(pipeline.nsp, 'run') as run:
-                args = port.external_activity()
-            self.assertEqual(run.call_count, 2)
-            self.assertEqual(args[-1], 'org.nx2a.ExternalActivity')
-            self.assertEqual(args[0], '--dex')
 
     def test_attach_detach_and_stale_surface(self):
         with tempfile.TemporaryDirectory() as t:

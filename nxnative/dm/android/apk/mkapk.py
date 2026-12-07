@@ -13,8 +13,8 @@ _p.add_argument('--icon-fg', help='with --icon-bg: an adaptive icon\'s foregroun
 _p.add_argument('--icon-bg', help='the adaptive icon\'s background layer (a PNG, like --icon-fg)')
 _p.add_argument('--asset', action='append', default=[], metavar='NAME=FILE', help='a file the app reads with AAssetManager as NAME (assets/NAME in the APK): the gamepad theme')
 _p.add_argument('--dex', help='optional classes.dex for a custom NativeActivity')
-_p.add_argument('--compose-dir', help='build the single-screen Android UI and resources in this directory')
-_p.add_argument('--compose-sdk', help='Android SDK root for the single-screen UI')
+_p.add_argument('--compose-dir', help='build the Android UI and resources in this directory')
+_p.add_argument('--compose-sdk', help='Android SDK root for the Android UI')
 _p.add_argument('--activity', default='android.app.NativeActivity', help='NativeActivity class name')
 _p.add_argument('--release', action='store_true', help='not debuggable')
 _p.add_argument('--qnn-htp', action='store_true', help='allow the optional system DSP transport for the FSR4 backend')
@@ -23,8 +23,8 @@ _p.add_argument('--version-code', type=int, default=1, help='versionCode: a late
 _p.add_argument('--version-name', default='1.0', help='versionName: the version the player sees (the game\'s display version)'); ARGS = _p.parse_args()
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label
 if ARGS.activity != 'android.app.NativeActivity' and not (ARGS.dex or ARGS.compose_dir): _p.error('--activity requires --dex or --compose-dir')
-if ARGS.compose_dir and (ARGS.dex or not ARGS.compose_sdk or ARGS.activity != 'org.nx2a.GameActivity'):
-    _p.error('--compose-dir requires --compose-sdk and org.nx2a.GameActivity, and is exclusive with --dex')
+if ARGS.compose_dir and (ARGS.dex or not ARGS.compose_sdk or ARGS.activity not in ('org.nx2a.GameActivity', 'org.nx2a.ExternalActivity', 'org.nx2a.KeyboardExternalActivity')):
+    _p.error('--compose-dir requires --compose-sdk and a game UI activity, and is exclusive with --dex')
 if bool(ARGS.icon_fg) != bool(ARGS.icon_bg) or (ARGS.icon_fg and not ARGS.icon): _p.error('--icon-fg and --icon-bg go together, with --icon')
 MIN_SDK, TARGET_SDK = 29, 36
 ANDROID_NS = 'http://schemas.android.com/apk/res/android'

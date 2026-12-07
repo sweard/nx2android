@@ -1,4 +1,4 @@
-"""Build the default single-screen Activity as an unsigned Android resource APK."""
+"""Build the game Activity as an unsigned Android resource APK."""
 
 import os
 from pathlib import Path
@@ -82,7 +82,7 @@ def build_shell(args, namespace, manifest, adaptive_icon, game_mode):
     java_home = os.environ.get('JAVA_HOME')
     java = Path(java_home) / 'bin' / ('java.exe' if os.name == 'nt' else 'java') if java_home else shutil.which('java')
     if not java or not Path(java).is_file():
-        raise SystemExit('The single-screen Android menu requires JDK 17 or newer.')
+        raise SystemExit('The Android menu requires JDK 17 or newer.')
     env = dict(os.environ, ANDROID_HOME=str(Path(args.compose_sdk).resolve()))
     env.pop('ANDROID_SDK_ROOT', None)
     wrapper = project / 'gradle/wrapper/gradle-wrapper.jar'
@@ -93,7 +93,7 @@ def build_shell(args, namespace, manifest, adaptive_icon, game_mode):
                              '-Pnx2aDebug=' + str(not args.release).lower(), 'assembleRelease'],
                             cwd=project, env=env)
     if result.returncode:
-        raise SystemExit(f'The single-screen Android UI build failed (Gradle exit {result.returncode}).')
+        raise SystemExit(f'The Android UI build failed (Gradle exit {result.returncode}).')
     apk = stage / 'build/outputs/apk/release/compose-release-unsigned.apk'
     with ZipFile(apk) as shell:
         return [(entry.filename, shell.read(entry), 16384 if entry.filename.startswith('lib/') else 4)

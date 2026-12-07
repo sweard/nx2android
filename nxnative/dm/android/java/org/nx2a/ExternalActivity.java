@@ -1,6 +1,5 @@
 package org.nx2a;
 
-import android.app.NativeActivity;
 import android.app.Dialog;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -37,7 +36,7 @@ import java.io.InputStreamReader;
 import java.io.IOException;
 
 /** Experimental dual-screen wrapper. NativeActivity remains the phone's input owner. */
-public class ExternalActivity extends NativeActivity implements ExternalDisplay.Listener {
+public class ExternalActivity extends PauseActivity implements ExternalDisplay.Listener {
     static { System.loadLibrary("dmhost"); }
     private static native void externalSurface(Surface surface);
     private static native void externalRefreshRate(float hz);
@@ -49,6 +48,7 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
     private static native void externalAudio(int deviceId);
     private static native int externalAudioSelected();
     private static native void externalHaptic();
+    private static native void requestExternalDrawer();
     private static native boolean externalTouch(MotionEvent event);
     private static native boolean externalControllerKey(KeyEvent event);
     private static native boolean externalControllerMotion(MotionEvent event);
@@ -132,7 +132,12 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
     }
     @Override public void surfaceChanged(Surface surface, int width, int height) {
         externalSurface(surface);
-        if (!phonePad.isShowing()) phonePad.show();
+        if (!phonePad.isShowing()) {
+            phonePad.getWindow().getDecorView().setSystemUiVisibility(
+                getWindow().getDecorView().getSystemUiVisibility());
+            phonePad.show();
+            phonePadShown();
+        }
         applyGameRefreshRate();
         phonePad.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         phonePad.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -331,6 +336,8 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
         private final long[] bits = {1L<<6,1L<<8,1L<<7,1L<<9,1L<<11,1L<<10,1L<<4,1L<<5,1L,1L<<1,1L<<2,1L<<3,0,0,0,0,0,0,0,0};
         private final float[] xs = {.20f,.07f,.80f,.93f,.43f,.57f,.28f,.72f,.88f,.82f,.82f,.76f,.25f,.25f,.30f,.25f,.5f,.11f,.65f,.50f};
         private final float[] ys = {.19f,.19f,.19f,.19f,.10f,.10f,.45f,.45f,.62f,.76f,.48f,.62f,.76f,.65f,.76f,.87f,.10f,.57f,.78f,.27f};
+        private boolean trackingEdge;
+        private float edgeX, edgeY;
         Pad() { super(ExternalActivity.this); setFocusable(true); setWillNotDraw(false); setLayerType(View.LAYER_TYPE_SOFTWARE, null); }
         @Override protected void onDraw(Canvas c) {
             c.drawColor(Color.rgb(15,18,22)); float w=getWidth(), h=getHeight(), r=Math.min(w,h)*.064f;
@@ -373,6 +380,23 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
                 if(control==16) externalInput(0,0,0,0,0,true);
                 if(control==19) showAudioMenu();
             }
+            float dp = getResources().getDisplayMetrics().density;
+            if (action == MotionEvent.ACTION_DOWN) {
+                edgeX = e.getX();
+                edgeY = e.getY();
+                trackingEdge = captured.isEmpty() && edgeX <= 18 * dp;
+            } else if (trackingEdge) {
+                float dx = e.getX() - edgeX, dy = Math.abs(e.getY() - edgeY);
+                if ((action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_UP)
+                    || e.getPointerCount() != 1 || e.getEventTime() - e.getDownTime() > 500
+                    || dx < -12 * dp || (dy >= 18 * dp && dy > dx)) {
+                    trackingEdge = false;
+                } else if (dx >= 56 * dp && dx >= 2 * dy) {
+                    release();
+                    requestExternalDrawer();
+                    return true;
+                }
+            }
             for(int i=0;i<e.getPointerCount();i++) points.put(e.getPointerId(i),new float[]{e.getX(i),e.getY(i)});
             if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_POINTER_UP) {captured.remove(id);points.remove(id);}
             if(action==MotionEvent.ACTION_CANCEL){release();return true;}
@@ -385,6 +409,6 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
             }
             externalInput(b,axes[0],axes[1],axes[2],axes[3],false); invalidate();return true;
         }
-        void release(){captured.clear();points.clear();externalInput(0,0,0,0,0,false);invalidate();}
+        void release(){trackingEdge=false;captured.clear();points.clear();externalInput(0,0,0,0,0,false);invalidate();}
     }
 }

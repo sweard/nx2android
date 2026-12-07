@@ -1147,31 +1147,15 @@ class Port:
 
     def activity_args(self):
         if self.o.external_display:
-            return self.external_activity()
-        if not self.o.native_keyboard:
+            activity = 'KeyboardExternalActivity' if self.o.native_keyboard else 'ExternalActivity'
+        elif self.o.native_keyboard:
+            activity = 'GameActivity'
+        else:
             return []
         sdk = next((root for root in toolchain._sdk_roots() if (root / 'platforms/android-36/android.jar').is_file()), None)
         if not sdk:
-            raise BuildError('the single-screen Android menu needs Android SDK Platform 36 (set ANDROID_HOME)')
-        return ['--compose-dir', self.aw / 'compose', '--compose-sdk', sdk, '--activity', 'org.nx2a.GameActivity']
-
-    def external_activity(self):
-        javac = shutil.which('javac')
-        roots = toolchain._sdk_roots()
-        platforms = [p for root in roots for p in (root / 'platforms').glob('android-*/android.jar')]
-        d8s = [p for root in roots for p in (root / 'build-tools').glob('*/d8' + ('.bat' if os.name == 'nt' else ''))]
-        def version(p): return tuple(int(x) for x in re.findall(r'\d+', p.parent.name))
-        if not javac or not platforms or not d8s:
-            raise BuildError('--external-display / --native-keyboard needs javac and an Android SDK with a platform and build-tools (set ANDROID_HOME)')
-        platform, d8 = max(platforms, key=version), max(d8s, key=version)
-        out = self.aw / 'external-activity'; classes, dex = out / 'classes', out / 'dex'
-        shutil.rmtree(out, ignore_errors=True); classes.mkdir(parents=True); dex.mkdir()
-        single_screen = {'GameActivity.java', 'GameCheckpoint.java'}
-        sources = sorted(source for source in (DM / 'android/java/org/nx2a').glob('*.java') if source.name not in single_screen)
-        nsp.run([javac, '-source', '8', '-target', '8', '-classpath', platform, '-d', classes, *sources], self.logs / 'android_external_java.log', env=self.env)
-        nsp.run([d8, '--min-api', '29', '--lib', platform, '--output', dex, *sorted(classes.rglob('*.class'))], self.logs / 'android_external_dex.log', env=self.env)
-        activity = 'KeyboardExternalActivity' if self.o.native_keyboard else 'ExternalActivity'
-        return ['--dex', dex / 'classes.dex', '--activity', 'org.nx2a.' + activity]
+            raise BuildError('the Android pause menu needs Android SDK Platform 36 (set ANDROID_HOME)')
+        return ['--compose-dir', self.aw / 'compose', '--compose-sdk', sdk, '--activity', 'org.nx2a.' + activity]
 
     def theme(self):
         """The on-screen gamepad's theme: only the game's own pack goes in the APK (dm/android/themes/themes.tsv maps title IDs to packs; a game with no row

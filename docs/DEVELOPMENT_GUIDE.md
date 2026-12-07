@@ -6,7 +6,7 @@ How to run nx2android from the repository, build the player's bundle and send ch
 
 Install [Python](https://www.python.org) 3.11 or later and `python -m pip install -r requirements.txt`, then `python -m porter tools --download` (or install them yourself):
 - [Android NDK r27c](https://developer.android.com/ndk/downloads)
-- JDK 17+ and Android SDK Platform 36 (`ANDROID_HOME`) for the default single-screen app. The bundled Gradle Wrapper downloads Gradle and the Android dependencies on the first build. A single-screen `--no-native-keyboard` build skips Java and the Android SDK. External-screen builds use `javac` and Android SDK platform and build-tools.
+- JDK 17+ and Android SDK Platform 36 (`ANDROID_HOME`) for the default app and external-screen builds. The bundled Gradle Wrapper downloads Gradle and the Android dependencies on the first build. A single-screen `--no-native-keyboard` build skips Java and the Android SDK.
 - [.NET SDK 10](https://dotnet.microsoft.com/download)
 - Android [platform-tools](https://developer.android.com/tools/releases/platform-tools) (adb), to install from the tool
 - your own `prod.keys`, dumped from your Switch
@@ -409,13 +409,13 @@ arena. Existing entries can still hit after exhaustion. Tracing, explicitly
 disabled caching and oversized keys do not increment this counter. The arena
 resets each submission; the counter remains cumulative for the host process.
 
-## Single-screen pause menu and system keyboard
+## Pause menu and system keyboard
 
 `python -m porter port <folder>` packages `org.nx2a.GameActivity`, its Unicode keyboard and an additional Material 3 pause drawer by default (`--native-keyboard`). In immersive mode, swipe quickly right with one finger from the leftmost 18 dp to open the drawer. The menu button, Android Back and a controller's Home/Menu key open the original pause panel. Visible controls keep their touch targets. The edge strip takes priority over the floating half-screen stick, which can still start anywhere else in its usual area. Touches that already belong to the game keep reaching it until a menu swipe is confirmed. In the drawer, under **Style → Menu theme**, select **System**, **Light** or **Dark**. The choice is remembered per installed app. The layout editor and save picker still use the C overlay and return to the panel or drawer that opened them.
 
-The Gradle project at `nxnative/dm/android/compose/` builds and shrinks the single-screen UI with R8. The pause-menu JNI declarations and the existing keyboard, driver and checkpoint callbacks keep their JVM names. Look in the port build's `android/compose/build/outputs/mapping/release/` for the R8 mapping and configuration. The Android resource APK is then combined with the port's native libraries and signed with the player's existing key. An older installed APK needs a new APK from `porter port` to receive the Compose drawer because `porter host` replaces only the native library.
+The Gradle project at `nxnative/dm/android/compose/` builds and shrinks the Android UI with R8. The pause-menu JNI declarations and the existing keyboard, driver and checkpoint callbacks keep their JVM names. Look in the port build's `android/compose/build/outputs/mapping/release/` for the R8 mapping and configuration. The Android resource APK is then combined with the port's native libraries and signed with the player's existing key. An older installed APK needs a new APK from `porter port` to receive the Compose drawer because `porter host` replaces only the native library.
 
-Combine `--native-keyboard` with `--external-display` to select `org.nx2a.KeyboardExternalActivity`, which uses the C menu. `--no-native-keyboard` selects the controller keyboard and the C menu. Its single-screen APK remains code-less. Installation and save requests resolve the installed package's launcher activity.
+Combine `--native-keyboard` with `--external-display` to select `org.nx2a.KeyboardExternalActivity`, or use `--no-native-keyboard` for the controller keyboard with `org.nx2a.ExternalActivity`. Both external-display activities keep the swipe drawer on the phone when a display connects or disconnects. A single-screen `--no-native-keyboard` APK remains code-less and uses the C menu. Installation and save requests resolve the installed package's launcher activity.
 
 ### Runtime checkpoints
 

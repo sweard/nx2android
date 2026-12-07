@@ -28,7 +28,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
 /** The native input looper owns gameplay and settings. The dialog owns input to its window. */
-internal class PauseMenu(private val activity: GameActivity) {
+internal class PauseMenu(private val activity: PauseActivity) {
     private val handler = Handler(Looper.getMainLooper())
     private val tick = Runnable { refresh() }
     private val prefs by lazy { activity.getSharedPreferences("pause_menu", Context.MODE_PRIVATE) }
@@ -58,6 +58,13 @@ internal class PauseMenu(private val activity: GameActivity) {
 
     fun configurationChanged(configuration: Configuration) {
         systemDark = isDark(configuration)
+    }
+
+    fun bringToFront() {
+        if (dialog != null) {
+            hide()
+            refresh()
+        }
     }
 
     fun refresh() {
