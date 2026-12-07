@@ -1,0 +1,61 @@
+nxnative/dm/android/overlay_layout.h
+  s_3fd63f2e5a29ca::t_96dc6fbbcef367 279,297-300
+nxnative/dm/android/gfx_vk_present.c
+  s_3fd63f2e5a29ca::t_96dc6fbbcef367 1079,1756
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_c1e3d701c4d5aa::t_ab28d5ef43dec5 64
+tests/test_menu_scroll.py
+  s_c1e3d701c4d5aa::t_232e3cb86117d1 131,156-157,289-293
+docs/ARCHITECTURE.md
+  s_3fd63f2e5a29ca::t_c1d486da46b81e 476
+tests/test_overlay_visibility.py
+  s_c1e3d701c4d5aa::t_07c658d1376d68 25,33,80-83,106-109,160,464,481,555,562-581,584,694-695
+  s_293ccd1f5c4dd7::t_56cc2630c4e7cc 696
+README.md
+  s_3fd63f2e5a29ca::t_c1d486da46b81e 113
+docs/DEVELOPMENT_GUIDE.md
+  s_3fd63f2e5a29ca::t_c1d486da46b81e 414
+tests/test_menu_bits.py
+  s_c1e3d701c4d5aa::t_d48a1ce34d015e 11-15
+nxnative/dm/android/front_android.c
+  s_c1e3d701c4d5aa::t_1fb2d6d26ce53a 905-906
+  s_c1e3d701c4d5aa::t_b446df6d0f144c 277,830-831,834,880-885,888-890,903-904,1006,1065,1459,1561,1595-1596
+  s_c1e3d701c4d5aa::t_fb94800cad6712 98
+porter/cli.py
+  s_3fd63f2e5a29ca::t_c1d486da46b81e 29
+nxnative/dm/android/pause_compose.inc
+  s_3fd63f2e5a29ca::t_b917c1aa4de27b 196-244
+  s_c1e3d701c4d5aa::t_000421bdcbf2cd 1,6-25,47-48,86,91-92,99-101,119,147,149,151,156-157,164-167,170,172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da14a7bdaccd198f38cd3b2c4b59605a176b9869",
+  "prompts": {},
+  "sessions": {
+    "s_293ccd1f5c4dd7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a24eb5-c0e2-7d72-a5a8-01576797e97f",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_3fd63f2e5a29ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c1e3d701c4d5aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
