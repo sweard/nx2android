@@ -128,6 +128,7 @@ int main(int argc,char **argv) {
             self.skipTest('a C compiler is required')
         front = (DM / 'android/front_android.c').read_text(encoding='utf-8')
         state = csrc.between(front, 'static _Atomic int g_menu_hi', 'static _Atomic int g_tx_ver')
+        menu_modes = csrc.between(front, 'enum { MENU_CLOSED,', 'static _Atomic int g_running')
         code = r'''
 #include <assert.h>
 #include <stdatomic.h>
@@ -152,6 +153,8 @@ typedef struct { int action; float x, y; } AInputEvent;
 #define AMotionEvent_getPointerCount(e) ((void)(e),1u)
 #define AMotionEvent_getX(e,i) ((void)(i),(e)->x)
 #define AMotionEvent_getY(e,i) ((void)(i),(e)->y)
+''' + menu_modes + r'''
+static _Atomic int g_menu = MENU_LEGACY;
 static _Atomic int g_edit, g_sp_on, g_set_sharp, g_set_opacity = 60, g_set_fg_target = 60, g_set_display;
 static void menu_display(int v) { atomic_store(&g_set_display, v); }
 static int actions, last_action = -1;
@@ -283,6 +286,11 @@ int main(void) {
         menu_key(DM_BTN_LEFT); menu_key(DM_BTN_A);
         assert(actions==before+8 && last_action==OVM_RESUME);
         checkpoint_state=DM_CHECKPOINT_IDLE;
+        atomic_store(&g_menu,MENU_DRAWER);
+        touch(AMOTION_EVENT_ACTION_DOWN,right,y,W,H); touch(AMOTION_EVENT_ACTION_UP,right,y,W,H);
+        menu_key(DM_BTN_A);
+        assert(actions==before+8);
+        atomic_store(&g_menu,MENU_LEGACY);
     }
     return 0;
 }

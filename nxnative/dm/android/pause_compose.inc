@@ -1,8 +1,28 @@
-// The Compose dialog owns the main menu's input. Apply its commands on the native
+// The Compose dialog owns the drawer's input. Apply its commands on the native
 // input looper, alongside touch, controllers and the existing native submenu actions.
 enum { PAUSE_CLOSED, PAUSE_MAIN, PAUSE_CHILD };
 enum { PAUSE_ADAPTER_TAB = 4, PAUSE_FALLBACK = -1 };
 enum { PAUSE_MODE, PAUSE_TAB, PAUSE_CHECKPOINT, PAUSE_EXPORT, PAUSE_VALUES };
+// In MenuItem order. The legacy panel's IDs after OVM_ZONE vary by host.
+static const int pause_items[] = {
+    OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT,
+    OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT,
+    OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS,
+    OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT,
+    OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE,
+#ifdef DM_RENDER_ADAPTER
+    OVM_ADAPTER, OVM_ADAPTER_FAST,
+#else
+    -1, -1,   // adapter slots are absent from this host's legacy panel
+#endif
+    OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY,
+};
+enum { PAUSE_ITEM_COUNT = sizeof pause_items / sizeof *pause_items };
+
+static int pause_item(int index) {
+    return index >= 0 && index < PAUSE_ITEM_COUNT ? pause_items[index] : -1;
+}
+
 typedef struct pause_action {
     int item, value;
     struct pause_action *next;
@@ -24,8 +44,8 @@ static int pause_tab(int tab) {
 }
 
 static int pause_mode(void) {
-    if (!atomic_load(&g_pause_menu_method) || !atomic_load(&g_menu)) return PAUSE_CLOSED;
-    return dm_menu_draw_state() < 0 ? PAUSE_MAIN : PAUSE_CHILD;
+    if (atomic_load(&g_menu) != MENU_DRAWER) return PAUSE_CLOSED;
+    return atomic_load(&g_edit) || atomic_load(&g_sp_on) || atomic_load(&g_tx_on) ? PAUSE_CHILD : PAUSE_MAIN;
 }
 
 static int pause_value(int item) {
@@ -63,20 +83,22 @@ static int pause_value(int item) {
 
 JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readState(JNIEnv *env, jobject self) {
     (void)self;
-    jint state[PAUSE_VALUES + OVM_N];
+    jint state[PAUSE_VALUES + PAUSE_ITEM_COUNT];
     state[PAUSE_MODE] = pause_mode();
     state[PAUSE_CHECKPOINT] = dm_checkpoint_state();
     state[PAUSE_EXPORT] = atomic_load(&g_sv_st);
     state[PAUSE_TAB] = 0;
-    for (int i = 0; i < OVM_N; i++) state[PAUSE_VALUES + i] = -1;
-    const int active = atomic_load(&g_menu_tab);
+    for (int i = 0; i < PAUSE_ITEM_COUNT; i++) state[PAUSE_VALUES + i] = -1;
+    const int active = atomic_load(&g_drawer_tab);
     for (int i = 0; i <= PAUSE_ADAPTER_TAB; i++) {
         int tab = pause_tab(i);
         if (tab < 0) continue;
         if (tab == active) state[PAUSE_TAB] = i;
         for (int row = 1; row < OVM_ROWS - 1; row++) {
             int item = ov_menu_item(tab, row);
-            if (item >= 0) state[PAUSE_VALUES + item] = pause_value(item);
+            if (item < 0) continue;
+            for (int index = 0; index < PAUSE_ITEM_COUNT; index++)
+                if (pause_items[index] == item) state[PAUSE_VALUES + index] = pause_value(item);
         }
     }
     jintArray array = (*env)->NewIntArray(env, sizeof state / sizeof *state);
@@ -94,6 +116,7 @@ JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_exportName(JNIEnv *env, jobjec
 JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_renderLabel(JNIEnv *env, jobject self, jint item) {
     (void)self;
 #ifdef DM_RENDER_ADAPTER
+    item = pause_item(item);
     if (item == OVM_ADAPTER || item == OVM_ADAPTER_FAST || item == OVM_FRAMEGEN) {
         const char *label = dm_render_label(item == OVM_ADAPTER ? 0 : item == OVM_ADAPTER_FAST ? 1 : -2, dm_ui_zh());
         if (label) return (*env)->NewStringUTF(env, label);
@@ -121,26 +144,32 @@ JNIEXPORT void JNICALL Java_org_nx2a_PauseMenu_send(JNIEnv *env, jobject self, j
     ALooper_wake(looper);
 }
 
-static void pause_apply(int item, int value) {
+static void pause_apply(int index, int value) {
     if (pause_mode() != PAUSE_MAIN) return;
-    if (item == PAUSE_FALLBACK) {
+    if (index == PAUSE_FALLBACK) {
         atomic_store(&g_pause_menu_method, NULL);
+        atomic_store(&g_menu, MENU_LEGACY);
         dm_overlay_redraw();
         return;
     }
     if (dm_checkpoint_state() == DM_CHECKPOINT_SAVING) return;
+    const int item = pause_item(index);
+    if (item < 0) return;
     if (item == OVM_RESUME || (item == OVM_CHECKPOINT && dm_checkpoint_state() != DM_CHECKPOINT_DISABLED)) {
         menu_do(item);
         return;
     }
     if (item == OVM_TAB) {
         int tab = pause_tab(value);
-        if (tab >= 0) menu_tab(tab);
+        if (tab >= 0 && atomic_exchange(&g_drawer_tab, tab) != tab) {
+            dm_haptics_android_tap();
+            dm_overlay_redraw();
+        }
         return;
     }
-    const int tab = atomic_load(&g_menu_tab);
+    const int tab = atomic_load(&g_drawer_tab);
     for (int row = 1; row < OVM_ROWS - 1; row++) {
-        if (item != ov_menu_item(tab, row) || item < 0 || pause_value(item) < 0) continue;
+        if (item != ov_menu_item(tab, row) || pause_value(item) < 0) continue;
         switch (item) {
         case OVM_OPACITY: menu_opacity(value); settings_save(); break;
         case OVM_SHARP: menu_sharp(value); settings_save(); break;
@@ -163,4 +192,53 @@ static void pause_actions_drain(void) {
         free(action);
         action = next;
     }
+}
+
+static void pause_open_drawer(void) {
+    if (menu_open_as(-1, MENU_DRAWER))
+        menu_java(atomic_load(&g_pause_menu_method), "Android pause drawer");
+}
+
+enum { PAUSE_EDGE_POINTER = -1 };
+static float pause_swipe_dp(void) {
+    return g_dpi > 0 && g_dpi < 0xfffe ? g_dpi / 160.0f : 1.0f;
+}
+static int pause_swipe_at(float x) {
+    return atomic_load(&g_running) && atomic_load(&g_immersive) &&
+           atomic_load(&g_pause_menu_method) && x <= 18 * pause_swipe_dp();
+}
+// Android disables edge Back with the immersive navigation bar hidden. The
+// menu strip takes priority over floating half-screen sticks. Unclaimed game
+// touches still reach the game while the swipe is being recognized.
+static int pause_swipe(AInputEvent *e, int act, int pause_edge) {
+    enum { IDLE, TRACKING, CLAIMED };
+    static int phase;
+    static int64_t started;
+    if (act == AMOTION_EVENT_ACTION_DOWN) {
+        phase = pause_edge ? TRACKING : IDLE;
+        if (pause_edge) started = AMotionEvent_getEventTime(e);
+        return 0;
+    }
+    if (phase == CLAIMED) {
+        if (act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_CANCEL) phase = IDLE;
+        return 1;
+    }
+    if (phase != TRACKING) return 0;
+    if ((act != AMOTION_EVENT_ACTION_MOVE && act != AMOTION_EVENT_ACTION_UP) ||
+        AMotionEvent_getPointerCount(e) != 1 || AMotionEvent_getEventTime(e) - started > 500000000) {
+        phase = IDLE;
+        return 0;
+    }
+    const int id = AMotionEvent_getPointerId(e, 0) & 31;
+    const float dx = AMotionEvent_getX(e, 0) - g_ptr_origin[id][0];
+    const float dy = fabsf(AMotionEvent_getY(e, 0) - g_ptr_origin[id][1]);
+    const float dp = pause_swipe_dp();
+    if (dx >= 56 * dp && dx >= 2 * dy) {
+        phase = act == AMOTION_EVENT_ACTION_UP ? IDLE : CLAIMED;
+        pause_open_drawer();
+        return 1;
+    }
+    if (act == AMOTION_EVENT_ACTION_UP || dx < -12 * dp || (dy >= 18 * dp && dy > dx))
+        phase = IDLE;
+    return 0;
 }

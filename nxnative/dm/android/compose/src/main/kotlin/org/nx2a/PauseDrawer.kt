@@ -61,7 +61,7 @@ internal enum class MenuTheme(val english: String, val chinese: String) {
     SYSTEM("System", "跟随系统"), LIGHT("Light", "浅色"), DARK("Dark", "深色");
 }
 
-// Enum order matches the OVM IDs in overlay_layout.h.
+// Enum order matches the drawer's action table in pause_compose.inc.
 internal enum class MenuItem(val english: String, val chinese: String) {
     OVERLAY("Show gamepad", "显示手柄"),
     OPACITY("Opacity", "透明度"),

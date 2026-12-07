@@ -95,7 +95,7 @@ void front_screen_match(int fps) { (void)fps; }
 static ANativeActivity *g_act;
 static jmethodID g_audio_menu_method;
 static _Atomic(jmethodID) g_pause_menu_method;
-static _Atomic int g_immersive;
+static _Atomic int g_immersive, g_drawer_tab;
 static jmethodID g_lossless_import_method;
 static jmethodID g_driver_menu_method;
 static jmethodID g_framegen_window_method;
@@ -274,6 +274,7 @@ void dm_haptics_suspend(unsigned reason, int suspended);
 __attribute__((weak)) void dm_overlay_redraw(void) {}   // the backend presents the last frame again (the pause menu changed while the game is held)
 
 // ---- holding the game: in the background and while the pause menu is open. Its clock reads wait (reason 1) and its audio goes to the silent sink ----
+enum { MENU_CLOSED, MENU_LEGACY, MENU_DRAWER };
 static _Atomic int g_running, g_bg, g_menu;
 __attribute__((weak)) int vk_lsfg_available(void) { return 0; }   // the null renderer has no LSFG
 int dm_framegen_enabled(void) {
@@ -824,16 +825,13 @@ static _Atomic int g_tx_ver;   // the text entry's edit count: the panel is draw
 static _Atomic int g_ed_st;    // the layout editor's state for dm_menu_state (overlay_layout.h OVE_ST)
 static _Atomic int g_sp_on, g_sp_hi = -1, g_sp_ver;   // the save picker (below): open, its highlighted row, its edit count
 static _Atomic int g_sv_st, g_sv_n;                   // Export save: its outcome (overlay_layout.h OVX_*), the exports made
-int dm_menu_draw_state(void) {
-    int state = dm_menu_state();
-    return state >= 0 && !(state & (OVT_ST | OVE_ST | OVS_ST)) && atomic_load(&g_pause_menu_method) ? -1 : state;
-}
-
 int dm_menu_state(void) {
     if (atomic_load(&g_tx_on)) return OVT_ST | (atomic_load(&g_tx_ver) & 0xffff);   // the text entry's panel (gfx_vk_present.c ov_text_panel)
-    if (!atomic_load(&g_menu)) return -1;
+    int mode = atomic_load(&g_menu);
+    if (mode == MENU_CLOSED) return -1;
     if (atomic_load(&g_edit)) return OVE_ST | atomic_load(&g_ed_st);
     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
+    if (mode == MENU_DRAWER) return -1;   // the Android dialog draws the main drawer
     int lossless = vk_lsfg_available(), tab = atomic_load(&g_menu_tab);
 #ifdef DM_RENDER_ADAPTER
     int hi = atomic_load(&g_menu_hi);
@@ -879,12 +877,17 @@ JNIEXPORT jboolean JNICALL Java_org_nx2a_GameUi_isChinese(JNIEnv *env, jclass cl
     return dm_ui_zh() ? JNI_TRUE : JNI_FALSE;
 }
 // gfx_vk_present.c draws the counter: not while the menu holds the game, except under the pause menu's Counter and Style tabs, where it shows what they change
-int dm_overlay_fps(void) { return atomic_load(&g_menu) ? atomic_load(&g_menu_tab) >= OV_TAB_COUNTER && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on) : atomic_load(&g_set_fps); }
+int dm_overlay_fps(void) {
+    int mode = atomic_load(&g_menu);
+    if (mode == MENU_CLOSED) return atomic_load(&g_set_fps);
+    int tab = mode == MENU_DRAWER ? atomic_load(&g_drawer_tab) : atomic_load(&g_menu_tab);
+    return tab >= OV_TAB_COUNTER && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on);
+}
 int dm_overlay_sr(void) { return atomic_load(&g_set_sr); }   // gfx_vk_present.c: the present pass upscales with SGSR 1.0 when the picture grows
 int dm_overlay_sharp(void) { return atomic_load(&g_set_sharp); }   // its Sharpness, percent
-static void menu_java(jmethodID method, const char *name);
-static void menu_open(int hi) {
-    if (!atomic_load(&g_running) || atomic_exchange(&g_menu, 1)) return;
+static int menu_open_as(int hi, int mode) {
+    int closed = MENU_CLOSED;
+    if (!atomic_load(&g_running) || !atomic_compare_exchange_strong(&g_menu, &closed, mode)) return 0;
     atomic_store(&g_menu_hi, hi); atomic_store(&g_menu_scroll, 0); g_menu_ptr = -1;
     atomic_store(&g_menu_checkpoint_focus, 0);
     if (atomic_load(&g_sv_st) != OVX_BUSY) atomic_store(&g_sv_st, OVX_IDLE);   // the last export's note goes (one still copying stays)
@@ -896,8 +899,11 @@ static void menu_open(int hi) {
     for (int i = 0; i < 32; i++) g_ptr_ctl[i] = 0;
     dm_haptics_suspend(4, 1);   // (bits 1 and 2 are the iOS front end's reasons)
     hold_sync(); dm_overlay_redraw();
-    menu_java(atomic_load(&g_pause_menu_method), "Android pause menu");
     LOG("[menu] opened: the game is paused");
+    return 1;
+}
+static void menu_open(int hi) {
+    menu_open_as(hi, MENU_LEGACY);
 }
 static void ed_cancel(void); static void sp_back(void);
 static void menu_close(void) {
@@ -997,7 +1003,7 @@ static void menu_do(int item) {
 #include "pause_compose.inc"
 
 static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row does it when it lifts there; a tap outside the panel or on the menu button closes
-    if (dm_checkpoint_state() == DM_CHECKPOINT_SAVING) return;
+    if (atomic_load(&g_menu) == MENU_DRAWER || dm_checkpoint_state() == DM_CHECKPOINT_SAVING) return;
     int act = AMotionEvent_getAction(e) & AMOTION_EVENT_ACTION_MASK, ai = AMotionEvent_getAction(e) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
     int i = act == AMOTION_EVENT_ACTION_DOWN || act == AMOTION_EVENT_ACTION_UP ? 0 : ai, id = AMotionEvent_getPointerId(e, (size_t)i) & 31;
     float x = AMotionEvent_getX(e, (size_t)i), y = AMotionEvent_getY(e, (size_t)i), p[4], vr[4]; ov_menu_rect(W, H, p); ov_menu_view_rowrect(p, 0, vr);
@@ -1056,6 +1062,7 @@ static void menu_key(uint64_t bit) {   // a controller key pressed while the men
     if (dm_checkpoint_state() == DM_CHECKPOINT_SAVING) return;
     if (atomic_load(&g_edit)) { ed_key(bit); return; }   // opacity on their rows, L and R change the tab anywhere, A does the row, B and + close
     if (atomic_load(&g_sp_on)) { sp_key(bit); return; }
+    if (atomic_load(&g_menu) == MENU_DRAWER) return;
     int hi = atomic_load(&g_menu_hi), tab = atomic_load(&g_menu_tab), item = hi >= 0 ? ov_menu_item(tab, hi) : -1;
     if (bit == DM_BTN_UP || bit == DM_BTN_DOWN) {
         atomic_store(&g_menu_checkpoint_focus, 0);
@@ -1446,58 +1453,10 @@ static void touch_log(const dm_touch *t, int n) {   // DM_TOUCH_LOG=1: a line pe
     if (skipped) { LOG("[touch] n=%d id=%u x=%.3f y=%.3f (+%d)", n, n ? t[0].id : 0u, n ? t[0].x : 0.0f, n ? t[0].y : 0.0f, skipped); skipped = 0; }
     else LOG("[touch] n=%d id=%u x=%.3f y=%.3f", n, n ? t[0].id : 0u, n ? t[0].x : 0.0f, n ? t[0].y : 0.0f);
 }
-enum { PAUSE_EDGE_POINTER = -1 };
-static float pause_swipe_dp(void) {
-    return g_dpi > 0 && g_dpi < 0xfffe ? g_dpi / 160.0f : 1.0f;
-}
-static int pause_swipe_at(float x) {
-    return atomic_load(&g_running) && atomic_load(&g_immersive) &&
-           atomic_load(&g_pause_menu_method) && x <= 18 * pause_swipe_dp();
-}
-// Android disables edge Back with the immersive navigation bar hidden. The
-// menu strip takes priority over floating half-screen sticks. Unclaimed game
-// touches still reach the game while the swipe is being recognized.
-static int pause_swipe(AInputEvent *e, int act, int pause_edge) {
-    enum { IDLE, TRACKING, CLAIMED };
-    static int phase;
-    static int64_t started;
-    if (act == AMOTION_EVENT_ACTION_DOWN) {
-        phase = pause_edge ? TRACKING : IDLE;
-        if (pause_edge) started = AMotionEvent_getEventTime(e);
-        return 0;
-    }
-    if (phase == CLAIMED) {
-        if (act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_CANCEL) phase = IDLE;
-        return 1;
-    }
-    if (phase != TRACKING) return 0;
-    if ((act != AMOTION_EVENT_ACTION_MOVE && act != AMOTION_EVENT_ACTION_UP) ||
-        AMotionEvent_getPointerCount(e) != 1 || AMotionEvent_getEventTime(e) - started > 500000000) {
-        phase = IDLE;
-        return 0;
-    }
-    const int id = AMotionEvent_getPointerId(e, 0) & 31;
-    const float dx = AMotionEvent_getX(e, 0) - g_ptr_origin[id][0];
-    const float dy = fabsf(AMotionEvent_getY(e, 0) - g_ptr_origin[id][1]);
-    const float dp = pause_swipe_dp();
-    if (dx >= 56 * dp && dx >= 2 * dy) {
-        phase = act == AMOTION_EVENT_ACTION_UP ? IDLE : CLAIMED;
-        menu_open(-1);
-        return 1;
-    }
-    if (act == AMOTION_EVENT_ACTION_UP || dx < -12 * dp || (dy >= 18 * dp && dy > dx))
-        phase = IDLE;
-    return 0;
-}
 static void touch_event(AInputEvent *e) {
     ANativeWindow *w = phone_window(); float W = w ? (float)ANativeWindow_getWidth(w) : 1, H = w ? (float)ANativeWindow_getHeight(w) : 1;
     if (atomic_load(&g_tx_on)) { tx_touch(e, W, H); return; }   // the text entry's keys
-    if (atomic_load(&g_menu)) {
-        if (atomic_load(&g_edit)) ed_touch(e, W, H);
-        else if (atomic_load(&g_sp_on)) sp_touch(e, W, H);
-        else if (dm_menu_draw_state() >= 0) menu_touch(e, W, H);
-        return;
-    }
+    if (atomic_load(&g_menu)) { if (atomic_load(&g_edit)) ed_touch(e, W, H); else if (atomic_load(&g_sp_on)) sp_touch(e, W, H); else menu_touch(e, W, H); return; }
     int act = AMotionEvent_getAction(e) & AMOTION_EVENT_ACTION_MASK, ai = AMotionEvent_getAction(e) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
     size_t pc = AMotionEvent_getPointerCount(e);
     int pause_edge = 0;
@@ -1599,7 +1558,7 @@ static int handle_event(AInputEvent *e) {
         int id = AInputEvent_getDeviceId(e);
         pthread_mutex_lock(&g_slot_mu); int p = pad_player(id, src, down); pthread_mutex_unlock(&g_slot_mu);   // (a release takes no player either)
         if (down) pad_mark_used(id, p);   // a release after a touch must not hide the controls again
-        if (atomic_load(&g_menu)) { if (down && AKeyEvent_getRepeatCount(e) == 0 && dm_menu_draw_state() >= 0) menu_key(bit); return 1; }
+        if (atomic_load(&g_menu)) { if (down && AKeyEvent_getRepeatCount(e) == 0) menu_key(bit); return 1; }
         if (p < 0) return 1;
         pthread_mutex_lock(&g_slot_mu);
         if (down) g_btn[p] |= bit; else if (AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP) g_btn[p] &= ~bit;
@@ -1633,10 +1592,8 @@ static int handle_event(AInputEvent *e) {
         if (live) pad_mark_used(id, p);
         if (atomic_load(&g_menu)) {   // the hat moves the selection
             static float hx, hy; float x = axes[6], y = axes[7];
-            if (dm_menu_draw_state() >= 0) {
-                if (y < -0.5f && hy >= -0.5f) menu_key(DM_BTN_UP); else if (y > 0.5f && hy <= 0.5f) menu_key(DM_BTN_DOWN);
-                if (x < -0.5f && hx >= -0.5f) menu_key(DM_BTN_LEFT); else if (x > 0.5f && hx <= 0.5f) menu_key(DM_BTN_RIGHT);
-            }
+            if (y < -0.5f && hy >= -0.5f) menu_key(DM_BTN_UP); else if (y > 0.5f && hy <= 0.5f) menu_key(DM_BTN_DOWN);
+            if (x < -0.5f && hx >= -0.5f) menu_key(DM_BTN_LEFT); else if (x > 0.5f && hx <= 0.5f) menu_key(DM_BTN_RIGHT);
             hx = x; hy = y; return 1;
         }
         if (p < 0) return 1;   // a controller with no player: its idle reports have nothing to release (given to player 1, they let go of player 1's stick)

@@ -22,6 +22,7 @@ class OverlayVisibility(unittest.TestCase):
         if not cc:
             raise unittest.SkipTest('a C compiler is needed for the overlay check')
         front = (ROOT / 'nxnative/dm/android/front_android.c').read_text(encoding='utf-8')
+        drawer = (ROOT / 'nxnative/dm/android/pause_compose.inc').read_text(encoding='utf-8')
         pad = csrc.between(front, 'static int32_t axis(', '// ---- the on-screen gamepad')
         visible = csrc.between(front, 'int dm_overlay_visible(void)', 'int dm_overlay_layout(void)')
         hidden = csrc.between(front, 'int dm_overlay_hidden(', 'float dm_overlay_opacity(')
@@ -29,7 +30,7 @@ class OverlayVisibility(unittest.TestCase):
         menu = (csrc.function(front, 'int dm_framegen_enabled(void)') + csrc.function(front, 'static void menu_set_fg_choice(')
                 + csrc.function(front, 'static void menu_do('))
         zone = csrc.function(front, 'static int zone_stick(')
-        swipe = csrc.between(front, 'enum { PAUSE_EDGE_POINTER', 'static void touch_event(AInputEvent *e) {')
+        swipe = csrc.function(front, 'static void menu_open(') + drawer[drawer.index('static void pause_open_drawer('):]
         custom = csrc.function(front, 'int dm_overlay_custom(')
         stick_draw = csrc.between(front, 'int dm_overlay_stick_zone(void)', 'static void stick_at_clear(')
         events = csrc.between(front, 'static void touch_event(AInputEvent *e) {', 'static int on_input(')
@@ -76,11 +77,13 @@ static void menu_document_action(int method) { if (method == g_lossless_import_m
 void dm_checkpoint_request(void) {}
 int dm_checkpoint_state(void) { return DM_CHECKPOINT_DISABLED; }
 static void *g_audio_menu_method, *g_external_size_menu_method;
-static void menu_java(void *method, const char *name) { (void)method; (void)name; }
+static int drawer_notifications;
+static void menu_java(void *method, const char *name) {
+    if (method && strcmp(name, "Android pause drawer") == 0) drawer_notifications++;
+}
 static void menu_close(void) {}
 static void dm_overlay_redraw(void) {}
 int dm_menu_state(void) { return atomic_load(&g_edit) ? OVE_ST : -1; }
-static int dm_menu_draw_state(void) { return 0; }
 ''' + visible + hidden + hit + menu + stick_draw + r'''
 // Synthetic Android events. The production dispatch and touch handlers below consume them.
 enum { AINPUT_SOURCE_TOUCHSCREEN = 1, AINPUT_SOURCE_GAMEPAD = 2, AINPUT_SOURCE_JOYSTICK = 4, AINPUT_SOURCE_KEYBOARD = 8 };
@@ -100,7 +103,10 @@ typedef struct {
 } AInputEvent;
 typedef int ANativeWindow;
 static int width, height, window, vibration = -1, touches, menu_opens, pad_publications, g_pad_used;
-static _Atomic int g_running = 1, g_immersive, g_pause_menu_method;
+enum { MENU_CLOSED, MENU_LEGACY, MENU_DRAWER };
+static int menu_presentation;
+static _Atomic int g_running = 1, g_immersive;
+static _Atomic(void *) g_pause_menu_method;
 static int g_dpi = 160;
 static uint64_t g_btn[DM_PLAYERS], touch_buttons;
 static _Atomic uint64_t g_touch_btn;   // as in front_android.c: the touch handler swaps it with atomic_exchange
@@ -151,7 +157,7 @@ static int g_tx_mu;
 static ANativeWindow *phone_window(void) { return &window; }
 static int64_t mono_ns(void) { return 1; }
 static void dm_haptics_android_device(int id) { vibration = id; }
-static void menu_open(int tab) { (void)tab; menu_opens++; }
+static int menu_open_as(int tab, int mode) { (void)tab; menu_opens++; menu_presentation = mode; return 1; }
 static void menu_key(uint64_t bit) { (void)bit; }
 static uint64_t key_bit(int code) { return code == TEST_PAD_KEY ? DM_BTN_A : 0; }
 static int tx_key(AInputEvent *e) { (void)e; return 1; }
@@ -455,7 +461,7 @@ static void edge_pause_swipe(void) {
     width = 2400; height = 1080;
     const int down = AMOTION_EVENT_ACTION_DOWN, move = AMOTION_EVENT_ACTION_MOVE;
     const int up = AMOTION_EVENT_ACTION_UP, cancel = AMOTION_EVENT_ACTION_CANCEL;
-    atomic_store(&g_pause_menu_method, 1);
+    atomic_store(&g_pause_menu_method, (void *)1);
 
     // An identical gesture still reaches gameplay when immersive mode is off.
     swipe_event(down, 8, 80, 0);
@@ -472,7 +478,7 @@ static void edge_pause_swipe(void) {
     swipe_event(move, 84, 85, 180);
     swipe_event(move, 120, 85, 210);
     swipe_event(up, 130, 85, 250);
-    assert(menu_opens == 1);
+    assert(menu_opens == 1 && menu_presentation == MENU_DRAWER && drawer_notifications == 1);
 
     swipe_event(down, 8, 80, 0);
     swipe_event(up, 8, 80, 40);
@@ -546,15 +552,36 @@ static void edge_pause_swipe(void) {
     swipe_event(down, 8, 80, 0);
     swipe_event(up, 84, 83, 180);
     assert(menu_opens == 3);
-    atomic_store(&g_pause_menu_method, 0);
+    atomic_store(&g_pause_menu_method, NULL);
     atomic_store(&g_set_touch, 0);
     swipe_event(down, 8, 80, 0);
     swipe_event(move, 84, 83, 180);
     assert(touch_sticks[0] > 0 && touches == 0 && menu_opens == 3);   // the C-only menu has no swipe entry
 }
 
+static void legacy_menu_entries(void) {
+    width = 2400; height = 1080;
+    atomic_store(&g_immersive, 1);
+    atomic_store(&g_pause_menu_method, (void *)1);
+    AInputEvent key = {.source = AINPUT_SOURCE_KEYBOARD, .type = AINPUT_EVENT_TYPE_KEY,
+                       .action = AKEY_EVENT_ACTION_DOWN, .key = AKEYCODE_BACK};
+    assert(handle_event(&key) == 1 && menu_opens == 1 && menu_presentation == MENU_LEGACY);
+    key.source = AINPUT_SOURCE_GAMEPAD;
+    key.key = AKEYCODE_BUTTON_MODE;
+    assert(handle_event(&key) == 1 && menu_opens == 2 && menu_presentation == MENU_LEGACY);
+    int button = 0;
+    while (button < OV_N && OV_CTLS[button].kind != OV_MENU) button++;
+    assert(button < OV_N);
+    float box[4];
+    ov_box(&OV_CTLS[button], width, height, box);
+    swipe_event(AMOTION_EVENT_ACTION_DOWN, box[0], box[1], 0);
+    swipe_event(AMOTION_EVENT_ACTION_UP, box[0], box[1], 120);
+    assert(menu_opens == 3 && menu_presentation == MENU_LEGACY && drawer_notifications == 0);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2); int test = atoi(argv[1]);
+    if (test == 14) { legacy_menu_entries(); return 0; }
     if (test == 13) { edge_pause_swipe(); return 0; }
     if (test == 12) { for (layout = 0; layout < 2; layout++) floating_stick(); return 0; }
     if (test == 10) { players(); return 0; }
@@ -663,6 +690,9 @@ int main(int argc, char **argv) {
 
     def test_immersive_edge_swipe_reserves_a_strip_in_half_screen_mode(self):
         self.run_case(13)
+
+    def test_existing_entries_keep_the_c_menu_when_the_drawer_is_available(self):
+        self.run_case(14)
 
 
 if __name__ == '__main__':
