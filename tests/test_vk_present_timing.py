@@ -196,6 +196,16 @@ int main(void) {
     for (int i = 1; i <= 8; ++i) present_game_frame(NULL, NULL, 1.0/60, i, 3000000000ull + i * 16666667ull, 0);
     assert(usable_rate == 120 && captures == 4 && captures == followups);
     assert(fabs(window_vote - 1.0/120) < 1e-9);  // no cap: 60 -> 120 when the display permits it
+    // An isolated early real frame seeds history; the next regular interval can pair.
+    int pairs_before = captures, history_before = histories, forgot_before = forgets;
+    uint64_t last_ready = g_fg_cadence.last_ns;
+    present_game_frame(NULL, NULL, 1.0/60, 9, last_ready + 4000000, 0);
+    assert(last_outcome == FG_BUNCHED && histories == history_before + 1 && forgets == forgot_before);
+    present_game_frame(NULL, NULL, 1.0/60, 10, last_ready + 33333334, 0);
+    assert(last_outcome == FG_PAIR && captures == pairs_before + 1 && followups == captures);
+    present_game_frame(NULL, NULL, 1.0/60, 11, last_ready + 37333334, 0);
+    present_game_frame(NULL, NULL, 1.0/60, 12, last_ready + 41333334, 0);
+    assert(last_outcome == FG_BUNCHED && g_fg_cadence.stable == 0 && forgets == forgot_before + 1);
     // The phone supplies the vote even if the external screen is faster or slower.
     external = 1; phone_period = 11111111; platform_refresh = 6944444;
     run_frames(); assert(preferred_hz == 90 && usable_rate == 90 && display_period == phone_period);
@@ -267,7 +277,7 @@ int main(void) {
         budget.interval_ns = i % 2 ? 33800000 : 32800000;
         pairs += framegen_pair_budget(&budget, 60);
     }
-    assert(pairs == 98);  // 50 full pairs plus floor(50 * 0.968) fractional pairs
+    assert(pairs == 99);  // 3.33 seconds at 60 Hz fit 100 real frames and 99 midpoints
     framegen_cadence cadence = {0};
     uint64_t now = 1000000000;
     for (int i = 0; i < 4; ++i, now += 50000000)

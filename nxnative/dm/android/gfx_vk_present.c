@@ -1317,7 +1317,17 @@ typedef struct {
 static double framegen_step(framegen_cadence *cadence, uint64_t ready_ns, uint64_t refresh_ns) {
     uint64_t last = cadence->last_ns;
     uint64_t elapsed = ready_ns > last ? ready_ns - last : 0;
-    if (!last || !elapsed || elapsed > 100000000 || elapsed < cadence->interval_ns * 0.5) {
+    int bunched = elapsed < cadence->interval_ns * 0.5;
+    // Engage on X9U: one early input repeatedly cost four warmup frames and image history.
+    // Skip its midpoint, but keep tracking a settled cadence unless the burst continues.
+    if (refresh_ns && elapsed && elapsed <= 100000000 && bunched &&
+        cadence->stable == 4 && cadence->outcome != FG_BUNCHED) {
+        cadence->last_ns = ready_ns;
+        cadence->interval_ns += (elapsed - cadence->interval_ns) * 0.25;
+        cadence->outcome = FG_BUNCHED;
+        return 0;
+    }
+    if (!last || !elapsed || elapsed > 100000000 || bunched) {
         enum framegen_outcome outcome = !last || !elapsed ? FG_WARMUP : elapsed > 100000000 ? FG_STALL : FG_BUNCHED;
         *cadence = (framegen_cadence){.last_ns = ready_ns, .outcome = outcome};
         return 0;
@@ -1366,8 +1376,12 @@ static int framegen_pair_budget(framegen_cadence *cadence, int fps) {
     if (!fps) return 1;
     double extra = cadence->interval_ns * fps / 1e9 - 1;
     if (extra <= 0.02) { cadence->target_credit = 0; return -1; }
-    // A full pair earns and spends one frame. Keep any fraction from earlier frames.
-    if (extra >= 0.98) return 1;
+    // Bank at most one spare slot across timing jitter near the full-pair boundary.
+    // A slightly long interval can then cover a slightly short one.
+    if (extra >= 0.98) {
+        cadence->target_credit = fmin(1.0, cadence->target_credit + fmax(0.0, extra - 1.0));
+        return 1;
+    }
     cadence->target_credit += extra;
     if (cadence->target_credit < 1.0) return 0;
     cadence->target_credit -= 1.0;
@@ -2034,6 +2048,10 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     else if (queued) outcome = FG_QUEUED;
     was_docked = docked;
     int mode = step ? PRESENT_CAPTURE : PRESENT_REAL;
+    if (outcome == FG_BUNCHED && g_fg_cadence.stable == 4) {
+        mode = PRESENT_HISTORY;
+        period = refresh_ns / 1e9;   // one output slot, preserving the display cadence
+    }
     if (step) {
         int budget = framegen_pair_budget(&g_fg_cadence, output_fps);
         if (budget <= 0) {
