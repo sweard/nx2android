@@ -26,7 +26,7 @@ def _parser():
     po.add_argument('--package', default='', help="the app's package instead of the profile's (a test install beside another build of the game)")
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
                     help='runtime checkpoints for single-screen NVN/Vulkan ports with the system keyboard (default: enabled; unregistered builds are experimental)')
-    po.add_argument('--native-keyboard', action=argparse.BooleanOptionalAction, default=True, help='use the Android Unicode keyboard (default: enabled; requires JDK and Android SDK platform/build-tools)')
+    po.add_argument('--native-keyboard', action=argparse.BooleanOptionalAction, default=True, help='use the Android Unicode keyboard and, on single-screen ports, the Compose pause menu (default: enabled; requires JDK 17+ and SDK Platform 36 for single-screen)')
     po.add_argument('--external-display', action='store_true', help='build the external-screen gamepad activity (requires Android SDK platform and build-tools)')
     po.add_argument('--fps60', action='store_true', help='60 fps: the profile\'s own frame-rate cap, else the community\'s FPSLocker-Warehouse config of the game\'s build, fetched from GitHub')
     po.add_argument('--mod', dest='mods', action='append', default=[], metavar='PATH',

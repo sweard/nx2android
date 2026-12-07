@@ -8,6 +8,16 @@ ANDROID = REPO / 'nxnative/dm/android'
 
 
 class MenuBits(unittest.TestCase):
+    def test_compose_action_ids_agree_with_the_native_enum(self):
+        header = (ANDROID / 'overlay_layout.h').read_text(encoding='utf-8')
+        declarations = re.findall(r'enum \{ (OVM_OVERLAY,[^}]+) \}', header)
+        self.assertEqual(len(declarations), 1, 'all host variants must use the same action IDs')
+        native = re.findall(r'OVM_([A-Z_]+)', declarations[0])
+        self.assertEqual(native.pop(), 'N')
+        drawer = (ANDROID / 'compose/src/main/kotlin/org/nx2a/PauseDrawer.kt').read_text(encoding='utf-8')
+        items = drawer.split('enum class MenuItem', 1)[1].split('internal enum class MenuSection', 1)[0]
+        self.assertEqual(re.findall(r'^    ([A-Z_]+)\(', items, re.MULTILINE), native)
+
     def test_mode_bits_are_distinct_single_bits(self):
         h = (ANDROID / 'overlay_layout.h').read_text(encoding='utf-8')
         bits = {n: int(v, 0) for n, v in re.findall(r'^#define (OV[A-Z]_ST) (0x[0-9a-fA-F]+)', h, re.M)}

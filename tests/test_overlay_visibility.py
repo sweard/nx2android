@@ -29,6 +29,8 @@ class OverlayVisibility(unittest.TestCase):
         menu = (csrc.function(front, 'int dm_framegen_enabled(void)') + csrc.function(front, 'static void menu_set_fg_choice(')
                 + csrc.function(front, 'static void menu_do('))
         zone = csrc.function(front, 'static int zone_stick(')
+        swipe = csrc.between(front, 'enum { PAUSE_EDGE_POINTER', 'static void touch_event(AInputEvent *e) {')
+        custom = csrc.function(front, 'int dm_overlay_custom(')
         stick_draw = csrc.between(front, 'int dm_overlay_stick_zone(void)', 'static void stick_at_clear(')
         events = csrc.between(front, 'static void touch_event(AInputEvent *e) {', 'static int on_input(')
         harness = r'''
@@ -55,9 +57,7 @@ int dm_overlay_layout(void) { return layout; }
 float dm_overlay_scale(void) { return 1; }
 int dm_external_active(void) { return 0; }
 int dm_overlay_dpi(void) { return 0; }
-int dm_overlay_custom(int l, int c, float *x, float *y, float *s) {
-    (void)l; (void)c; (void)x; (void)y; *s = 1; return 0;
-}
+''' + custom + r'''
 static void settings_save(void) { saves++; }
 static void dm_haptics_android_set(int on) { (void)on; }
 static void dm_haptics_android_tap(void) {}
@@ -80,6 +80,7 @@ static void menu_java(void *method, const char *name) { (void)method; (void)name
 static void menu_close(void) {}
 static void dm_overlay_redraw(void) {}
 int dm_menu_state(void) { return atomic_load(&g_edit) ? OVE_ST : -1; }
+static int dm_menu_draw_state(void) { return 0; }
 ''' + visible + hidden + hit + menu + stick_draw + r'''
 // Synthetic Android events. The production dispatch and touch handlers below consume them.
 enum { AINPUT_SOURCE_TOUCHSCREEN = 1, AINPUT_SOURCE_GAMEPAD = 2, AINPUT_SOURCE_JOYSTICK = 4, AINPUT_SOURCE_KEYBOARD = 8 };
@@ -87,14 +88,20 @@ enum { AINPUT_EVENT_TYPE_KEY = 1, AINPUT_EVENT_TYPE_MOTION };
 enum { AKEYCODE_BACK = 1, AKEYCODE_BUTTON_MODE, AKEYCODE_MENU, TEST_PAD_KEY };
 enum { AKEY_EVENT_ACTION_DOWN, AKEY_EVENT_ACTION_UP };
 enum { AMOTION_EVENT_ACTION_DOWN, AMOTION_EVENT_ACTION_UP, AMOTION_EVENT_ACTION_CANCEL,
-       AMOTION_EVENT_ACTION_POINTER_DOWN, AMOTION_EVENT_ACTION_POINTER_UP };
+       AMOTION_EVENT_ACTION_POINTER_DOWN, AMOTION_EVENT_ACTION_POINTER_UP, AMOTION_EVENT_ACTION_MOVE };
 enum { AMOTION_EVENT_ACTION_MASK = 255, AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT = 8 };
 enum { AMOTION_EVENT_AXIS_X, AMOTION_EVENT_AXIS_Y, AMOTION_EVENT_AXIS_Z, AMOTION_EVENT_AXIS_RZ,
        AMOTION_EVENT_AXIS_LTRIGGER, AMOTION_EVENT_AXIS_RTRIGGER, AMOTION_EVENT_AXIS_HAT_X,
        AMOTION_EVENT_AXIS_HAT_Y, AMOTION_EVENT_AXIS_BRAKE, AMOTION_EVENT_AXIS_GAS };
-typedef struct { int source, type, action, key, device; float x, y, axis[10]; } AInputEvent;
+typedef struct {
+    int source, type, action, key, device, pointers;
+    float x, y, x2, y2, axis[10];
+    int64_t time;
+} AInputEvent;
 typedef int ANativeWindow;
 static int width, height, window, vibration = -1, touches, menu_opens, pad_publications, g_pad_used;
+static _Atomic int g_running = 1, g_immersive, g_pause_menu_method;
+static int g_dpi = 160;
 static uint64_t g_btn[DM_PLAYERS], touch_buttons;
 static _Atomic uint64_t g_touch_btn;   // as in front_android.c: the touch handler swaps it with atomic_exchange
 static float g_ax[DM_PLAYERS][8];
@@ -127,10 +134,11 @@ static int g_tx_mu;
 #define AKeyEvent_getAction(e) ((e)->action)
 #define AKeyEvent_getRepeatCount(e) (0)
 #define AMotionEvent_getAction(e) ((e)->action)
-#define AMotionEvent_getPointerCount(e) (1u)
-#define AMotionEvent_getPointerId(e, i) ((void)(i), 0)
-#define AMotionEvent_getX(e, i) ((void)(i), (e)->x)
-#define AMotionEvent_getY(e, i) ((void)(i), (e)->y)
+#define AMotionEvent_getEventTime(e) ((e)->time)
+#define AMotionEvent_getPointerCount(e) ((e)->pointers == 2 ? 2u : 1u)
+#define AMotionEvent_getPointerId(e, i) ((int)(i))
+#define AMotionEvent_getX(e, i) ((i) ? (e)->x2 : (e)->x)
+#define AMotionEvent_getY(e, i) ((i) ? (e)->y2 : (e)->y)
 #define AMotionEvent_getAxisValue(e, a, i) ((void)(i), (e)->axis[a])
 #define ANativeWindow_getWidth(w) ((void)(w), width)
 #define ANativeWindow_getHeight(w) ((void)(w), height)
@@ -164,7 +172,7 @@ void dm_input_set(uint64_t b, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
 static void touch_log(const dm_touch *points, int n) { (void)points; (void)n; }
 void dm_touch_set(const dm_touch *points, int n) { (void)points; touches = n; }
 static void (*dm_picture_rect)(float r[4]);
-''' + pad + zone + events + r'''
+''' + pad + zone + swipe + events + r'''
 static void controls(int shown);
 static void input_handoff(int test) {
     width = layout ? 2400 : 1920; height = 1080;
@@ -438,8 +446,116 @@ static void floating_stick(void) {
     atomic_store(&g_set_zone, 0);
 }
 
+static void swipe_event(int action, float x, float y, int elapsed_ms) {
+    AInputEvent event = {.source = AINPUT_SOURCE_TOUCHSCREEN, .type = AINPUT_EVENT_TYPE_MOTION,
+                         .action = action, .x = x, .y = y, .time = (int64_t)elapsed_ms * 1000000};
+    assert(handle_event(&event) == 1);
+}
+static void edge_pause_swipe(void) {
+    width = 2400; height = 1080;
+    const int down = AMOTION_EVENT_ACTION_DOWN, move = AMOTION_EVENT_ACTION_MOVE;
+    const int up = AMOTION_EVENT_ACTION_UP, cancel = AMOTION_EVENT_ACTION_CANCEL;
+    atomic_store(&g_pause_menu_method, 1);
+
+    // An identical gesture still reaches gameplay when immersive mode is off.
+    swipe_event(down, 8, 80, 0);
+    swipe_event(move, 84, 84, 180);
+    assert(touches == 1 && menu_opens == 0);
+    swipe_event(up, 84, 84, 200);
+    atomic_store(&g_immersive, 1);
+
+    // Touches reach the game immediately, including during classification.
+    swipe_event(down, 8, 80, 0);
+    assert(touches == 1 && menu_opens == 0);
+    swipe_event(move, 26, 83, 60);
+    assert(touches == 1 && menu_opens == 0);
+    swipe_event(move, 84, 85, 180);
+    swipe_event(move, 120, 85, 210);
+    swipe_event(up, 130, 85, 250);
+    assert(menu_opens == 1);
+
+    swipe_event(down, 8, 80, 0);
+    swipe_event(up, 8, 80, 40);
+    assert(touches == 0);
+    swipe_event(down, 8, 80, 0);
+    swipe_event(move, 20, 130, 80);
+    swipe_event(move, 130, 130, 180);
+    assert(touches == 1);
+    swipe_event(cancel, 130, 130, 210);
+    swipe_event(down, 8, 80, 0);
+    swipe_event(move, 84, 80, 620);
+    swipe_event(up, 120, 80, 650);
+    swipe_event(down, 38, 80, 0);
+    swipe_event(move, 130, 80, 180);
+    swipe_event(up, 150, 80, 220);
+    swipe_event(down, 8, 80, 0);
+    swipe_event(AMOTION_EVENT_ACTION_POINTER_DOWN, 8, 80, 80);
+    swipe_event(move, 130, 80, 180);
+    swipe_event(up, 150, 80, 220);
+    assert(menu_opens == 1);
+
+    atomic_store(&g_set_overlay, 1);
+    atomic_store(&g_overlay, 1);
+    atomic_store(&g_set_zone, 1);
+    int button = 0;
+    while (button < OV_N && OV_CTLS[button].kind != OV_BUTTON) button++;
+    assert(button < OV_N);
+    atomic_store(&g_cust[0][layout][button][0], 151);
+    atomic_store(&g_cust[0][layout][button][1], 3601);
+    float box[4];
+    ov_box(&OV_CTLS[button], width, height, box);
+    assert(ctl_at(8, box[1], width, height) == button);
+    swipe_event(down, 8, box[1], 0);
+    assert(touch_buttons != 0 && touches == 0);
+    swipe_event(move, 84, box[1], 180);
+    swipe_event(up, 84, box[1], 220);
+    assert(touch_buttons == 0 && menu_opens == 1);
+
+    // The strip reserves a touch that would otherwise move the floating stick.
+    swipe_event(down, 8, 80, 0);
+    swipe_event(move, 30, 83, 100);
+    assert(touch_sticks[0] == 0 && touches == 0 && menu_opens == 1);
+    swipe_event(move, 84, 83, 180);
+    swipe_event(up, 84, 83, 220);
+    assert(touch_sticks[0] == 0 && touches == 0 && menu_opens == 2);
+
+    // A vertical swipe in the strip remains reserved until the finger lifts.
+    swipe_event(down, 8, 80, 0);
+    swipe_event(move, 20, 130, 80);
+    swipe_event(move, 115, 130, 180);
+    assert(touch_sticks[0] == 0 && touches == 0 && menu_opens == 2);
+    swipe_event(cancel, 115, 130, 200);
+
+    // Just outside the strip, the first finger keeps the floating stick even
+    // after crossing the strip. The second finger still reaches the game.
+    swipe_event(down, 19, 80, 0);
+    swipe_event(move, 0, 80, 75);
+    assert(touch_sticks[0] < 0 && touches == 0);
+    AInputEvent second = {.source = AINPUT_SOURCE_TOUCHSCREEN, .type = AINPUT_EVENT_TYPE_MOTION,
+                          .action = AMOTION_EVENT_ACTION_POINTER_DOWN | (1 << AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT),
+                          .pointers = 2, .x = 100, .y = 80, .x2 = 1050, .y2 = 500, .time = 180000000};
+    assert(handle_event(&second) == 1);
+    assert(touch_sticks[0] > 0 && touches == 1 && menu_opens == 2);
+    second.action = AMOTION_EVENT_ACTION_POINTER_UP | (1 << AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+    assert(handle_event(&second) == 1 && touches == 0);
+    swipe_event(up, 100, 80, 220);
+    assert(touch_sticks[0] == 0 && menu_opens == 2);
+
+    // The same reserved swipe is available in the explicit Touch input mode.
+    atomic_store(&g_set_touch, 1);
+    swipe_event(down, 8, 80, 0);
+    swipe_event(up, 84, 83, 180);
+    assert(menu_opens == 3);
+    atomic_store(&g_pause_menu_method, 0);
+    atomic_store(&g_set_touch, 0);
+    swipe_event(down, 8, 80, 0);
+    swipe_event(move, 84, 83, 180);
+    assert(touch_sticks[0] > 0 && touches == 0 && menu_opens == 3);   // the C-only menu has no swipe entry
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2); int test = atoi(argv[1]);
+    if (test == 13) { edge_pause_swipe(); return 0; }
     if (test == 12) { for (layout = 0; layout < 2; layout++) floating_stick(); return 0; }
     if (test == 10) { players(); return 0; }
     if (test == 11) { for (layout = 0; layout < 2; layout++) edge_stick(); return 0; }
@@ -544,6 +660,9 @@ int main(int argc, char **argv) {
 
     def test_each_controller_is_a_player_of_its_own(self):
         self.run_case(10)
+
+    def test_immersive_edge_swipe_reserves_a_strip_in_half_screen_mode(self):
+        self.run_case(13)
 
 
 if __name__ == '__main__':

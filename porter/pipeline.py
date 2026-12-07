@@ -1124,7 +1124,7 @@ class Port:
         icon = self.icon()
         code = version_code(self.pkg_ver, self.o.vercode_offset)
         if self.o.vercode_offset: say(f'versionCode {code} ({self.pkg_ver} + 1 + offset {self.o.vercode_offset})')
-        external = self.external_activity() if self.o.external_display or self.o.native_keyboard else []
+        activity = self.activity_args()
         driver = self.o.vulkan_driver
         if driver and driver.name != driver_lib_name(driver):   # packed under a lib*.so name (driver_lib_name), copied beside the host library
             driver = self.so.parent / driver_lib_name(driver); shutil.copyfile(self.o.vulkan_driver, driver)
@@ -1133,17 +1133,27 @@ class Port:
         runtime = getattr(self, 'fsr4_runtime', None)
         if runtime:
             extra_libs.extend(runtime / 'lib' / name for name in fsr4.LIBRARIES)
-        if driver or external:
+        if driver or activity:
             extra_libs.extend(self.so.parent / name for name in ADRENOTOOLS_LIBS)
         nsp.run([PY, DM / 'android/apk/mkapk.py', self.so, self.apk_path, paths.signing_key(), '--package', self.package, '--label', self.app_name, '--lib', 'dmhost',
                  '--version-code', str(code), '--version-name', self.display]
-                + (['--landscape'] if self.ap.landscape else []) + icon + self.theme() + self.ui_font() + external + ([] if self.o.debug else ['--release'])
+                 + (['--landscape'] if self.ap.landscape else []) + icon + self.theme() + self.ui_font() + activity + ([] if self.o.debug else ['--release'])
                 + (['--qnn-htp'] if runtime else [])
                 + (['--game-mode-performance'] if getattr(self, 'gl', None) is False else [])   # only NVN implements the mode's pacing policy; GL keeps OEM interventions
                 + [a for f in extra_libs for a in ('--extra-so', str(f))],
                 self.logs / 'android_apk.log', env=self.env)
         self.result['apk'] = str(self.apk_path)
         PROG.end(f'{self.apk_path.name}, {self.apk_path.stat().st_size / 2**20:.1f} MB')
+
+    def activity_args(self):
+        if self.o.external_display:
+            return self.external_activity()
+        if not self.o.native_keyboard:
+            return []
+        sdk = next((root for root in toolchain._sdk_roots() if (root / 'platforms/android-36/android.jar').is_file()), None)
+        if not sdk:
+            raise BuildError('the single-screen Android menu needs Android SDK Platform 36 (set ANDROID_HOME)')
+        return ['--compose-dir', self.aw / 'compose', '--compose-sdk', sdk, '--activity', 'org.nx2a.GameActivity']
 
     def external_activity(self):
         javac = shutil.which('javac')
@@ -1156,11 +1166,12 @@ class Port:
         platform, d8 = max(platforms, key=version), max(d8s, key=version)
         out = self.aw / 'external-activity'; classes, dex = out / 'classes', out / 'dex'
         shutil.rmtree(out, ignore_errors=True); classes.mkdir(parents=True); dex.mkdir()
-        sources = sorted((DM / 'android/java/org/nx2a').glob('*.java'))
+        single_screen = {'GameActivity.java', 'GameCheckpoint.java'}
+        sources = sorted(source for source in (DM / 'android/java/org/nx2a').glob('*.java') if source.name not in single_screen)
         nsp.run([javac, '-source', '8', '-target', '8', '-classpath', platform, '-d', classes, *sources], self.logs / 'android_external_java.log', env=self.env)
         nsp.run([d8, '--min-api', '29', '--lib', platform, '--output', dex, *sorted(classes.rglob('*.class'))], self.logs / 'android_external_dex.log', env=self.env)
         activity = 'KeyboardExternalActivity' if self.o.native_keyboard else 'ExternalActivity'
-        return ['--dex', dex / 'classes.dex', '--activity', 'org.nx2a.' + activity if self.o.external_display else 'org.nx2a.GameActivity']
+        return ['--dex', dex / 'classes.dex', '--activity', 'org.nx2a.' + activity]
 
     def theme(self):
         """The on-screen gamepad's theme: only the game's own pack goes in the APK (dm/android/themes/themes.tsv maps title IDs to packs; a game with no row

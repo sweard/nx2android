@@ -1,0 +1,18 @@
+# libdmhost resolves these callbacks by their JVM names.
+-keepclassmembers class org.nx2a.GameActivity {
+    void showPauseMenu();
+    void setUncappedFrameGeneration(boolean);
+    void checkpointStatus(int);
+    void offerRuntimeCheckpoint();
+    void offerCheckpoint();
+    void openVulkanDriver();
+    java.lang.String vulkanDriverForLaunch();
+    void importLosslessDll();
+    byte[] readKeyboard(byte[],byte[],byte[],byte[],int,int);
+}
+
+# The JNI exports use name-based registration. Preserve only the native declarations
+# and their owning class names, while allowing unrelated members to be optimized.
+-keepclasseswithmembers,allowoptimization,includedescriptorclasses class org.nx2a.** {
+    native <methods>;
+}

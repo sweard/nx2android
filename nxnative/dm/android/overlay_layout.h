@@ -276,11 +276,13 @@ static inline int fpso_wrap(const float *width, int count, float room, float gap
 }
 // ---- the pause menu: a panel in the middle of the window: a row of tabs, the open tab's rows, and Resume. Everything is placed in a panel rectangle p
 // (x, y, width, height: the window's for touches, the raster's for drawing), so the touches and the drawing agree ----
-#ifdef DM_RENDER_ADAPTER
+// Keep these IDs the same with and without a render adapter. The Android UI sends
+// the same menu actions to either host through JNI.
 enum { OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT, OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT, OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE, OVM_ADAPTER, OVM_ADAPTER_FAST, OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_N };   // OVM_TAB: the tabs' row;
             // OVM_EDIT: the layout editor; OVM_MODE: handheld (performance) or docked (resolution); OVM_EXPORT, OVM_IMPORT: the save manager (saves_android.c);
             // OVM_SR: Super resolution (the present pass upscales the game's picture into a larger window); OVM_SHARP: its Sharpness slider (0 to 100 percent by 25);
             // OVM_PAD: a controller's face buttons by their position or by their label (front_android.c pad_labels)
+#ifdef DM_RENDER_ADAPTER
 enum { OV_TAB_GAMEPAD, OV_TAB_GAME, OV_TAB_ADAPTER, OV_TAB_COUNTER, OV_TAB_STYLE, OVM_TABS };
 #define OVM_PER_TAB 12
 static const int OVM_TAB_ITEMS[OVM_TABS][OVM_PER_TAB] = {
@@ -294,10 +296,6 @@ static const char *const OVM_TAB_NAMES_EN[OVM_TABS] = {"Gamepad", "Game", NULL, 
 static const char *const OVM_TAB_NAMES_ZH[OVM_TABS] = {"手柄", "游戏", NULL, "计数", "样式"};
 #define OVM_TAB_NAMES (dm_ui_zh() ? OVM_TAB_NAMES_ZH : OVM_TAB_NAMES_EN)
 #else
-enum { OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT, OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT, OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE, OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_N };   // OVM_TAB: the tabs' row;
-            // OVM_EDIT: the layout editor; OVM_MODE: handheld (performance) or docked (resolution); OVM_EXPORT, OVM_IMPORT: the save manager (saves_android.c);
-            // OVM_SR: Super resolution (the present pass upscales the game's picture into a larger window); OVM_SHARP: its Sharpness slider (0 to 100 percent by 25);
-            // OVM_PAD: a controller's face buttons by their position or by their label (front_android.c pad_labels)
 enum { OV_TAB_GAMEPAD, OV_TAB_GAME, OV_TAB_COUNTER, OV_TAB_STYLE, OVM_TABS };
 #define OVM_PER_TAB 12
 static const int OVM_TAB_ITEMS[OVM_TABS][OVM_PER_TAB] = {

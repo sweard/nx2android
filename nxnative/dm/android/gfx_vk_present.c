@@ -125,6 +125,7 @@ __attribute__((weak)) int dm_overlay_stick_at(int stick, float W, float H, float
 __attribute__((weak)) int64_t dm_overlay_pressed(int ctl, uint64_t bit) { (void)ctl; (void)bit; return 0; }
 __attribute__((weak)) int dm_menu_state(void) { return -1; }
 __attribute__((weak)) int dm_menu_scroll_position(void) { return 0; }
+__attribute__((weak)) int dm_menu_draw_state(void) { return dm_menu_state(); }
 __attribute__((weak)) int dm_menu_audio_available(void) { return 0; }
 __attribute__((weak)) int dm_fps_opts(void) { return FPSO_DEFAULT; }   // front_android.c: the counter's options, packed (overlay_layout.h fpso_*)
 __attribute__((weak)) int dm_menu_external_size_available(void) { return 0; }
@@ -1076,7 +1077,7 @@ static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {   // mo
     int edit = menu >= 0 && !(menu & OVT_ST) && (menu & OVE_ST);   // the layout editor: the gamepad over the held frame, every control (shown or not)
     if (edit) mode = 1;
     float bx = g_ov.sp[SP_BLACK][0], by = g_ov.sp[SP_BLACK][1];
-    if (menu >= 0) g_fg_menu = now;   // (the counter's graph skips the interval across the menu)
+    if (menu >= 0 || (mode && dm_menu_state() >= 0)) g_fg_menu = now;   // the counter's graph skips time in either pause menu
     if (menu >= 0 && !edit) {   // paused: the frame dimmed, the panel, and the menu button (which closes it)
         ov_rect(cb, 0, 0, W, H, bx - 2, by - 2, bx + 2, by + 2, 0.55f);
         if (fps && !(menu & OVT_ST)) ov_fps(cb, now, mode, 1);   // preview on the Counter and Style tabs, under the panel
@@ -1753,7 +1754,8 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
         }
     }
     int external = dm_external_active();
-    int ovm = external ? 0 : dm_overlay_visible(), menu = external ? -1 : dm_menu_state(), fps = dm_overlay_fps();
+    int ovm = external ? 0 : dm_overlay_visible(), menu = external ? -1 : dm_menu_draw_state(), fps = dm_overlay_fps();
+    if (ovm == 1 && menu < 0 && dm_menu_state() >= 0) ovm = 2;   // while paused, leave only the menu button beneath the Android drawer
     atomic_store_explicit(&g_fg_on, fps && (fpso_rows(dm_fps_opts()) & FPSO_GRAPH), memory_order_relaxed);
     // the panel's raster is uploaded before the target's rendering scope starts, so the overlay can draw inside it
     int ovon = (ovm || menu >= 0 || fps) && overlay_ready(cb, k, menu) && (V.has_dynrender || ov_fb(idx));

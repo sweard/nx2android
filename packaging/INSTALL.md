@@ -43,6 +43,8 @@ A few antivirus engines may flag `nx2android.exe` (on VirusTotal, 3 of 69 flagge
 2. Set **prod.keys** to your keys file and click **Save and check**.
 3. Every line should now have a green ✓.
 
+The default single-screen app also needs JDK 17 or newer and Android SDK Platform 36. Set `JAVA_HOME` and `ANDROID_HOME` if the tools are outside their usual locations. Gradle downloads the Compose build dependencies on the first port. For a single-screen APK built without these tools, run `porter port <folder> --no-native-keyboard` to use the C menu and controller keyboard.
+
 ## 3. Port tab
 
 1. Choose the game's folder. The card under it says which game it found and whether it can be ported: the **Games** tab lists the supported ones.
@@ -81,6 +83,6 @@ The log at the bottom of the Port tab says why; lines in red are errors. Ask on 
 
 **The game crashes and its log shows "AllocateAddressRegion … refused (0x1803)".** The game's own log is `log.txt` in `/sdcard/Android/data/<package>/files/` on the device. Such a game takes its memory as address regions, and your game version needs more address space than the version the game's profile was tested with (for example the base game without its update). Port it again with a larger **Extra address space** on the Port tab (the ⓘ icon explains it), for example 16 GB, then 24 GB. **Auto** already gives 8 GB to a game version the profile was not tested with. The setting uses no memory on the device and does not change the speed. On the command line it is `--alias-headroom <GB>`.
 
-**A touch game does not take some touches.** The on-screen gamepad takes the touches on its buttons and sticks and near them, at the sides of the screen. Open the pause menu (the button at the top centre) and turn the gamepad off: every touch then goes to the game, except a touch on the menu button. For a new port, tick **Touch game** on the Port tab (`--touch`): the gamepad starts hidden. If the game still takes no touch, choose handheld mode in the pause menu: some games read touches only in handheld mode, as on the Switch.
+**A touch game does not take some touches.** The on-screen gamepad takes the touches on its buttons and sticks and near them, at the sides of the screen. Open the pause menu (the button at the top centre) and turn the gamepad off: touches then go to the game, except taps on the menu button and recognized swipes from the left edge in immersive mode. For a new port, tick **Touch game** on the Port tab (`--touch`): the gamepad starts hidden. If the game still takes no touch, choose handheld mode in the pause menu: some games read touches only in handheld mode, as on the Switch.
 
 The command line is the same program: `nx2android.exe -m porter -h` (`./nx2android -m porter -h` on a Mac or Linux).
