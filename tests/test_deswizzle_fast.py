@@ -1,4 +1,4 @@
-"""DM_MOVIE_FAST's whole-GOB copies (nvn_deswizzle.c move, hle_nvn.c write_region_bl) against nvn_bl_offset, byte by byte, on random geometries."""
+"""Whole-GOB reads and movie writes against nvn_bl_offset, byte by byte."""
 from pathlib import Path
 import os
 import shutil
@@ -34,7 +34,7 @@ static uint32_t rnd(void) { seed = seed * 1664525u + 1013904223u; return seed >>
 static uint32_t pick(uint32_t lo, uint32_t hi) { return lo + rnd() % (hi - lo + 1); }
 #define FAIL(...) do { fprintf(stderr, __VA_ARGS__); fputc(10, stderr); exit(1); } while (0)
 
-static const int fmts[] = { 0x01, 0x0D, 0x25, 0x29, 0x2E };   // R8, RG8, RGBA8, RGBA16F, RGBA32F: 1 to 16 bytes per texel
+static const int fmts[] = { 0x01, 0x0D, 0x25, 0x29, 0x2E, 0x80, 0x87, 0x8E };   // R8 through RGBA32F, and ASTC 4x4 and 8x8
 static unsigned seen_th, seen_td, seen_tail, seen_whole, seen_region_fast, seen_region_slow;
 
 // The storage nvn_bl_offset says a write leaves: every byte of the level at its own address, the rest as before
@@ -47,10 +47,10 @@ static void expect_level(uint8_t *st, const nvn_texdesc *d, unsigned l, unsigned
 }
 
 static void geometry(int n) {
-    int target = rnd() % 3 ? 1 : 2, fmt = fmts[rnd() % 5];   // 2D or 3D
+    int target = rnd() % 3 ? 1 : 2, fmt = fmts[rnd() % (sizeof fmts / sizeof fmts[0])];   // 2D or 3D
     int bw, bh, bpb = nvn_fmt_bpb(fmt, &bw, &bh);
-    uint32_t w = pick(65, 700) / (uint32_t)bpb + 1, h = pick(1, 300), depth = target == 2 ? pick(1, 40) : 1;
-    if (rnd() % 4 == 0) w = 64 * pick(2, 6) / (uint32_t)bpb;   // rows of whole GOBs only
+    uint32_t w = (pick(65, 700) / (uint32_t)bpb + 1) * bw, h = pick(1, 300), depth = target == 2 ? pick(1, 40) : 1;
+    if (rnd() % 4 == 0) w = 64 * pick(2, 6) / (uint32_t)bpb * bw;   // rows of whole GOBs only
     nvn_texdesc d = { target, fmt, 0, 0, w, h, depth, pick(1, 3), 0, 0 };
     nvn_texlayout L; nvn_tex_layout(&d, &L);
     size_t guard = 4096; uint8_t *st = malloc(L.size + guard), *want = malloc(L.size + guard); assert(st && want);
@@ -79,7 +79,7 @@ static void geometry(int n) {
         }
         free(lin); free(back);
     }
-    if (target == 1) {   // write_region_bl: 2D only (write_texels sends 3D textures the whole-level way)
+    if (target == 1 && bw == 1 && bh == 1) {   // This region fixture uses uncompressed 2D texel coordinates.
         tex_t t = { d, st };
         for (int k = 0; k < 8; k++) {
             unsigned l = rnd() % d.levels, layer = rnd() % L.layers;
@@ -146,7 +146,7 @@ class DeswizzleFast(unittest.TestCase):
             with self.subTest(seed=seed):
                 self.run_harness(True, seed, 150)
 
-    def test_address_by_address_matches_bl_offset(self):
+    def test_default_matches_bl_offset(self):
         self.run_harness(False, 5, 150)
 
 
