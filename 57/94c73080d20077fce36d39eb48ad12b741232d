@@ -1,0 +1,43 @@
+docs/ARCHITECTURE.md
+  s_b44dd5086a1d6a::t_9ffbc2a3fb19af 65-67
+probes/totk_fsr4/build.py
+  s_b44dd5086a1d6a::t_62b4c0aa1a54ee 7,75-79
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_b44dd5086a1d6a::t_d976389e8528c7 2242
+  s_b44dd5086a1d6a::t_0c037716c21e90 2200-2232
+nxnative/dm/android/render_adapter.h
+  s_b44dd5086a1d6a::t_d976389e8528c7 14
+nxnative/dm/adapters/totk_fsr4/render.c
+  s_b44dd5086a1d6a::t_d976389e8528c7 7,12-13,67-72,82
+probes/totk_fsr4/detail.comp
+  s_b44dd5086a1d6a::t_62b4c0aa1a54ee 1-47
+probes/totk_fsr4/game_fsr4.cpp
+  s_b44dd5086a1d6a::t_f44e31f8f33c55 20,38-45,105-110,378-379,386-452,586,659,665
+probes/totk_fsr4/README.md
+  s_b44dd5086a1d6a::t_2c7107a11559a2 26-27
+  s_b44dd5086a1d6a::t_9ffbc2a3fb19af 22-23
+  s_b44dd5086a1d6a::t_477e92a18450db 24-25
+nxnative/dm/games/0100F2C0115B6000/README.md
+  s_b44dd5086a1d6a::t_9ffbc2a3fb19af 45
+  s_b44dd5086a1d6a::t_477e92a18450db 46
+tests/test_totk_fsr4.py
+  s_b44dd5086a1d6a::t_1851368c77f79c 84,86-87,99,102
+  s_b44dd5086a1d6a::t_9ffbc2a3fb19af 72-83,85,88-98,100-101,103-122
+  s_b44dd5086a1d6a::t_1afb19dd2b91a6 71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5794c73080d20077fce36d39eb48ad12b741232d",
+  "prompts": {},
+  "sessions": {
+    "s_b44dd5086a1d6a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24eb5-c0e2-7d72-a5a8-01576797e97f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
