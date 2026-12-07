@@ -334,6 +334,7 @@ __attribute__((weak)) int mtl_link_wait_vsync(uint64_t *seen, uint64_t timeout_n
 static void *vsync_thread(void *ev) {
     dm_host_helper_qos(QOS_CLASS_USER_INTERACTIVE);   // the game paces frames on this event
     const char *e = getenv("DM_VSYNC_HZ"); double hz = e ? atof(e) : 60.0; if (hz <= 0) hz = 60.0;
+    LOG("vi::GetDisplayVsyncEvent: %p using %s%g Hz timer", ev, e ? "" : "the display link or a ", hz);
     uint64_t period = (uint64_t)(1e9 / hz), next = now_ns() + period, seen = 0;
     for (;;) {
         if (!e && mtl_link_wait_vsync(&seen, 2 * period)) { hle_signal_system_event(ev); next = now_ns() + period; continue; }
@@ -388,10 +389,10 @@ int hle_start_vsync_event(void *ev) {
     return -rc;
 }
 
-HLE_FORCE("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE", "vsync event: a host thread signals it at 60 Hz", Result, h_vi_VsyncEvent, void *ev, void *disp) {
+HLE_FORCE("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE", "vsync event: a host thread supplies display or timer ticks", Result, h_vi_VsyncEvent, void *ev, void *disp) {
     (void)disp; hle_bind_system_event(ev, 1);
     if (hle_start_vsync_event(ev)) die("cannot start the vsync thread");
-    LOG("vi::GetDisplayVsyncEvent: %p signalled by the host at 60 Hz", ev); return RES_OK;
+    return RES_OK;
 }
 
 // ---------- diag ----------
