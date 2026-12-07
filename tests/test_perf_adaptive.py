@@ -25,6 +25,10 @@ class AdaptiveFrameRate(unittest.TestCase):
         weak = '__attribute__((weak)) uint64_t dm_nvn_interval_changes(void) { return 0; }'
         self.assertIn(weak, controller)
         controller = controller.replace(weak, 'static uint64_t g_test_itv; uint64_t dm_nvn_interval_changes(void) { return g_test_itv; }')   # the game's interval changes, set by the test
+        controller = controller.replace(
+            '__attribute__((weak)) int dm_native_high_fps_target(void) { return 0; }',
+            'static int g_test_high_fps; int dm_native_high_fps_target(void) { return g_test_high_fps; }',
+        )
         harness = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -96,6 +100,13 @@ int main(int argc, char **argv) {
     adapt_frame(30000000, 40000000000ll);
     assert(g_step == 0);   // no more steps
     assert(dm_present_period_adapt(16666667) == 16666667);
+    g_test_high_fps = 90;
+    assert(dm_vi_vsync_hz() == 90 && dm_present_period_adapt(16666667) == 11111111);
+    assert(dm_present_period_adapt(33333333) == 33333333);  // longer intervals belong to the game
+    g_test_high_fps = 120;
+    assert(dm_present_period_adapt(16666667) == 0 && g_game_period == 8333333);
+    g_fps_pin = 1;
+    assert(dm_vi_vsync_hz() == 0 && dm_present_period_adapt(16666667) == 16666667);
     return 0;
 }
 '''

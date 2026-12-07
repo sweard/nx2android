@@ -161,6 +161,7 @@ static int actions, last_action = -1;
 static void dm_overlay_redraw(void) {}
 static void dm_haptics_android_tap(void) {}
 static void settings_save(void) {}
+static int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
 static int ctl_at(float x,float y,float W,float H) { (void)x;(void)y;(void)W;(void)H;return -1; }
 static void menu_do(int item) { actions++; last_action=item; }
 static void menu_close(void) {}
@@ -224,6 +225,8 @@ int main(void) {
         touch(AMOTION_EVENT_ACTION_DOWN,x,y,W,H); touch(AMOTION_EVENT_ACTION_UP,x,y,W,H);
         assert(atomic_load(&g_set_fg_target)==0 && actions==0);
         atomic_store(&g_menu_hi,goal_row); menu_key(DM_BTN_LEFT);
+        assert(atomic_load(&g_set_fg_target)==90);
+        menu_key(DM_BTN_LEFT);
         assert(atomic_load(&g_set_fg_target)==60);
         ov_menu_view_rowrect(p,5,r); x=r[0]+r[2]*.8f; y=r[1]+r[3]/2;
         touch(AMOTION_EVENT_ACTION_DOWN,x,y,W,H); touch(AMOTION_EVENT_ACTION_UP,x,y,W,H);

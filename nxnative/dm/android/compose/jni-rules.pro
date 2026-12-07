@@ -1,7 +1,7 @@
 # libdmhost resolves these callbacks by their JVM names.
 -keepclassmembers class org.nx2a.GameActivity {
     void showPauseMenu();
-    void setUncappedFrameGeneration(boolean);
+    void setPreferredGameRefreshRate(int);
     void checkpointStatus(int);
     void offerRuntimeCheckpoint();
     void offerCheckpoint();

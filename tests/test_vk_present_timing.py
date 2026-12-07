@@ -105,9 +105,9 @@ static int dm_framegen_target(void) { return goal; }
 static void dm_perf_framegen_rate(int fps) { usable_rate = fps; }
 static int dm_game_held(void) { return held; }
 static int dm_menu_state(void) { return menu; }
-static int window_uncapped, window_mode_changes, retry_pending;
+static int preferred_hz, window_mode_changes, retry_pending;
 static int vk_lsfg_retry_pending(uint64_t now) { (void)now; return retry_pending; }
-static void dm_framegen_window_mode(int on) { window_uncapped = on; window_mode_changes++; }
+static void dm_fps_window_mode(int hz) { preferred_hz = hz; window_mode_changes++; }
 static int vk_lsfg_poll(uint64_t n) { (void)n; return 0; }
 static int dm_pacing_window_game_rate(void) { return 0; }
 int nvn_game_fps(void) { return 30; }
@@ -137,11 +137,14 @@ static void run_frames(void) {
 }
 int main(void) {
     unsetenv("DM_VK_PACE");
-    goal = 0; poll_framegen(mono_ns()); assert(window_mode_changes == 0);
-    available = 1; poll_framegen(mono_ns()); poll_framegen(mono_ns()); assert(window_uncapped && window_mode_changes == 1);
-    goal = 60; poll_framegen(mono_ns()); assert(!window_uncapped && window_mode_changes == 2);
-    goal = 0; poll_framegen(mono_ns()); g_set_framegen = 0; poll_framegen(mono_ns()); assert(!window_uncapped);
-    g_set_framegen = 1; poll_framegen(mono_ns()); available = 0; poll_framegen(mono_ns()); assert(!window_uncapped);
+    g_set_framegen = 0;
+    goal = 0; poll_framegen(mono_ns()); assert(preferred_hz == 120 && window_mode_changes == 1);
+    goal = 90; poll_framegen(mono_ns()); assert(preferred_hz == 90 && window_mode_changes == 2);
+    g_set_framegen = available = 1;
+    poll_framegen(mono_ns()); assert(preferred_hz == 90 && window_mode_changes == 2);
+    available = 0;
+    run_frames(); assert(captures == 0 && fabs(window_vote - 1.0/90) < 1e-9);
+    goal = 60; poll_framegen(mono_ns()); assert(!preferred_hz && window_mode_changes == 3);
     V.has_dtiming = 1; goal = 60;
     run_frames(); assert(captures == 0 && histories == 0 && usable_rate == 0 && real_period == 1.0/30);
     assert(fabs(window_vote - 1.0/30) < 1e-9);  // Missing DLL retains ordinary presentation pacing.

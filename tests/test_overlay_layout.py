@@ -142,8 +142,9 @@ int main(void) {
             if (ov_menu_fg_choice(ov_menu_item(1, row))) {
                 float r[4]; ov_menu_view_rowrect(p, row, r);
                 float end = r[0] + r[2] - r[3] * 0.15f, width = ov_menu_fg_choice_width(r);
-                assert(ov_menu_fg_choice_at(end - 1.5f * width, p, row) == 0);
-                assert(ov_menu_fg_choice_at(end - 0.5f * width, p, row) == 1);
+                assert(ov_menu_fg_choice_at(end - 2.5f * width, p, row) == 0);
+                assert(ov_menu_fg_choice_at(end - 1.5f * width, p, row) == 1);
+                assert(ov_menu_fg_choice_at(end - 0.5f * width, p, row) == 2);
                 assert(ov_menu_fg_choice_at(r[0], p, row) == -1);
             }
         }

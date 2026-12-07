@@ -59,7 +59,7 @@ static int pause_value(int item) {
     case OVM_MODE: return dm_opmode() != 0;
     case OVM_PAD: return pad_labels();
     case OVM_FRAMEGEN: return vk_lsfg_available() ? dm_framegen_enabled() : -1;
-    case OVM_FG_TARGET: return vk_lsfg_available() ? dm_framegen_target() == 0 : -1;
+    case OVM_FG_TARGET: return ov_fps_choice(dm_framegen_target());
     case OVM_SR: return dm_overlay_sr();
     case OVM_SHARP: return dm_overlay_sharp();
     case OVM_ZONE: return dm_overlay_stick_zone();
@@ -174,7 +174,7 @@ static void pause_apply(int index, int value) {
         case OVM_OPACITY: menu_opacity(value); settings_save(); break;
         case OVM_SHARP: menu_sharp(value); settings_save(); break;
         case OVM_DISPLAY: menu_display(value); break;
-        case OVM_FG_TARGET: if (value == 0 || value == 1) menu_set_fg_choice(value); break;
+        case OVM_FG_TARGET: menu_set_fg_choice(value); break;
         default: menu_do(item); break;
         }
         return;

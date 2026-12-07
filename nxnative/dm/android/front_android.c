@@ -98,7 +98,7 @@ static _Atomic(jmethodID) g_pause_menu_method;
 static _Atomic int g_immersive, g_drawer_tab;
 static jmethodID g_lossless_import_method;
 static jmethodID g_driver_menu_method;
-static jmethodID g_framegen_window_method;
+static jmethodID g_fps_window_method;
 static char g_driver_choice[PATH_MAX];
 const char *dm_app_driver_choice(void) { return g_driver_choice; }
 int dm_menu_driver_available(void) { return g_driver_menu_method != NULL; }
@@ -217,7 +217,7 @@ static void settings_load(const char *checkpoint) {
         else if (dm_render_settings_read(line)) {}
 #endif
         else if (sscanf(line, "framegen=%d", &v) == 1) atomic_store(&g_set_framegen, v != 0);
-        else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 90 ? 0 : 60);   // migrate the old 90 fps choice to no cap
+        else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 90 ? v : 60);
         else if (fps_opt_parse(line)) {}
         else if (sscanf(line, "sr=%d", &v) == 1) atomic_store(&g_set_sr, v != 0);
         else if (sscanf(line, "sharpness=%d", &v) == 1) atomic_store(&g_set_sharp, v < 0 ? 0 : v > 100 ? 100 : v / 25 * 25);
@@ -281,14 +281,20 @@ int dm_framegen_enabled(void) {
     return atomic_load(&g_set_framegen) && vk_lsfg_available();
 }
 int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
-void dm_framegen_window_mode(int uncapped) {
-    if (!g_framegen_window_method) return;
+int dm_native_high_fps_target(void) {
+    extern uint8_t *dm_fps_state;
+    int limit = dm_framegen_target();
+    // Patched frame steps count whole guest vsyncs. LSFG has its own render pacing.
+    return limit == 60 || dm_fps_state || dm_framegen_enabled() ? 0 : limit ? limit : 120;
+}
+void dm_fps_window_mode(int hz) {
+    if (!g_fps_window_method) return;
     JavaVM *vm = g_act->vm;
     JNIEnv *env = NULL;
     int attached = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK;
     if (attached && (*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return;
-    (*env)->CallVoidMethod(env, g_act->clazz, g_framegen_window_method, (jboolean)uncapped);
-    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); LOG("[fg] window mode request failed"); }
+    (*env)->CallVoidMethod(env, g_act->clazz, g_fps_window_method, (jint)hz);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); LOG("[perf] window mode request failed"); }
     if (attached) (*vm)->DetachCurrentThread(vm);
 }
 int dm_game_held(void) { return atomic_load(&g_bg) || atomic_load(&g_menu); }
@@ -848,13 +854,13 @@ int dm_menu_state(void) {
            ((tab == OV_TAB_GAMEPAD ? atomic_load(&g_set_zone) : tab == OV_TAB_GAME ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
            atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT |
            pad_labels() << 28 |
-           lossless << OVM_FG_AVAILABLE_BIT | (dm_framegen_target() == 0) << OVM_FG_UNCAPPED_BIT;
+           lossless << OVM_FG_AVAILABLE_BIT | ov_fps_choice_bits(dm_framegen_target(), tab);
 #else
     return atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
            (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
            atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | pad_labels() << 28 |
            (lossless && atomic_load(&g_set_framegen)) << OVM_FRAMEGEN_BIT | lossless << OVM_FG_AVAILABLE_BIT |
-           (dm_framegen_target() == 0) << OVM_FG_UNCAPPED_BIT;
+           ov_fps_choice_bits(dm_framegen_target(), tab);
 #endif
 }
 int dm_touch_passthrough(void) { return atomic_load(&g_set_touch) != 0; }   // gfx_vk_present.c: the Touch input row reads it; hle_touch.c takes the docked mapping from DM_TOUCH_DOCKED alone
@@ -933,8 +939,8 @@ static void menu_display(int v) {   // Display: the next present places the pict
 }
 static void menu_tab(int t) { t = (t % OVM_TABS + OVM_TABS) % OVM_TABS; if (atomic_exchange(&g_menu_tab, t) != t) { atomic_store(&g_menu_scroll, 0); dm_haptics_android_tap(); } dm_overlay_redraw(); }
 static void menu_set_fg_choice(int choice) {
-    if (choice < 0) return;
-    int target = choice ? 0 : 60;
+    if (choice < 0 || choice >= OVM_FPS_CHOICES) return;
+    int target = ov_fps_limit(choice);
     if (atomic_exchange(&g_set_fg_target, target) != target) {
         settings_save();
         dm_haptics_android_tap();
@@ -977,7 +983,7 @@ static void menu_do(int item) {
         atomic_fetch_xor(&g_set_framegen, 1);
         settings_save();
     }
-    else if (item == OVM_FG_TARGET) { menu_set_fg_choice(dm_framegen_target() == 60); return; }
+    else if (item == OVM_FG_TARGET) { menu_set_fg_choice((ov_fps_choice(dm_framegen_target()) + 1) % OVM_FPS_CHOICES); return; }
     else if (fps_opt_press(item)) settings_save();   // the counter's rows, corner, colour, outline and size
     else if (item == OVM_SR) { atomic_store(&g_set_sr, !atomic_load(&g_set_sr)); settings_save(); }   // the next present draws the frame again through it
     else if (item == OVM_SHARP) return;   // (the slider is dragged, or stepped with left and right, as the opacity's)
@@ -1069,7 +1075,10 @@ static void menu_key(uint64_t bit) {   // a controller key pressed while the men
         for (int k = 0; k < OVM_ROWS; k++) { hi = hi < 0 ? (bit == DM_BTN_UP ? OVM_ROWS - 1 : 1) : (hi + (bit == DM_BTN_UP ? OVM_ROWS - 1 : 1)) % OVM_ROWS; if (ov_menu_item(tab, hi) >= 0) break; }
         atomic_store(&g_menu_hi, hi); atomic_store(&g_menu_scroll, (int)lroundf(ov_menu_scroll_reveal(tab, ov_menu_scroll_rows(atomic_load(&g_menu_scroll)), hi) * OVM_SCROLL_UNITS)); dm_overlay_redraw();
     } else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && item == OVM_OPACITY) { menu_opacity(atomic_load(&g_set_opacity) + (bit == DM_BTN_LEFT ? -5 : 5)); settings_save(); }
-    else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && ov_menu_fg_choice(item)) menu_set_fg_choice(bit == DM_BTN_RIGHT);
+    else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && ov_menu_fg_choice(item)) {
+        int choice = ov_fps_choice(dm_framegen_target()) + (bit == DM_BTN_RIGHT ? 1 : -1);
+        menu_set_fg_choice(choice);
+    }
     else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && item == OVM_RESUME && dm_checkpoint_state() != DM_CHECKPOINT_DISABLED) {
         atomic_store(&g_menu_checkpoint_focus, bit == DM_BTN_LEFT);
         dm_overlay_redraw();
@@ -1982,7 +1991,7 @@ __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActi
     if (activity_class) {
         atomic_store(&g_pause_menu_method, (*env)->GetMethodID(env, activity_class, "showPauseMenu", "()V"));
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-        g_framegen_window_method = (*env)->GetMethodID(env, activity_class, "setUncappedFrameGeneration", "(Z)V");
+        g_fps_window_method = (*env)->GetMethodID(env, activity_class, "setPreferredGameRefreshRate", "(I)V");
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
         g_driver_menu_method = (*env)->GetMethodID(env, activity_class, "openVulkanDriver", "()V");
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);

@@ -10,7 +10,7 @@
 Build this checkout to use these additions to [upstream nx2android](https://github.com/shirai91/nx2android). [Build from source](docs/DEVELOPMENT_GUIDE.md)
 
 - **Runtime checkpoints** are enabled by default for single-screen NVN/Vulkan ports using the system keyboard. Save the running game and resume it after closing the app. Unregistered builds use experimental support tied to the game's main Build ID. Use `--no-field-checkpoint` to opt out. [Checkpoint options](docs/DEVELOPMENT_GUIDE.md#runtime-checkpoints)
-- **Lossless frame generation** adds optional 2× GPU interpolation with a compatible `Lossless.dll`. The pause menu supports DLL import and offers a 60 FPS target or uncapped output. [Set up frame generation](#for-players-port-a-game-without-programming)
+- **Lossless frame generation** adds optional 2× GPU interpolation with a compatible `Lossless.dll`. The pause menu supports DLL import and offers 60 FPS, 90 FPS and No limit with frame generation on or off. [Set up frame generation](#for-players-port-a-game-without-programming)
 - **FSR 4 NPU upscaling** is available for Tears of the Kingdom 1.4.3 on compatible Snapdragon devices when you supply the prepared runtime. It can run alongside LSFG. [Regular 1.4.3 APK setup](probes/totk_fsr4/README.md#regular-143-apk)
 - **Per-game Vulkan driver selection** accepts arm64 `.so` files and driver ZIPs from the pause menu. Keep multiple drivers for a game and select one at the next launch. [Driver import](#for-players-port-a-game-without-programming)
 - **Android Unicode keyboard** is the default for new ports, with non-Latin input through the system IME. Use `--no-native-keyboard` for the controller keyboard. [System keyboard](docs/DEVELOPMENT_GUIDE.md#system-keyboard)

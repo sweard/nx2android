@@ -378,6 +378,7 @@ static inline const char *ov_menu_tab_name(int tab) {
 }
 #define OVM_FG_AVAILABLE_BIT 30
 #define OVM_FG_UNCAPPED_BIT 27
+#define OVM_FG_90_BIT 13   // Game tab only; other tabs use this bit for opacity or adapter state.
 #define OVT_ST 0x10000   // the mode bits of dm_menu_state, one each: OVT_ST the text entry, OVE_ST the layout editor, OVS_ST the save picker (tests/test_menu_bits.py)
 int dm_menu_state(void);
 enum { OVX_IDLE, OVX_BUSY, OVX_DONE, OVX_NOSAVE, OVX_FAILED };   // Export save: the button; copying; the export's name; the game has not saved yet; failed
@@ -442,12 +443,19 @@ static inline int ov_menu_scroll_drag(int tab, int start, float delta_rows) {
 }
 static inline int ov_menu_tab_at(float x, const float p[4]) { float r[4]; ov_menu_view_rowrect(p, 0, r); int t = (int)((x - r[0]) / (r[2] / OVM_TABS)); return t < 0 ? 0 : t >= OVM_TABS ? OVM_TABS - 1 : t; }
 static inline int ov_menu_fg_choice(int item) { return item == OVM_FG_TARGET; }
-static inline float ov_menu_fg_choice_width(const float row[4]) { return row[2] * 0.30f; }
+enum { OVM_FPS_CHOICES = 3 };
+static inline int ov_fps_choice(int fps) { return fps == 90 ? 1 : fps == 0 ? 2 : 0; }
+static inline int ov_fps_limit(int choice) { return choice == 1 ? 90 : choice == 2 ? 0 : 60; }
+static inline int ov_fps_choice_bits(int fps, int tab) {
+    return (fps == 0) << OVM_FG_UNCAPPED_BIT | (tab == OV_TAB_GAME && fps == 90) << OVM_FG_90_BIT;
+}
+static inline float ov_menu_fg_choice_width(const float row[4]) { return row[2] * 0.20f; }
 static inline int ov_menu_fg_choice_at(float x, const float panel[4], float index) {
     float row[4]; ov_menu_view_rowrect(panel, index, row);
     float end = row[0] + row[2] - row[3] * 0.15f, width = ov_menu_fg_choice_width(row);
-    if (x < end - 2 * width || x >= end) return -1;
-    return x >= end - width;
+    float start = end - OVM_FPS_CHOICES * width;
+    if (x < start || x >= end) return -1;
+    return (int)((x - start) / width);
 }
 // the Opacity slider's track in its row (x, y of its left end's centre line, width): the right part of the row, room for the value after it
 static inline void ov_menu_track(const float p[4], float row, float t[3]) { float r[4]; ov_menu_view_rowrect(p, row, r); t[0] = r[0] + r[2] * 0.40f; t[1] = r[1] + r[3] / 2; t[2] = r[2] * 0.44f; }

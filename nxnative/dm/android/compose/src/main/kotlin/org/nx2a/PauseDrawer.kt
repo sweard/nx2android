@@ -74,7 +74,7 @@ internal enum class MenuItem(val english: String, val chinese: String) {
     PAD("Face buttons", "按键布局"),
     AUDIO("Audio output", "音频输出"),
     FRAMEGEN("Frame generation", "帧生成"),
-    FG_TARGET("Target FPS", "目标帧率"),
+    FG_TARGET("FPS limit", "帧率上限"),
     FG_IMPORT("Import Lossless.dll", "导入 Lossless.dll"),
     ROW_FPS("FPS row", "帧率行"),
     ROW_SOC("SOC row", "SoC 行"),
@@ -346,7 +346,7 @@ private fun choiceLabels(item: MenuItem): List<String> {
         MenuItem.PAD -> localized(listOf("Position", "Label"), listOf("位置", "标签"))
         MenuItem.ZONE -> localized(listOf("Circle", "Half screen"), listOf("圆圈", "半屏"))
         MenuItem.DISPLAY -> localized(listOf("Fit", "Fill", "Stretch"), listOf("适应", "填充", "拉伸"))
-        MenuItem.FG_TARGET -> listOf("60 FPS", GameUi.tr("No limit", "不限"))
+        MenuItem.FG_TARGET -> listOf("60 FPS", "90 FPS", GameUi.tr("No limit", "不限"))
         MenuItem.POS -> localized(listOf("Top left", "Top right", "Bottom left", "Bottom right", "Top row"),
             listOf("左上", "右上", "左下", "右下", "顶部横排"))
         MenuItem.COLOUR -> localized(listOf("White", "Yellow", "Green", "Cyan", "Magenta"),

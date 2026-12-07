@@ -78,10 +78,10 @@ class AndroidProfiles(unittest.TestCase):
 
     def test_frame_generation_settings(self):
         for enabled in ('0', '1'):
-            for target in ('60', '0'):
+            for target in ('60', '90', '0'):
                 rows = [('status', 'boots'), ('setting', 'framegen=' + enabled), ('setting', 'framegen_target=' + target)]
                 self.assertEqual(android_profile.load(profile_dir(rows).name).settings, {'framegen': enabled, 'framegen_target': target})
-        for bad in ('framegen=2', 'framegen_target=90', 'framegen_engine=1'):
+        for bad in ('framegen=2', 'framegen_target=120', 'framegen_engine=1'):
             with self.assertRaises(android_profile.ProfileError):
                 android_profile.load(profile_dir([('status', 'boots'), ('setting', bad)]).name)
 

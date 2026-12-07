@@ -329,6 +329,7 @@ static int64_t work_p95(void) { return work_pct(95); }
 // Cardfight!! Vanguard Dear Days 2 presents at interval 1 (60 fps on the Switch) and steps by the time that really passed: its boot screens changed every 3.0 s at 60 and at
 // 30 fps alike (screen recordings on the Odin 2), so a 30 cap halves the work without slowing the game
 __attribute__((weak)) int dm_fps_ceiling(void) { return 0; }
+__attribute__((weak)) int dm_native_high_fps_target(void) { return 0; }
 __attribute__((weak)) uint64_t dm_nvn_interval_changes(void) { return 0; }   // hle_nvn.c: the game's own present interval changes so far (adapt_frame)
 __attribute__((weak)) int dm_opmode(void) { return 0; }   // hle_oe.c: 0 handheld, 1 docked (DM_ADAPT_OPMODE_RESET)
 static int fps_pin(void);
@@ -340,6 +341,10 @@ static int fps_cap_step(void) {
 static uint64_t fg_render_period(void) {
     int fps = atomic_load(&g_fg_display_fps);
     return fps > 0 && fps_pin() < 0 ? (2000000000ull + fps - 1) / (uint64_t)fps : 0;
+}
+int dm_vi_vsync_hz(void) {
+    int hz = dm_native_high_fps_target();
+    return hz && fps_pin() < 0 && dm_pacing_ceiling() != 30 ? hz : 0;
 }
 static int64_t g_period_now;   // the period dm_present_period_adapt last returned (the game's, or the adaptive step's when longer), ns
 double dm_perf_period_ms(void) { int64_t p = __atomic_load_n(&g_period_now, __ATOMIC_RELAXED); return p > 0 ? (double)p / 1e6 : 0; }   // the frame-time graph's target (gfx_vk_present.c); 0: not known yet
@@ -355,6 +360,13 @@ static uint64_t period_adapt(uint64_t period) {
         // ADPF uses the longer render budget too, so a capped game can run at lower clocks.
         if (period < fg_period) g_game_period = period = fg_period;
         return period;
+    }
+    // The optional high-rate mode lifts the ordinary 60 Hz hold. Keep longer
+    // guest intervals, profile ceilings and diagnostic pins on their own clock.
+    int hz = dm_vi_vsync_hz();
+    if (hz && period <= (uint64_t)STEPS[0]) {
+        g_game_period = 1000000000ull / (uint64_t)hz;
+        return hz == 90 ? g_game_period : 0;
     }
     if (!adaptive_enabled()) {
         g_step = fps_cap_step();   // the ceiling's present-thread wait is pacing, not work for ADPF load hints
@@ -417,7 +429,7 @@ static int shown_late(void) {   // of the last 64 frames on screen, how many mis
     return m * 64 / n;
 }
 static void adapt_frame(int64_t work, int64_t now) {
-    if (!adaptive_enabled() || fg_render_period()) return;
+    if (!adaptive_enabled() || fg_render_period() || dm_vi_vsync_hz()) return;
     // A long frame in which the replay and the GPU did next to nothing is a load (a loading screen, the game reading files on its main thread), not a frame the
     // rate could fit: it is not judged. Hades II's room changes gave ~10 frames of 28-680 ms with 0.3-0.4 ms of GPU work, the rate stepped down to 40 fps,
     // and each fight began at 40 until it climbed back 4 s later

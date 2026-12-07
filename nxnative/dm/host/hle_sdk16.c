@@ -331,13 +331,21 @@ HLE_FORCE("_ZN2nn3nfp29StartNicknameAndOwnerSettingsEPNS0_12DeviceHandleEPbPNS0_
 // against the screen's vsyncs, two in some display-link ticks and none in others (iPhone: about one tick in seven, a stutter the frame-rate counter showed as 50 to 60)
 void dm_host_helper_qos(qos_class_t q);   // hle_thread.c
 __attribute__((weak)) int mtl_link_wait_vsync(uint64_t *seen, uint64_t timeout_ns) { (void)seen; (void)timeout_ns; return 0; }   // nvn_mtl.m
+__attribute__((weak)) int dm_vi_vsync_hz(void) { return 0; }   // Android's independent game FPS limiter
 static void *vsync_thread(void *ev) {
     dm_host_helper_qos(QOS_CLASS_USER_INTERACTIVE);   // the game paces frames on this event
     const char *e = getenv("DM_VSYNC_HZ"); double hz = e ? atof(e) : 60.0; if (hz <= 0) hz = 60.0;
-    LOG("vi::GetDisplayVsyncEvent: %p using %s%g Hz timer", ev, e ? "" : "the display link or a ", hz);
-    uint64_t period = (uint64_t)(1e9 / hz), next = now_ns() + period, seen = 0;
+    uint64_t period = 0, next = 0, seen = 0;
     for (;;) {
-        if (!e && mtl_link_wait_vsync(&seen, 2 * period)) { hle_signal_system_event(ev); next = now_ns() + period; continue; }
+        int selected = e ? 0 : dm_vi_vsync_hz();
+        double timer_hz = selected ? selected : hz;
+        uint64_t wanted = (uint64_t)(1e9 / timer_hz);
+        if (wanted != period) {
+            period = wanted;
+            next = now_ns() + period;
+            LOG("vi::GetDisplayVsyncEvent: %p using %s%g Hz timer", ev, e || selected ? "" : "the display link or a ", timer_hz);
+        }
+        if (!e && !selected && mtl_link_wait_vsync(&seen, 2 * period)) { hle_signal_system_event(ev); next = now_ns() + period; continue; }
         uint64_t t = now_ns(); if (next > t) { struct timespec ts = {(time_t)((next - t) / 1000000000ull), (long)((next - t) % 1000000000ull)}; nanosleep(&ts, NULL); }
         hle_signal_system_event(ev); next += period; if (now_ns() > next + 4 * period) next = now_ns() + period;   // do not try to catch up when far behind
     }

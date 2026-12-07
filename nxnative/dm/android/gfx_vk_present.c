@@ -130,8 +130,8 @@ __attribute__((weak)) int dm_fps_opts(void) { return FPSO_DEFAULT; }   // front_
 __attribute__((weak)) int dm_menu_external_size_available(void) { return 0; }
 __attribute__((weak)) int dm_overlay_fps(void) { return 0; }   // front_android.c: the pause menu's Show FPS
 __attribute__((weak)) int dm_framegen_enabled(void) { return 0; }
-__attribute__((weak)) int dm_framegen_target(void) { return 0; }
-__attribute__((weak)) void dm_framegen_window_mode(int uncapped) { (void)uncapped; }
+__attribute__((weak)) int dm_framegen_target(void) { return 60; }
+__attribute__((weak)) void dm_fps_window_mode(int hz) { (void)hz; }
 void dm_perf_framegen_rate(int fps);
 __attribute__((weak)) int dm_game_held(void) { return 0; }
 __attribute__((weak)) int dm_overlay_sr(void) { return 0; }   // front_android.c: the pause menu's Super resolution (settings.txt sr=)
@@ -489,7 +489,7 @@ static const char *ovm_label(int it) {
 #else
     case OVM_FRAMEGEN: return TR("Frame generation", "帧生成");
 #endif
-    case OVM_FG_TARGET: return TR("Target FPS", "目标帧率");
+    case OVM_FG_TARGET: return TR("FPS limit", "帧率上限");
     case OVM_DRIVER: return TR("Vulkan driver", "Vulkan 驱动");
     case OVM_FG_IMPORT: return "Lossless.dll";
     case OVM_ZONE: return TR("Stick area", "摇杆区域");
@@ -568,7 +568,7 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                      : ovm_segs(i) ? ovm_segs(i) * (ovm_seg_w(i, is) + sh)
                      : btn ? cv_text_w(btn, is) + 2 * sh
                      : sw + gap + fmaxf(cv_text_w(TR("ON", "开"), is), cv_text_w(TR("OFF", "关"), is));
-            if (ov_menu_fg_choice(i)) cw = 2 * ov_menu_fg_choice_width(r);
+            if (ov_menu_fg_choice(i)) cw = OVM_FPS_CHOICES * ov_menu_fg_choice_width(r);
             need = fmaxf(need, i == OVM_OPACITY ? fmaxf(lw / 0.38f, cv_text_w("80%", is) / 0.14f)
                               : i == OVM_SHARP   ? fmaxf(lw / 0.38f, cv_text_w("100%", is) / 0.14f)
                               : lw + gap + cw + rh * 0.3f);
@@ -655,16 +655,16 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
             cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
             for (int k = 0; k < n; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(ovm_seg(it, k), is)) / 2, cy, ovm_seg(it, k), is, k == cur ? C_WHITE : C_DIM);
         } else if (ov_menu_fg_choice(it)) {
-            const char *seg[] = {"60 FPS", TR("No limit", "不限")};
-            int cur = st >> OVM_FG_UNCAPPED_BIT & 1;
+            const char *seg[] = {"60 FPS", "90 FPS", TR("No limit", "不限")};
+            int cur = st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
             float hh = rh * 0.46f;
             float segw = ov_menu_fg_choice_width(r);
-            float x0 = x1 - 2 * segw;
+            float x0 = x1 - OVM_FPS_CHOICES * segw;
             cv_rrect(target, x0, cy - hh / 2, x1, cy + hh / 2, hh / 2, C_OFF);
             cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
             int ts = is;
-            while (ts > 1 && fmaxf(cv_text_w(seg[0], ts), cv_text_w(seg[1], ts)) > segw - sh) ts--;
-            for (int k = 0; k < 2; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(seg[k], ts)) / 2, cy, seg[k], ts,
+            while (ts > 1 && fmaxf(fmaxf(cv_text_w(seg[0], ts), cv_text_w(seg[1], ts)), cv_text_w(seg[2], ts)) > segw - sh) ts--;
+            for (int k = 0; k < OVM_FPS_CHOICES; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(seg[k], ts)) / 2, cy, seg[k], ts,
                                                k == cur ? C_WHITE : C_DIM);
         } else {   // a switch
             int bit = it == OVM_OVERLAY ? 0 : it == OVM_RUMBLE ? 1 : it == OVM_FRAMEGEN ? OVM_FRAMEGEN_BIT : it == OVM_SR ? 9 : 3;
@@ -1979,12 +1979,13 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
 
 // Both regular presents and pause-menu redraws observe DLL availability and menu changes.
 static int poll_framegen(uint64_t now_ns) {
-    static int was_uncapped;
+    static int requested_hz;
     int changed = vk_lsfg_poll(now_ns);
-    int uncapped = dm_framegen_enabled() && dm_framegen_target() == 0;
-    if (uncapped != was_uncapped) {
-        dm_framegen_window_mode(uncapped);
-        was_uncapped = uncapped;
+    int limit = dm_framegen_target();
+    int hz = limit == 60 ? 0 : limit ? limit : 120;
+    if (hz != requested_hz) {
+        dm_fps_window_mode(hz);
+        requested_hz = hz;
     }
     return changed;
 }
@@ -2019,13 +2020,17 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     // A title with a patched frame step manages its own game clock in whole
     // guest vsyncs. Pace the display and interpolate its frames as they arrive.
     dm_perf_framegen_rate(eligible && goal && !dm_fps_state ? output_fps : 0);
-    if (ready_ns) {
+    int limit = dm_framegen_target();
+    if (ready_ns || limit != 60) {
         double vote = period > 0 ? period : 1.0 / 60;
         static int game_rate = -1; static uint64_t game_rate_at;
         if (game_rate < 0 || ticket - game_rate_at >= 60) { game_rate = dm_pacing_window_game_rate(); game_rate_at = ticket; }
         if (game_rate) { int nvn_game_fps(void); int gf = nvn_game_fps(); if (gf > 0 && 1.0 / gf < vote) vote = 1.0 / gf; }
-        // A 60 fps game needs a 120 Hz mode for midpoints; voting only 60 Hz left interpolation permanently ineligible.
-        window_rate(wants_fg && goal ? 1.0 / goal : eligible ? fmin(vote * 0.5, 1.0 / 60) : vote, ticket);
+        // A high-rate mode can be used without LSFG. With LSFG on, it also
+        // leaves enough refresh slots for additional frames.
+        if (limit == 90 || (wants_fg && goal)) vote = 1.0 / limit;
+        else if (!limit) vote = 1.0 / 120;
+        window_rate(vote, ticket);
     }
     uint64_t sample = eligible && docked == was_docked ? ready_ns : 0;
     double step = framegen_frame_step(&g_fg_cadence, sample, refresh_ns, queued);
@@ -2202,7 +2207,12 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
         if (sync && im) {
             pthread_mutex_lock(&g_present_mu);
             if (swap_make()) {
-                if (ready_ns) window_rate(period > 0 ? period : 1.0 / 60, n);
+                poll_framegen(mono_ns());
+                int limit = dm_framegen_target();
+                if (ready_ns || limit != 60) {
+                    double vote = limit == 90 ? 1.0 / 90 : !limit ? 1.0 / 120 : period > 0 ? period : 1.0 / 60;
+                    window_rate(vote, n);
+                }
                 present_window(im, crop, period, n, PRESENT_REAL);
             }
             pthread_mutex_unlock(&g_present_mu);

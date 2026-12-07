@@ -16,25 +16,25 @@ public class GameActivity extends NativeActivity {
     // The native input thread hands the paused game to the Android UI thread.
     private void showPauseMenu() { runOnUiThread(pauseMenu::refresh); }
 
-    private boolean uncappedFrameGeneration;
+    private int preferredGameRefreshRate;
 
-    // Called by the Vulkan presenter when the effective frame-generation setting changes.
-    private void setUncappedFrameGeneration(boolean enabled) {
+    // Called by the Vulkan presenter when the selected FPS limit changes.
+    private void setPreferredGameRefreshRate(int hz) {
         runOnUiThread(() -> {
-            uncappedFrameGeneration = enabled;
+            preferredGameRefreshRate = hz;
             updateDisplayMode();
         });
     }
 
     private void updateDisplayMode() {
         int preferredModeId = 0;
-        if (uncappedFrameGeneration) {
+        if (preferredGameRefreshRate > 0) {
             Display display = getWindowManager().getDefaultDisplay();
             Display.Mode current = display.getMode();
             for (Display.Mode mode : display.getSupportedModes()) {
                 if (mode.getPhysicalWidth() == current.getPhysicalWidth()
                         && mode.getPhysicalHeight() == current.getPhysicalHeight()
-                        && Math.abs(mode.getRefreshRate() - 120f) < 0.5f) {
+                        && Math.abs(mode.getRefreshRate() - preferredGameRefreshRate) < 0.5f) {
                     preferredModeId = mode.getModeId();
                     break;
                 }
