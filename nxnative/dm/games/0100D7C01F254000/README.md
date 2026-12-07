@@ -28,6 +28,8 @@ The profile registers update 1.0.2 (`v131072`). The device run included all six 
 
 The port targets 30 FPS at a 1280×720 handheld output. On the Xiaomi 15, a DQ II Moonahan sample presented 30.00 FPS across 502 frame intervals. A 55-second DQ I overworld and battle-transition sample averaged 28.88 FPS across 1,361 sampled intervals. Both samples had a p99 interval of 49.41 ms.
 
+On an OPPO PMA110 (X9U, Adreno 840, Turnip 27.0.0-devel `2648b2059f`), update 1.0.2 reached 60 and 90 native FPS at the corresponding menu limits during startup. With **No limit**, the port requested 144 Hz and Android selected 120 Hz. The CRIWARE logo showed 120 native FPS (median frame time 8.32–8.33 ms). With 2× frame generation, a five-second sample measured 60.0 real and 119.9 total FPS on display.
+
 ## Tested devices
 
 | Device | GPU | Vulkan driver | Game version | nx2android | Result |

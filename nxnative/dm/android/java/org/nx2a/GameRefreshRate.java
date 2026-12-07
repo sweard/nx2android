@@ -20,8 +20,9 @@ final class GameRefreshRate {
             }
         }
         WindowManager.LayoutParams attrs = window.getAttributes();
-        if (attrs.preferredDisplayModeId != preferredModeId) {
+        if (attrs.preferredDisplayModeId != preferredModeId || attrs.preferredRefreshRate != hz) {
             attrs.preferredDisplayModeId = preferredModeId;
+            attrs.preferredRefreshRate = hz;
             window.setAttributes(attrs);
         }
     }

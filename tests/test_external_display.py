@@ -15,7 +15,7 @@ STUBS = {
     'android/os/Looper.java': '''package android.os; public class Looper { public static Looper getMainLooper() { return new Looper(); } }''',
     'android/os/Handler.java': '''package android.os; public class Handler { public Handler(Looper l) {} }''',
     'android/graphics/Point.java': '''package android.graphics; public class Point { public int x,y; }''',
-    'android/view/Display.java': '''package android.view; public class Display { public static final int INVALID_DISPLAY=-1; private final int id; public Display(int i) { id=i; } public int getDisplayId() { return id; } public void getRealSize(android.graphics.Point p) { p.x=1920;p.y=1080; } }''',
+    'android/view/Display.java': '''package android.view; public class Display { public static final int INVALID_DISPLAY=-1; private final int id; public Display(int i) { id=i; } public int getDisplayId() { return id; } public float hz=60; public float getRefreshRate() { return hz; } public void getRealSize(android.graphics.Point p) { p.x=1920;p.y=1080; } }''',
     'android/view/Surface.java': '''package android.view; public class Surface {}''',
     'android/view/SurfaceHolder.java': '''package android.view; public interface SurfaceHolder { Surface getSurface(); void addCallback(Callback c); void setFixedSize(int w,int h); void setSizeFromLayout(); interface Callback { void surfaceCreated(SurfaceHolder h); void surfaceChanged(SurfaceHolder h,int format,int w,int height); void surfaceDestroyed(SurfaceHolder h); } }''',
     'android/view/SurfaceView.java': '''package android.view; public class SurfaceView { public static Holder last; public SurfaceView(android.content.Context c) { last=new Holder(); } public SurfaceHolder getHolder(){ return last; } public static class Holder implements SurfaceHolder { public Callback cb; public int w,h; public final Surface surface=new Surface(); public Surface getSurface(){return surface;} public void addCallback(Callback c){cb=c;} public void setFixedSize(int w,int h){this.w=w;this.h=h;} public void setSizeFromLayout(){w=h=0;} } }''',
@@ -24,10 +24,13 @@ STUBS = {
     'Check.java': '''import org.nx2a.ExternalDisplay; import android.app.*; import android.view.*;
 public class Check {
  public static void main(String[] args) {
-  Activity a=new Activity(); int[] events={0,0};
-  ExternalDisplay d=new ExternalDisplay(a,new ExternalDisplay.Listener(){public void surfaceChanged(Surface s,int w,int h){if(w!=1920||h!=1080)throw new AssertionError();events[0]++;} public void surfaceLost(){events[1]++;}});
+  Activity a=new Activity(); int[] events={0,0,0};
+  ExternalDisplay d=new ExternalDisplay(a,new ExternalDisplay.Listener(){public void surfaceChanged(Surface s,int w,int h){if(w!=1920||h!=1080)throw new AssertionError();events[0]++;} public void outputRefreshChanged(float hz){events[2]=(int)hz;} public void surfaceLost(){events[1]++;}});
   d.start(); d.start(); if(a.manager.registrations!=1)throw new AssertionError("register");
   a.manager.displays=new Display[]{new Display(7)}; d.onDisplayAdded(7); SurfaceView.Holder old=SurfaceView.last; old.cb.surfaceChanged(old,0,1920,1080);
+  if(events[2]!=60)throw new AssertionError("initial external refresh");
+  a.manager.displays[0].hz=90; d.onDisplayChanged(7);
+  if(events[2]!=90||events[0]!=1)throw new AssertionError("mode change must not replace the surface");
   a.manager.displays=new Display[]{new Display(8)}; d.onDisplayRemoved(7); if(events[1]!=1)throw new AssertionError("detach");
   old.cb.surfaceChanged(old,0,1920,1080); old.cb.surfaceDestroyed(old); if(events[0]!=1||events[1]!=1)throw new AssertionError("stale callback");
   SurfaceView.Holder fresh=SurfaceView.last; fresh.cb.surfaceChanged(fresh,0,1920,1080); d.stop(); d.stop();
@@ -40,7 +43,7 @@ public class CanvasCheck {
  public static void main(String[] args) throws Exception {
   Activity a=new Activity(); a.root=java.nio.file.Files.createTempDirectory("canvas").toFile();
   a.manager.displays=new Display[]{new Display(7)};
-  ExternalDisplay d=new ExternalDisplay(a,new ExternalDisplay.Listener(){public void surfaceChanged(Surface s,int w,int h){} public void surfaceLost(){}});
+  ExternalDisplay d=new ExternalDisplay(a,new ExternalDisplay.Listener(){public void surfaceChanged(Surface s,int w,int h){} public void outputRefreshChanged(float hz){} public void surfaceLost(){}});
   d.start(); if(SurfaceView.last.w!=0)throw new AssertionError("auto");
   if(!ExternalDisplay.writeCanvas(a,"1280x720"))throw new AssertionError("write"); d.applyCanvas();
   if(SurfaceView.last.w!=1280||SurfaceView.last.h!=720)throw new AssertionError("live");

@@ -114,7 +114,15 @@ int main(int argc, char **argv) {
     dm_perf_framegen_rate(120);
     assert(dm_present_period_adapt(33333333) == 16666667 && dm_vi_vsync_hz() == 60);
     dm_perf_framegen_rate(0);
-    assert(dm_present_period_adapt(16666667) == 0 && g_game_period == 8333333);
+    assert(dm_present_period_adapt(0) == 16666667);  // bounded even before Android reports its mode
+    dm_perf_display_period(6944444);
+    assert(dm_present_period_adapt(16666667) == 6944444 && dm_vi_vsync_hz() == 144);
+    dm_perf_display_period(16683350);  // attach a 59.94 Hz output
+    assert(dm_present_period_adapt(0) == 16683350 && dm_vi_vsync_hz() == 60);
+    dm_perf_framegen_rate(60);
+    assert(dm_present_period_adapt(16666667) == 33366700 && dm_vi_vsync_hz() == 30);
+    dm_perf_framegen_rate(0);
+    dm_perf_display_period(0);
     g_fps_pin = 1;
     assert(dm_vi_vsync_hz() == 0 && dm_present_period_adapt(16666667) == 16666667);
     return 0;

@@ -126,6 +126,14 @@ AAssetManager *dm_front_assets(void) { return g_act ? g_act->assetManager : NULL
 static pthread_mutex_t g_win_mu = PTHREAD_MUTEX_INITIALIZER;
 static ANativeWindow *g_win, *g_external_win;
 static _Atomic int g_external_active;
+static _Atomic uint64_t g_external_refresh_ns;
+static uint64_t refresh_period_ns(float hz) {
+    return hz >= 20 && hz <= 1000 ? (uint64_t)(1e9 / hz + 0.5) : 0;
+}
+JNIEXPORT void JNICALL Java_org_nx2a_ExternalActivity_externalRefreshRate(JNIEnv *env, jclass cls, jfloat hz) {
+    (void)env; (void)cls;
+    atomic_store(&g_external_refresh_ns, refresh_period_ns(hz));
+}
 static _Atomic unsigned g_external_epoch;
 static _Atomic uint64_t g_ext_buttons, g_ext_presses;
 static _Atomic int g_ext_lx, g_ext_ly, g_ext_rx, g_ext_ry, g_ext_menu;
@@ -1675,10 +1683,11 @@ static void shake_sensor(int on) {
     if (g_gyro) { if (on) ASensorEventQueue_registerSensor(g_sq, g_gyro, 5000, 0); else ASensorEventQueue_disableSensor(g_sq, g_gyro); }
 }
 static JNIEnv *g_ienv; static jobject g_display; static jmethodID g_mRotation, g_mRefreshRate;   // the input thread's JNI: Display rotation and refresh
-static _Atomic uint64_t g_display_refresh_ns;
+static jmethodID g_mMode, g_mModes, g_mWidth, g_mHeight, g_mModeHz;
+static _Atomic uint64_t g_display_refresh_ns, g_phone_max_period_ns;
 static _Atomic int g_refresh_requested;
-uint64_t dm_display_refresh_ns(void) {
-    // Serialized by the presenter. Only active frame generation without a driver clock asks.
+static void request_display_sample(void) {
+    // Serialized by the presenter. JNI display queries run on the input thread.
     static int64_t next;
     int64_t now = mono_ns();
     ALooper *looper = atomic_load(&g_ilooper);
@@ -1686,6 +1695,14 @@ uint64_t dm_display_refresh_ns(void) {
         next = now + 250000000;
         if (!atomic_exchange(&g_refresh_requested, 1)) ALooper_wake(looper);
     }
+}
+uint64_t dm_phone_max_period_ns(void) {
+    request_display_sample();
+    return atomic_load(&g_phone_max_period_ns);
+}
+uint64_t dm_display_refresh_ns(void) {
+    if (dm_external_active()) return atomic_load(&g_external_refresh_ns);
+    request_display_sample();
     return atomic_load(&g_display_refresh_ns);
 }
 static int g_rot;   // the display's rotation, Surface.ROTATION_0..270 = 0..3
@@ -1699,12 +1716,43 @@ static void rotation_start(void) {
     jobject d = (*E)->CallObjectMethod(E, wm, mDisp); g_mRotation = (*E)->GetMethodID(E, cD, "getRotation", "()I"); if (jx(E) || !d || !g_mRotation) return;
     g_display = (*E)->NewGlobalRef(E, d); g_ienv = E;
     g_mRefreshRate = (*E)->GetMethodID(E, cD, "getRefreshRate", "()F"); jx(E);
+    g_mMode = (*E)->GetMethodID(E, cD, "getMode", "()Landroid/view/Display$Mode;");
+    g_mModes = (*E)->GetMethodID(E, cD, "getSupportedModes", "()[Landroid/view/Display$Mode;");
+    jclass mode = (*E)->FindClass(E, "android/view/Display$Mode");
+    if (!jx(E) && mode) {
+        g_mWidth = (*E)->GetMethodID(E, mode, "getPhysicalWidth", "()I");
+        g_mHeight = (*E)->GetMethodID(E, mode, "getPhysicalHeight", "()I");
+        g_mModeHz = (*E)->GetMethodID(E, mode, "getRefreshRate", "()F"); jx(E);
+    }
+}
+static uint64_t phone_max_period(JNIEnv *e, uint64_t current) {
+    if (!g_mMode || !g_mModes || !g_mWidth || !g_mHeight || !g_mModeHz) return current;
+    if ((*e)->PushLocalFrame(e, 8) < 0) { jx(e); return current; }
+    jobject mode = (*e)->CallObjectMethod(e, g_display, g_mMode);
+    if (!jx(e) && mode) {
+        int w = (*e)->CallIntMethod(e, mode, g_mWidth), h = (*e)->CallIntMethod(e, mode, g_mHeight);
+        jobjectArray modes = (*e)->CallObjectMethod(e, g_display, g_mModes);
+        int n = !jx(e) && modes ? (*e)->GetArrayLength(e, modes) : 0;
+        for (int i = 0; i < n; i++) {
+            jobject m = (*e)->GetObjectArrayElement(e, modes, i);
+            if (!m) break;
+            if ((*e)->CallIntMethod(e, m, g_mWidth) == w && (*e)->CallIntMethod(e, m, g_mHeight) == h) {
+                uint64_t ns = refresh_period_ns((*e)->CallFloatMethod(e, m, g_mModeHz));
+                if (ns && (!current || ns < current)) current = ns;
+            }
+            (*e)->DeleteLocalRef(e, m);
+        }
+    }
+    jx(e); (*e)->PopLocalFrame(e, NULL);
+    return current;
 }
 static void display_refresh_sample(void) {
     uint64_t period = 0;
     if (g_display && g_mRefreshRate) {
         float hz = (*g_ienv)->CallFloatMethod(g_ienv, g_display, g_mRefreshRate);
-        if (!jx(g_ienv) && hz >= 20 && hz <= 1000) period = (uint64_t)(1e9 / hz);
+        if (!jx(g_ienv)) period = refresh_period_ns(hz);
+        if (!dm_framegen_target())
+            atomic_store(&g_phone_max_period_ns, phone_max_period(g_ienv, period));
     }
     atomic_store(&g_display_refresh_ns, period);
 }

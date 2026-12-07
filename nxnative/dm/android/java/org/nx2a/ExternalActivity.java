@@ -40,6 +40,11 @@ import java.io.IOException;
 public class ExternalActivity extends NativeActivity implements ExternalDisplay.Listener {
     static { System.loadLibrary("dmhost"); }
     private static native void externalSurface(Surface surface);
+    private static native void externalRefreshRate(float hz);
+    @Override public void outputRefreshChanged(float hz) {
+        externalRefreshRate(hz);
+        applyGameRefreshRate();
+    }
     private static native void externalInput(long buttons, int lx, int ly, int rx, int ry, boolean menu);
     private static native void externalAudio(int deviceId);
     private static native int externalAudioSelected();
@@ -71,7 +76,9 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
 
     private void applyGameRefreshRate() {
         android.app.Presentation output = external == null ? null : external.currentPresentation();
-        GameRefreshRate.apply(output == null ? getWindow() : output.getWindow(), preferredGameRefreshRate);
+        GameRefreshRate.apply(getWindow(), preferredGameRefreshRate);
+        if (output != null) GameRefreshRate.apply(output.getWindow(), preferredGameRefreshRate);
+        if (phonePad != null && phonePad.isShowing()) GameRefreshRate.apply(phonePad.getWindow(), preferredGameRefreshRate);
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -124,9 +131,9 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
         super.onPause();
     }
     @Override public void surfaceChanged(Surface surface, int width, int height) {
-        applyGameRefreshRate();
         externalSurface(surface);
         if (!phonePad.isShowing()) phonePad.show();
+        applyGameRefreshRate();
         phonePad.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         phonePad.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         android.util.Log.i("nx2a-dual", "external surface " + width + "x" + height + "; phone pad shown");

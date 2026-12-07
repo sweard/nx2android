@@ -135,6 +135,8 @@ __attribute__((weak)) int dm_framegen_enabled(void) { return 0; }
 __attribute__((weak)) int dm_framegen_target(void) { return 60; }
 __attribute__((weak)) void dm_fps_window_mode(int hz) { (void)hz; }
 void dm_perf_framegen_rate(int fps);
+void dm_perf_display_period(uint64_t period);
+__attribute__((weak)) uint64_t dm_phone_max_period_ns(void) { return 0; }
 __attribute__((weak)) int dm_game_held(void) { return 0; }
 __attribute__((weak)) int dm_overlay_sr(void) { return 0; }   // front_android.c: the pause menu's Super resolution (settings.txt sr=)
 __attribute__((weak)) int dm_overlay_sharp(void) { return 0; }   // front_android.c: and its Sharpness (settings.txt sharpness=, percent)
@@ -1921,7 +1923,7 @@ static void shot(vkimg_t *im, const int crop[4], uint64_t n) {
     VKLOG("frame %llu written to %s (%ux%u)", (unsigned long long)n, path, w, h);
 }
 static pthread_mutex_t g_present_mu = PTHREAD_MUTEX_INITIALIZER;   // the swapchain against the window going away (vk_window_lost, on the main thread)
-void vk_window_lost(void) { pthread_mutex_lock(&g_present_mu); swap_destroy(); g_win = NULL; dm_perf_framegen_rate(0); pthread_mutex_unlock(&g_present_mu); }
+void vk_window_lost(void) { pthread_mutex_lock(&g_present_mu); swap_destroy(); g_win = NULL; dm_perf_display_period(0); dm_perf_framegen_rate(0); pthread_mutex_unlock(&g_present_mu); }
 
 static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint64_t refresh_ns, uint64_t pair_ns) {
     static int was_measured = -1;
@@ -1969,7 +1971,8 @@ static int poll_framegen(uint64_t now_ns) {
     static int requested_hz;
     int changed = vk_lsfg_poll(now_ns);
     int limit = dm_framegen_target();
-    int hz = limit ? limit : 120;
+    int hz = limit ? limit : framegen_output_rate(0, dm_phone_max_period_ns());
+    if (!hz) hz = 60;
     if (hz != requested_hz) {
         dm_fps_window_mode(hz);
         requested_hz = hz;
@@ -1990,12 +1993,22 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     uint64_t poll_ns = mono_ns();
     if (poll_framegen(poll_ns)) g_fg_sample_ns = 0;
     const char *pace = getenv("DM_VK_PACE"); g_pace_on = !(pace && !atoi(pace));
-    int enabled = dm_framegen_enabled(), goal = enabled ? dm_framegen_target() : 0;
+    int enabled = dm_framegen_enabled(), goal = dm_framegen_target();
     int held = dm_game_held() || dm_menu_state() >= 0;
     int wants_fg = ready_ns && g_pace_on && enabled && !movie && !held;
-    uint64_t refresh_ns = framegen_display_clock() ? g_refresh_ns :
-                          (wants_fg && !dm_external_active() ? dm_display_refresh_ns() : 0);
-    int output_fps = wants_fg ? framegen_output_rate(goal, refresh_ns) : 0;
+    int external = dm_external_active();
+    int driver_clock = framegen_display_clock();
+    uint64_t platform_ns = !goal || external || (wants_fg && !driver_clock) ? dm_display_refresh_ns() : 0;
+    uint64_t refresh_ns = driver_clock ? g_refresh_ns : platform_ns;
+    // The driver's presentation clock can run slightly faster than the active Android mode.
+    uint64_t ceiling_ns = refresh_ns > platform_ns ? refresh_ns : platform_ns;
+    if (!goal) {
+        uint64_t phone = dm_phone_max_period_ns();
+        if (phone > ceiling_ns) ceiling_ns = phone;
+        if (!refresh_ns && ceiling_ns < 16666667) ceiling_ns = 16666667;
+    }
+    dm_perf_display_period(!goal || external ? ceiling_ns : 0);
+    int output_fps = wants_fg && refresh_ns ? framegen_output_rate(goal, ceiling_ns) : 0;
     static int last_goal, last_output, setup_errors;
     static uint64_t retry_at;
     if (goal != last_goal || output_fps != last_output) {

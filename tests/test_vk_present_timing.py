@@ -88,6 +88,9 @@ static struct { int has_dtiming; } V;
 static uint64_t g_pace_anchor, g_refresh_ns, g_fg_sample_ns, g_fg_cpu_present_ns;
 static uint64_t platform_refresh = 16666667;
 static int refresh_queries, external;
+static uint64_t phone_period = 8333333, display_period;
+static uint64_t dm_phone_max_period_ns(void) { return phone_period; }
+static void dm_perf_display_period(uint64_t ns) { display_period = ns; }
 static double window_vote, real_period;
 static int g_pace_on = 1, held, menu = -1, captures, followups, histories, forgets, goal, usable_rate, fail_setup;
 static _Atomic int g_set_framegen = 1;
@@ -161,7 +164,10 @@ int main(void) {
     g_pace_anchor = 0; run_frames(); assert(captures == 0);       // unknown refresh: no guess
     assert(last_outcome == FG_NO_REFRESH && refresh_queries > 0);
     refresh_queries = 0;
-    external = 1; run_frames(); assert(captures == 0); external = 0;
+    external = 1; run_frames(); assert(captures == 0);
+    platform_refresh = 16666667; run_frames();
+    assert(captures > 0 && usable_rate == 60 && display_period == 16666667);
+    external = 0; refresh_queries = 0;
     present_game_frame(NULL, NULL, 1.0/30, 9, 0, 0);
     uint32_t movie_state[2] = {0, 1}; dm_fps_state = (uint8_t *)movie_state;
     run_frames(); assert(captures == 0 && last_outcome == FG_MOVIE); dm_fps_state = NULL;
@@ -169,7 +175,7 @@ int main(void) {
     g_set_framegen = 1; goal = 0; held = 1; run_frames(); assert(captures == 0);
     held = 0; menu = 0; run_frames(); assert(captures == 0);
     menu = -1; setenv("DM_VK_PACE", "0", 1); run_frames(); assert(captures == 0);
-    assert(!refresh_queries);
+    assert(refresh_queries > 0);  // No limit still tracks the output while interpolation is off
     unsetenv("DM_VK_PACE"); run_frames(); assert(captures > 0 && refresh_queries > 0);
     retry_pending = 1; run_frames(); assert(captures == 0 && real_period == 1.0/30 && usable_rate == 0);
     assert(last_outcome == FG_SETUP_FAILED);
@@ -190,6 +196,17 @@ int main(void) {
     for (int i = 1; i <= 8; ++i) present_game_frame(NULL, NULL, 1.0/60, i, 3000000000ull + i * 16666667ull, 0);
     assert(usable_rate == 120 && captures == 4 && captures == followups);
     assert(fabs(window_vote - 1.0/120) < 1e-9);  // no cap: 60 -> 120 when the display permits it
+    // The phone supplies the vote even if the external screen is faster or slower.
+    external = 1; phone_period = 11111111; platform_refresh = 6944444;
+    run_frames(); assert(preferred_hz == 90 && usable_rate == 90 && display_period == phone_period);
+    platform_refresh = 16666667; run_frames();
+    assert(preferred_hz == 90 && usable_rate == 60 && display_period == platform_refresh);
+    g_set_framegen = 0; run_frames();
+    assert(preferred_hz == 90 && !usable_rate && display_period == platform_refresh);
+    phone_period = 6944444; run_frames(); assert(preferred_hz == 144 && display_period == platform_refresh);
+    g_pace_anchor = 1; g_refresh_ns = 8293000; platform_refresh = 8333333;
+    run_frames(); assert(display_period == 8333333);  // a fast driver clock cannot raise the physical cap
+    g_pace_anchor = 0; external = 0; phone_period = 8333333; g_set_framegen = 1;
     // An uncapped 40 fps producer on a 60 Hz display gets twenty midpoints per
     // second, while the producer converges to half the usable refresh.
     platform_refresh = 16666667; captures = followups = histories = 0;

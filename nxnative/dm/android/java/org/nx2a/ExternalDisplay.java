@@ -22,6 +22,7 @@ public final class ExternalDisplay implements DisplayManager.DisplayListener {
     public interface Listener {
         void surfaceChanged(Surface surface, int width, int height);
         void surfaceLost();
+        void outputRefreshChanged(float hz);
     }
 
     private final Activity activity;
@@ -81,6 +82,7 @@ public final class ExternalDisplay implements DisplayManager.DisplayListener {
             @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
                 if (presentation != next || !active) return;
                 surfaceLive = true;
+                listener.outputRefreshChanged(next.getDisplay().getRefreshRate());
                 listener.surfaceChanged(holder.getSurface(), width, height);
             }
             @Override public void surfaceDestroyed(SurfaceHolder holder) {
@@ -147,5 +149,9 @@ public final class ExternalDisplay implements DisplayManager.DisplayListener {
 
     @Override public void onDisplayAdded(int id) { update(); }
     @Override public void onDisplayRemoved(int id) { update(); }
-    @Override public void onDisplayChanged(int id) { update(); }
+    @Override public void onDisplayChanged(int id) {
+        update();
+        if (surfaceLive && displayId == id)
+            listener.outputRefreshChanged(presentation.getDisplay().getRefreshRate());
+    }
 }

@@ -291,6 +291,8 @@ static _Atomic int g_android_game_mode, g_game_mode_performance;
 static _Atomic int g_game_paces;   // the game runs its own 60/30 controller: the governor went back to the top step and takes no more steps (adapt_frame)
 static _Atomic int g_fps_pin = -1;
 static _Atomic int g_fg_display_fps;
+static _Atomic uint64_t g_display_period;
+void dm_perf_display_period(uint64_t period) { atomic_store(&g_display_period, period); }
 void dm_perf_framegen_rate(int fps) { atomic_store(&g_fg_display_fps, fps); }   // the Vulkan present thread publishes the usable display rate
 void dm_perf_game_mode(int mode) { atomic_store(&g_android_game_mode, mode); }   // main-thread onResume; policy changes stay on the presenting thread
 static int adaptive_enabled(void) {
@@ -342,11 +344,18 @@ static uint64_t fg_render_period(void) {
     int fps = atomic_load(&g_fg_display_fps);
     return fps > 0 && fps_pin() < 0 ? (2000000000ull + fps - 1) / (uint64_t)fps : 0;
 }
+static uint64_t menu_render_period(int limit, uint64_t fg_period) {
+    uint64_t period = atomic_load(&g_display_period);
+    uint64_t selected = fg_period ? fg_period : limit > 0 ? 1000000000ull / (unsigned)limit : 0;
+    if (fg_period) period *= 2;   // two output slots per real frame, including fractional refresh rates
+    if (period > selected) return period;
+    return selected ? selected : 16666667;
+}
 int dm_vi_vsync_hz(void) {
     int limit = dm_menu_pacing_hz();
     if (limit < 0 || fps_pin() >= 0) return 0;
-    int output = atomic_load(&g_fg_display_fps);
-    return output > 0 ? (output + 1) / 2 : limit ? limit : 120;
+    uint64_t period = menu_render_period(limit, fg_render_period());
+    return (int)((1000000000ull + period / 2) / period);
 }
 static int64_t g_period_now;   // the period dm_present_period_adapt last returned (the game's, or the adaptive step's when longer), ns
 double dm_perf_period_ms(void) { int64_t p = __atomic_load_n(&g_period_now, __ATOMIC_RELAXED); return p > 0 ? (double)p / 1e6 : 0; }   // the frame-time graph's target (gfx_vk_present.c); 0: not known yet
@@ -354,14 +363,13 @@ static uint64_t period_adapt(uint64_t period);
 uint64_t dm_present_period_adapt(uint64_t period) { uint64_t r = period_adapt(period); __atomic_store_n(&g_period_now, (int64_t)r, __ATOMIC_RELAXED); return r; }
 static uint64_t period_adapt(uint64_t period) {
     g_game_period = period;
-    if (!period) return period;
     int limit = dm_menu_pacing_hz();
     uint64_t fg_period = fg_render_period();
     if (limit >= 0 && fps_pin() < 0) {
         // Replace the guest present interval: games can request two Switch ticks even on a 90 Hz window.
-        g_game_period = fg_period ? fg_period : 1000000000ull / (limit ? limit : 120);
-        return fg_period || limit ? g_game_period : 0;
+        return g_game_period = menu_render_period(limit, fg_period);
     }
+    if (!period) return 0;
     // A patched clock may require a longer hold than the selected output budget.
     if (fg_period && period < fg_period) return g_game_period = fg_period;
     if (!adaptive_enabled()) {
