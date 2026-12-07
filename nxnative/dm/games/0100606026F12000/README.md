@@ -21,7 +21,7 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 
 ## Frame rate
 
-- 60 fps.
+- 60 fps by default. For the Asian 1.0.1 release (title ID `0100B8A026F14000`), pass `--mod nxnative/dm/games/0100B8A026F14000/android_fps.pchtxt` to a regular Android port. The [build-specific patch](../0100B8A026F14000/android_fps.pchtxt) clears the cap the game sets at startup. On an OPPO PMA110 (X9U, Adreno 840, Turnip 27.0.0-devel `2648b2059f`, release host with the pacing from `1425b18`), the opening ran at 60 and 90 native fps with those limits and about 120 uncapped. At 90 with 2× frame generation it rendered 45 real frames per second.
 
 ## Tested devices
 

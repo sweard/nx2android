@@ -34,6 +34,7 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 - On a Legion Y700 (2025): the battle map takes about 9 ms of GPU time a frame handheld and 11-13 ms docked (rising as the device warms), the combat scenes about 7 ms handheld, the monastery hall 4-5 ms.
 - No frame shown twice in 20 minutes of battle docked and 10 minutes handheld (before the frame limiter fix: 19 in 20 minutes docked). The game's 60.0 Hz clock and the panel's vsync differ slightly, so about every 11 minutes one frame stays on screen for one vsync instead of two.
 - The anime movies play at their own 30 fps.
+- On an OPPO PMA110 (X9U, system Vulkan driver, 1.2.0), selecting 90 fps without frame generation still gives about 60 native fps. The main loop advances in fixed steps, and its frame-end wait counts whole 60 Hz intervals. In a timed test, changing that wait and feeding elapsed time back into the engine reached 90 native fps, but the title screen started its idle movie roughly 14 seconds early. Keep the existing 60 fps profile for this build.
 
 ## Tested devices
 
