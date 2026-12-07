@@ -19,7 +19,8 @@ class TextureFormatAliases(unittest.TestCase):
         bindings += 'static pthread_mutex_t g_rmu;\n' + function(src, 'static void forget_pool_bindings(const void *pool) {')
         code=code.replace('/* TEXTURE BINDINGS */', bindings)
         code=code.replace('/* DROP POOL */',part('void vk_tex_drop_pool(', '// CPU-written textures'))
-        self.run_c(code)
+        zstd = W/'nxnative/dm/third_party/zstd'
+        self.run_c(code, '-I'+str(zstd), str(zstd/'nx2a_zstd.c'))
 
     def test_packaged_metadata_initialization_and_reinitialization(self):
         src=(W/'nxnative/dm/gfx/nvn/hle_nvn.c').read_text(encoding='utf-8')

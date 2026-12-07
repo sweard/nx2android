@@ -2,6 +2,7 @@
 // The GPU boundary stores one representative byte; this is not a Vulkan device test.
 #include "nvn_obj.h"
 #include "nvn_hmap.h"
+#include "nx2a_zstd.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,12 +46,11 @@ int nvn_ft_written(const tex_t *t) {(void)t;return 0;}
 static int cpu_content_tex(const tex_t *t,const vkfmt_t *f) {(void)t;(void)f;return TEX_CONTENT_NONE;}
 static uint64_t dirty_stamp=1;
 static uint64_t nvn_dirty_now(void) {return dirty_stamp;}
-static uint64_t pkg_hash(const uint8_t *mem,size_t size) {(void)size;return mem[0];}
 static void pkg_upload(vkimg_t *im,const tex_t *t,const vkfmt_t *f,int track_writes) {
     (void)f;uploads++;im->content=t->mem[0];
     if (!track_writes) return;
     im->pkg_seen=im->pkg_stamp=nvn_dirty_now();
-    im->pkg_hash=pkg_hash(t->mem,t->L.size);im->pkg_mem=t->mem;im->pkg_span=t->mem;im->pkg_len=t->L.size;
+    im->pkg_hash=dm_xxh64(t->mem,t->L.size);im->pkg_mem=t->mem;im->pkg_span=t->mem;im->pkg_len=t->L.size;
 }
 static int nvn_sparse_since(const void *pool,uint64_t addr,size_t size,uint64_t gen,uint64_t stamp) {(void)pool;(void)addr;(void)size;(void)gen;(void)stamp;return 0;}
 static int nvn_dirty_since_span(const void *span,const void *mem,size_t size,uint64_t stamp) {(void)span;(void)mem;(void)size;return stamp<dirty_stamp;}
@@ -157,6 +157,18 @@ int main(void) {
     storage[0]=0x63;dirty_stamp++;
     assert(vk_tex_(&plain)==refresh && refresh->content==0x55);
     storage[0]=0x83;
+    // A shared-page write just outside an unaligned texture must preserve GPU contents.
+    // A write to the last byte within the texture must trigger a new upload.
+    reset();
+    pkg.mem=storage+1;pkg.off=1;pkg.L.size=sizeof storage-2;
+    refresh=vk_tex_(&pkg);assert(refresh);
+    refresh->gpu_w=1;refresh->content=0x55;
+    unsigned upload_count=uploads;
+    storage[sizeof storage-1]^=1;dirty_stamp++;
+    assert(vk_tex_(&pkg)==refresh && refresh->content==0x55 && uploads==upload_count);
+    storage[sizeof storage-2]^=1;dirty_stamp++;
+    assert(vk_tex_(&pkg)==refresh && uploads==upload_count+1);
+    storage[sizeof storage-1]=storage[sizeof storage-2]=0;
     // A real differing layout remains different even with equal formats.
     b=a;b.serial=2;b.has_layout=1;b.d.pkg_block_h=2;assert(!same(a,b));a.d.pkg_block_h=2;assert(same(a,b));
     a=base_tex(NVN_FORMAT_RGBA8,1);b=base_tex(NVN_FORMAT_RGBA8_SRGB,2);
