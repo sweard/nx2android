@@ -383,10 +383,10 @@ class Misc(unittest.TestCase):
         self.assertIsNone(parse(['host']).field_checkpoint)
         self.assertTrue(parse(['host', '--field-checkpoint']).field_checkpoint)
         self.assertFalse(parse(['host', '--no-field-checkpoint']).field_checkpoint)
-        for incompatible in ('--external-display', '--no-native-keyboard'):
+        for incompatible in (['--no-native-keyboard'], ['--no-external-display', '--no-native-keyboard']):
             with tempfile.TemporaryDirectory() as tmp:
-                port = pipeline.Port(pipeline.Options.from_args(parse(['port', tmp, '--field-checkpoint', incompatible]), vercode_offset=0))
-                with self.assertRaisesRegex(pipeline.BuildError, 'GameActivity'): port._run()
+                port = pipeline.Port(pipeline.Options.from_args(parse(['port', tmp, '--field-checkpoint', *incompatible]), vercode_offset=0))
+                with self.assertRaisesRegex(pipeline.BuildError, 'requires --native-keyboard'): port._run()
 
     def test_port_host_checkpoints_default_to_eligible_builds(self):
         from types import SimpleNamespace
@@ -398,15 +398,21 @@ class Misc(unittest.TestCase):
             (root / 'host/libdmhost.so').write_bytes(b'host')
             port = SimpleNamespace(aw=root, tools={'ndk': root / 'ndk'}, game=root, g=SimpleNamespace(id=NEO),
                                    gl=False, logs=root, env={})
+            single_screen = {'external_display': False}
             cases = (
+                (None, (), False, single_screen, True),
+                (None, (build,), False, single_screen, True),
+                (True, (), False, single_screen, True),
+                (False, (), False, single_screen, False),
+                (False, (build,), False, single_screen, False),
+                (None, (), True, single_screen, False),
                 (None, (), False, {}, True),
                 (None, (build,), False, {}, True),
                 (True, (), False, {}, True),
                 (False, (), False, {}, False),
-                (False, (build,), False, {}, False),
                 (None, (), True, {}, False),
-                (None, (), False, {'external_display': True}, False),
                 (None, (), False, {'native_keyboard': False}, False),
+                (None, (), False, dict(single_screen, native_keyboard=False), False),
             )
             for requested, builds, gl, options, enabled in cases:
                 with self.subTest(requested=requested, registered=bool(builds), gl=gl, options=options):

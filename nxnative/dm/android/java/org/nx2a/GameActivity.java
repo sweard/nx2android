@@ -4,7 +4,7 @@ import android.content.Intent;
 import java.nio.charset.StandardCharsets;
 
 /** System text input and document import for ordinary single-screen games. */
-public class GameActivity extends PauseActivity {
+public class GameActivity extends CheckpointActivity {
     private final GameKeyboard keyboard = new GameKeyboard(this);
     private final GameFiles files = new GameFiles(this);
     private int preferredGameRefreshRate;
@@ -17,16 +17,11 @@ public class GameActivity extends PauseActivity {
         });
     }
 
-    private final GameCheckpoint checkpoint = new GameCheckpoint(this);
-    native void chooseCheckpoint(int choice);
-    native void requestCheckpoint();
-    native long saveConflictId();
-    native int resolveSaveConflict(long ticket, boolean overwrite);
-
-    // Called from the native checkpoint coordinator.
-    private void checkpointStatus(int state) { checkpoint.checkpointStatus(state); }
-    private void offerRuntimeCheckpoint() { checkpoint.offerRuntimeCheckpoint(); }
-    private void offerCheckpoint() { checkpoint.offerCheckpoint(); }
+    // Keep the original JNI entry points for single-screen hosts built before external checkpoints.
+    @Override native void chooseCheckpoint(int choice);
+    @Override native void requestCheckpoint();
+    @Override native long saveConflictId();
+    @Override native int resolveSaveConflict(long ticket, boolean overwrite);
 
     private final GameDriver driver = new GameDriver(this);
     public void openVulkanDriver() { driver.open(); }
@@ -51,8 +46,7 @@ public class GameActivity extends PauseActivity {
         super.onWindowFocusChanged(focused);
         if (focused) {
             GameRefreshRate.apply(getWindow(), preferredGameRefreshRate);
-            checkpoint.saveWhenReady();
         }
     }
-    @Override protected void onDestroy() { checkpoint.close(); driver.close(); files.close(); keyboard.pause(true); super.onDestroy(); }
+    @Override protected void onDestroy() { driver.close(); files.close(); keyboard.pause(true); super.onDestroy(); }
 }

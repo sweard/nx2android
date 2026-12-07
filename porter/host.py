@@ -183,7 +183,11 @@ def checkpoint_build(adb, package, src, requested):
         raise BuildError(f'{package}: could not inspect the installed host: {exc}') from exc
     launcher = adb.shell(f'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {shlex.quote(package)}')
     callbacks = ('offerCheckpoint', 'offerRuntimeCheckpoint', 'checkpointStatus', 'requestCheckpoint', 'chooseCheckpoint', 'saveConflictId', 'resolveSaveConflict')
-    if f'{package}/org.nx2a.GameActivity' not in launcher.splitlines() or not all(name.encode() + b'\0' in dex for name in callbacks):
+    launchers = launcher.splitlines()
+    single = f'{package}/org.nx2a.GameActivity' in launchers
+    external = (f'{package}/org.nx2a.KeyboardExternalActivity' in launchers
+                and b'Lorg/nx2a/CheckpointActivity;\0' in dex)
+    if not (single or external) or not all(name.encode() + b'\0' in dex for name in callbacks):
         raise BuildError(f'{package}: the installed activity lacks the runtime checkpoint UI; rebuild the APK with porter port --field-checkpoint')
     shaders = shlex.quote(datapack.files_folder(package) + '/shaders.dmsv')
     if adb.shell(f'test -s {shaders} && echo present', check=False).strip() != 'present':

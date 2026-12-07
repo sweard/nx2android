@@ -25,6 +25,16 @@ JNIEXPORT void JNICALL Java_org_nx2a_GameActivity_requestCheckpoint(JNIEnv *env,
     ANativeActivity *act = dm_checkpoint_activity();
     if (act && (*env)->IsSameObject(env, activity, act->clazz)) dm_checkpoint_request();
 }
+
+JNIEXPORT jlong JNICALL Java_org_nx2a_CheckpointActivity_saveConflictId(JNIEnv *env, jobject activity) {
+    return Java_org_nx2a_GameActivity_saveConflictId(env, activity);
+}
+JNIEXPORT jint JNICALL Java_org_nx2a_CheckpointActivity_resolveSaveConflict(JNIEnv *env, jobject activity, jlong ticket, jboolean overwrite) {
+    return Java_org_nx2a_GameActivity_resolveSaveConflict(env, activity, ticket, overwrite);
+}
+JNIEXPORT void JNICALL Java_org_nx2a_CheckpointActivity_requestCheckpoint(JNIEnv *env, jobject activity) {
+    Java_org_nx2a_GameActivity_requestCheckpoint(env, activity);
+}
 #endif
 JNIEXPORT void JNICALL Java_org_nx2a_GameActivity_chooseCheckpoint(JNIEnv *env, jobject activity, jint choice) {
     if (!(*env)->IsSameObject(env, activity, dm_checkpoint_activity()->clazz)) return;
@@ -44,6 +54,10 @@ JNIEXPORT void JNICALL Java_org_nx2a_GameActivity_chooseCheckpoint(JNIEnv *env, 
     }
     dm_checkpoint_consume();
 #endif
+}
+
+JNIEXPORT void JNICALL Java_org_nx2a_CheckpointActivity_chooseCheckpoint(JNIEnv *env, jobject activity, jint choice) {
+    Java_org_nx2a_GameActivity_chooseCheckpoint(env, activity, choice);
 }
 
 int dm_checkpoint_ui_prepare(ANativeActivity *act, const char *files_root) {

@@ -6,7 +6,7 @@ How to run nx2android from the repository, build the player's bundle and send ch
 
 Install [Python](https://www.python.org) 3.11 or later and `python -m pip install -r requirements.txt`, then `python -m porter tools --download` (or install them yourself):
 - [Android NDK r27c](https://developer.android.com/ndk/downloads)
-- JDK 17+ and Android SDK Platform 36 (`ANDROID_HOME`) for the default app and external-screen builds. The bundled Gradle Wrapper downloads Gradle and the Android dependencies on the first build. A single-screen `--no-native-keyboard` build skips Java and the Android SDK.
+- JDK 17+ and Android SDK Platform 36 (`ANDROID_HOME`) for the default external-screen app. The bundled Gradle Wrapper downloads Gradle and the Android dependencies on the first build. A `--no-external-display --no-native-keyboard` build skips Java and the Android SDK.
 - [.NET SDK 10](https://dotnet.microsoft.com/download)
 - Android [platform-tools](https://developer.android.com/tools/releases/platform-tools) (adb), to install from the tool
 - your own `prod.keys`, dumped from your Switch
@@ -99,7 +99,8 @@ It refuses when the game's code on the device was rewritten with other rewriter 
 ### Archived export presets
 
 `python -m porter port <folder> --export-preset x9u` selects the named recipe in
-that game's `export_presets.json`. The nine PMA110 exports archived on 2026-12-04
+that game's `export_presets.json`. The normal external-display default applies. Add
+`--no-external-display` to reproduce the archived single-screen checkpoint configuration. The nine PMA110 exports archived on 2026-12-04
 pin their game version, every module Build ID, package, language, guest memory
 layout, Android environment and rewrite receipts. Supply the player's matching
 dumps and keys as usual. A Turnip preset also requires the recorded driver's
@@ -411,17 +412,17 @@ resets each submission; the counter remains cumulative for the host process.
 
 ## Pause menu and system keyboard
 
-`python -m porter port <folder>` packages `org.nx2a.GameActivity`, its Unicode keyboard and an additional Material 3 pause drawer by default (`--native-keyboard`). In immersive mode, swipe quickly right with one finger from the leftmost 18 dp to open the drawer. The menu button, Android Back and a controller's Home/Menu key open the original pause panel. Visible controls keep their touch targets. The edge strip takes priority over the floating half-screen stick, which can still start anywhere else in its usual area. Touches that already belong to the game keep reaching it until a menu swipe is confirmed. In the drawer, under **Style → Menu theme**, select **System**, **Light** or **Dark**. The choice is remembered per installed app. The layout editor and save picker still use the C overlay and return to the panel or drawer that opened them.
+`python -m porter port <folder>` packages `org.nx2a.KeyboardExternalActivity`, its Unicode keyboard and an additional Material 3 pause drawer by default (`--native-keyboard`). In immersive mode, swipe quickly right with one finger from the leftmost 18 dp to open the drawer. The menu button, Android Back and a controller's Home/Menu key open the original pause panel. Visible controls keep their touch targets. The edge strip takes priority over the floating half-screen stick, which can still start anywhere else in its usual area. Touches that already belong to the game keep reaching it until a menu swipe is confirmed. In the drawer, under **Style → Menu theme**, select **System**, **Light** or **Dark**. The choice is remembered per installed app. The layout editor and save picker still use the C overlay and return to the panel or drawer that opened them.
 
 The Gradle project at `nxnative/dm/android/compose/` builds and shrinks the Android UI with R8. The pause-menu JNI declarations and the existing keyboard, driver and checkpoint callbacks keep their JVM names. Look in the port build's `android/compose/build/outputs/mapping/release/` for the R8 mapping and configuration. The Android resource APK is then combined with the port's native libraries and signed with the player's existing key. An older installed APK needs a new APK from `porter port` to receive the Compose drawer because `porter host` replaces only the native library.
 
-Combine `--native-keyboard` with `--external-display` to select `org.nx2a.KeyboardExternalActivity`, or use `--no-native-keyboard` for the controller keyboard with `org.nx2a.ExternalActivity`. Both external-display activities keep the swipe drawer on the phone when a display connects or disconnects. A single-screen `--no-native-keyboard` APK remains code-less and uses the C menu. Installation and save requests resolve the installed package's launcher activity.
+Use `--no-external-display` for the single-screen `org.nx2a.GameActivity`, or use `--no-native-keyboard` for the controller keyboard with `org.nx2a.ExternalActivity`. Both external-display activities keep the swipe drawer on the phone when a display connects or disconnects. A `--no-external-display --no-native-keyboard` APK remains code-less and uses the C menu. Installation and save requests resolve the installed package's launcher activity.
 
 ### Runtime checkpoints
 
-For a single-screen NVN/Vulkan game using the default system keyboard, `python -m porter port <folder>` enables **Save checkpoint** and cold-start restore in `org.nx2a.GameActivity` by default. A build outside the [checkpoint build list](../nxnative/dm/games/checkpoint_builds.tsv) uses the experimental path bound to the exact main Build ID in the pack. Startup checks the installed build and guest layout before offering the action. Use `--no-field-checkpoint` to opt out. `--field-checkpoint` explicitly requests the feature on an eligible port.
+For an NVN/Vulkan game, `python -m porter port <folder>` enables **Save checkpoint** and cold-start restore with the system keyboard in both the default external-display build and the single-screen build. Open the pause menu on the phone to save. On the next launch, the phone shows the restore choice even with an external display connected. A build outside the [checkpoint build list](../nxnative/dm/games/checkpoint_builds.tsv) uses the experimental path bound to the exact main Build ID in the pack. Startup checks the installed build and guest layout before offering the action. Use `--no-field-checkpoint` to opt out. `--field-checkpoint` explicitly requests the feature on an eligible port.
 
-For an installed port with matching modules and a game profile in this checkout, `python -m porter host --package <package>` preserves its current checkpoint capability. Pass `--field-checkpoint` to enable it on an APK that already has the checkpoint UI, including for an unregistered checkpoint Build ID, or `--no-field-checkpoint` to disable it. Host updates replace the native library in the installed APK and retain its activity. An older APK without the UI needs a new APK from `porter port`. These flags do not change the data pack format. In the new startup dialog, **Start normally** preserves the checkpoint and **Delete checkpoint** explicitly clears it.
+For an installed port with matching modules and a game profile in this checkout, `python -m porter host --package <package>` preserves its current checkpoint capability. Pass `--field-checkpoint` to enable it on an APK that already has the checkpoint UI, including for an unregistered checkpoint Build ID, or `--no-field-checkpoint` to disable it. Host updates replace the native library in the installed APK and retain its activity. External-display APKs built before checkpoint support need a new APK from `porter port` to get the phone dialogs. These flags do not change the data pack format. In the new startup dialog, **Start normally** preserves the checkpoint and **Delete checkpoint** explicitly clears it.
 
 For log collection, failure diagnosis, and verification on a new game, see the runtime checkpoint onboarding guide. [English](CHECKPOINT_ONBOARDING.en.md) · [简体中文](CHECKPOINT_ONBOARDING.md)
 

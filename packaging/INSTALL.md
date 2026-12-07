@@ -43,7 +43,7 @@ A few antivirus engines may flag `nx2android.exe` (on VirusTotal, 3 of 69 flagge
 2. Set **prod.keys** to your keys file and click **Save and check**.
 3. Every line should now have a green ✓.
 
-The default single-screen app and external-screen builds need JDK 17 or newer and Android SDK Platform 36. Set `JAVA_HOME` and `ANDROID_HOME` if the tools are outside their usual locations. Gradle downloads the Compose build dependencies on the first port. For a single-screen APK built without these tools, run `porter port <folder> --no-native-keyboard` to use the C menu and controller keyboard.
+The default APK supports an external display and the Android system keyboard. Building it requires JDK 17 or newer and Android SDK Platform 36. Set `JAVA_HOME` and `ANDROID_HOME` if the tools are outside their usual locations. Gradle downloads the Compose build dependencies on the first port. For a single-screen APK built without these tools, run `porter port <folder> --no-external-display --no-native-keyboard` to use the C menu and controller keyboard.
 
 ## 3. Port tab
 

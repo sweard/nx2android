@@ -14,9 +14,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 final class GameCheckpoint {
-    private final GameActivity activity;
+    private final CheckpointActivity activity;
 
-    GameCheckpoint(GameActivity activity) { this.activity = activity; }
+    GameCheckpoint(CheckpointActivity activity) { this.activity = activity; }
 
     private static final int SKIP = 0, RESTORE = 1, DISCARD = 2;
 
@@ -25,19 +25,34 @@ final class GameCheckpoint {
             RESTORED = 6, RESTORE_FAILED = 7, SAVE_CONFLICT = 8, WRITE_FAILED = 9, CONFLICT_EXPIRED = 10;
     private AlertDialog checkpointProgress;
     private AlertDialog saveConflict;
+    private AlertDialog prompt;
     private boolean saveOnFocus;
     private boolean savingCheckpoint;
 
+    boolean hasDialog() {
+        return checkpointProgress != null || saveConflict != null || prompt != null;
+    }
+
+    private void showPrompt(AlertDialog.Builder builder) {
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        prompt = builder.setOnDismissListener(dialog -> {
+            if (prompt == dialog) prompt = null;
+            activity.checkpointDialogClosed();
+        }).show();
+    }
+
     void close() {
         saveOnFocus = false;
+        if (prompt != null) prompt.dismiss();
         if (saveConflict != null) saveConflict.dismiss();
         hideCheckpointProgress();
     }
 
     private void hideCheckpointProgress() {
         if (checkpointProgress != null) {
-            checkpointProgress.dismiss();
+            AlertDialog progress = checkpointProgress;
             checkpointProgress = null;
+            progress.dismiss();
         }
     }
 
@@ -58,6 +73,7 @@ final class GameCheckpoint {
         // A focus loss posts an applet event and wakes guest threads. During a
         // save their wait queues must stay frozen until the capture finishes.
         if (keepGameFocus) window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        checkpointProgress.setOnDismissListener(dialog -> activity.checkpointDialogClosed());
         checkpointProgress.show();
         // Override the theme's minimum dialog width, preserving its background insets.
         View decor = window.getDecorView();
@@ -103,6 +119,7 @@ final class GameCheckpoint {
         }
         saveConflict = builder.setMessage(message).setOnDismissListener(dialog -> {
             if (dialog == saveConflict) saveConflict = null;
+            activity.checkpointDialogClosed();
             saveWhenReady();
         }).show();
     }
@@ -110,7 +127,7 @@ final class GameCheckpoint {
     // A focus change wakes guest threads. Start capture after the choice dialog
     // is dismissed and NativeActivity has delivered focus back to the game.
     void saveWhenReady() {
-        if (!saveOnFocus || saveConflict != null || !activity.hasWindowFocus()
+        if (!saveOnFocus || saveConflict != null || !activity.gameInputHasFocus()
                 || activity.isFinishing() || activity.isDestroyed()) return;
         saveOnFocus = false;
         activity.requestCheckpoint();
@@ -146,9 +163,9 @@ final class GameCheckpoint {
             hideCheckpointProgress();
             if (state == RESTORED) return;
             if (state == RESTORE_FAILED) {
-                new AlertDialog.Builder(activity).setTitle(tr("Couldn’t restore checkpoint", "无法恢复检查点"))
+                showPrompt(new AlertDialog.Builder(activity).setTitle(tr("Couldn’t restore checkpoint", "无法恢复检查点"))
                         .setMessage(tr("Reopen the game and choose Start normally or try restoring the checkpoint again.", "请重新打开游戏，选择“正常启动”或再次尝试恢复检查点。"))
-                        .setCancelable(false).setPositiveButton(tr("Close game", "关闭游戏"), (dialog, which) -> activity.finish()).show();
+                        .setCancelable(false).setPositiveButton(tr("Close game", "关闭游戏"), (dialog, which) -> activity.finish()));
             } else if (state == SAVED || state == SAVE_FAILED || state == NO_SAVE) {
                 String message = state == SAVED ? tr("Checkpoint saved", "检查点已保存")
                         : state == NO_SAVE ? tr("No in-game save yet", "尚无游戏内存档") : tr("Couldn’t save checkpoint", "无法保存检查点");
@@ -158,7 +175,7 @@ final class GameCheckpoint {
     }
 
     void offerRuntimeCheckpoint() {
-        activity.getWindow().getDecorView().post(() -> new AlertDialog.Builder(activity)
+        activity.getWindow().getDecorView().post(() -> showPrompt(new AlertDialog.Builder(activity)
                 .setTitle(tr("Restore checkpoint?", "恢复检查点？"))
                 .setMessage(tr("Restoring resumes this moment. New in-game saves carry over to normal play.", "恢复后将从此处继续。在游戏内新保存的进度也可在正常启动后读取。"))
                 .setPositiveButton(tr("Restore checkpoint", "恢复检查点"), (dialog, which) -> {
@@ -167,17 +184,15 @@ final class GameCheckpoint {
                 })
                 .setNegativeButton(tr("Start normally", "正常启动"), (dialog, which) -> activity.chooseCheckpoint(SKIP))
                 .setNeutralButton(tr("Delete checkpoint", "删除检查点"), (dialog, which) -> activity.chooseCheckpoint(DISCARD))
-                .setOnCancelListener(dialog -> activity.chooseCheckpoint(SKIP))
-                .show());
+                .setOnCancelListener(dialog -> activity.chooseCheckpoint(SKIP))));
     }
 
     void offerCheckpoint() {
-        activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
+        activity.runOnUiThread(() -> showPrompt(new AlertDialog.Builder(activity)
                 .setTitle(tr("Game checkpoint", "游戏检查点"))
                 .setMessage(tr("Restore the settings saved with your checkpoint. Use Continue in the game to load your last in-game save.", "恢复检查点中保存的设置，然后在游戏中选择“继续”以读取上次的游戏内存档。"))
                 .setPositiveButton(tr("Restore checkpoint", "恢复检查点"), (dialog, which) -> activity.chooseCheckpoint(RESTORE))
                 .setNegativeButton(tr("Start normally", "正常启动"), (dialog, which) -> activity.chooseCheckpoint(SKIP))
-                .setOnCancelListener(dialog -> activity.chooseCheckpoint(SKIP))
-                .show());
+                .setOnCancelListener(dialog -> activity.chooseCheckpoint(SKIP))));
     }
 }

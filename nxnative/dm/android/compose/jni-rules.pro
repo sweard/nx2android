@@ -13,11 +13,13 @@
 -keepclassmembers class org.nx2a.KeyboardExternalActivity {
     byte[] readKeyboard(byte[],byte[],byte[],byte[],int,int);
 }
--keepclassmembers class org.nx2a.GameActivity {
-    void setPreferredGameRefreshRate(int);
+-keepclassmembers class org.nx2a.CheckpointActivity {
     void checkpointStatus(int);
     void offerRuntimeCheckpoint();
     void offerCheckpoint();
+}
+-keepclassmembers class org.nx2a.GameActivity {
+    void setPreferredGameRefreshRate(int);
     void openVulkanDriver();
     java.lang.String vulkanDriverForLaunch();
     void importLosslessDll();

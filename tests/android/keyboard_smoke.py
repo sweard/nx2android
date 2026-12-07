@@ -30,7 +30,7 @@ def main():
     subprocess.run([str(cc),'--target=aarch64-linux-android29','-shared','-fPIC','-Wall','-Werror',
                     *(['-DKEYBOARD_NO_JAVA'] if a.without_java else []),'-I'+str(a.out),'-I'+str(dm/'android'),str(Path(__file__).with_name('keyboard_fixture.c')),
                     '-o',str(lib),'-landroid','-llog'],check=True)
-    port=pipeline.Port(pipeline.Options(folder=a.out,native_keyboard=not a.without_java)); port.aw=a.out/'build'
+    port=pipeline.Port(pipeline.Options(folder=a.out,external_display=False,native_keyboard=not a.without_java)); port.aw=a.out/'build'
     activity=port.activity_args(); apk=a.out/'keyboard.apk'; package='org.nx2a.keyboardtest'
     subprocess.run([sys.executable,str(dm/'android/apk/mkapk.py'),str(lib),str(apk),str(a.out/'key.json'),
                     '--package',package,'--lib','dmhost',*map(str,activity)],check=True)

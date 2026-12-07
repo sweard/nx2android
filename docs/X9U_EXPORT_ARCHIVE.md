@@ -4,7 +4,8 @@ Read-only inventory of OPPO PMA110 (X9U), release host `7e2b1be`. The nine insta
 APK SHA-256 hashes match the `evidence.apk_sha256` values in their profiles'
 `export_presets.json`. Each recipe records the installed module Build IDs and
 complete cut/observation receipts, driver/library hashes, version, language,
-package and export overrides. Select it with `porter port <folder> --export-preset x9u`.
+package and export overrides. For the archived single-screen configuration, use
+`porter port <folder> --export-preset x9u --no-external-display`.
 The inherited base profile and host-table source hashes are pinned; a changed
 source requires an explicit archive review before the recipe can be used again.
 

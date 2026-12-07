@@ -49,6 +49,11 @@ class ExportPresets(unittest.TestCase):
             self.assertEqual(selected.int('mem_alias'), 0x918000000)
             self.assertEqual(android_profile.AndroidProfile(selected).env, [])
             self.assertNotEqual(g.int('mem_alias'), selected.int('mem_alias'))
+        for external in (True, False):
+            o = Options(Path('.'), external_display=external)
+            exports.apply_options(o, r)
+            self.assertEqual(o.external_display, external)
+            self.assertTrue(o.field_checkpoint)
         o = Options(Path('.'), version='v0')
         with self.assertRaisesRegex(BuildError, 'version conflicts'): exports.apply_options(o, r)
         o.version = ''; o.alias_headroom = 8

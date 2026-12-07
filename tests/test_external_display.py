@@ -54,7 +54,13 @@ public class CanvasCheck {
 class ExternalDisplayTest(unittest.TestCase):
     def test_external_display_cli_flag(self):
         from porter import cli
-        self.assertTrue(cli._parser().parse_args(['port', '/game', '--external-display']).external_display)
+        from porter.pipeline import Options
+        parse = cli._parser().parse_args
+        self.assertTrue(Options(pathlib.Path('/game')).external_display)
+        for flags, external in (([], True), (['--external-display'], True), (['--no-external-display'], False)):
+            options = Options.from_args(parse(['port', '/game', *flags]))
+            self.assertEqual(options.external_display, external)
+            self.assertTrue(options.native_keyboard)
 
     def test_attach_detach_and_stale_surface(self):
         with tempfile.TemporaryDirectory() as t:

@@ -276,10 +276,21 @@ class HostTest(unittest.TestCase):   # porter host's update(): its refusals, the
                 adb = Mock()
                 adb.shell.side_effect = [PKG + '/org.nx2a.GameActivity', 'present']
                 self.assertEqual(self.host.checkpoint_build(adb, PKG, apk, requested), previous if requested is None else requested)
-        for launcher, shaders, error in [('android.app.NativeActivity', 'present', 'activity'), ('org.nx2a.GameActivity', '', 'shaders.dmsv')]:
+        for launcher, shaders, error in [('android.app.NativeActivity', 'present', 'activity'),
+                                        ('org.nx2a.KeyboardExternalActivity', 'present', 'activity'),
+                                        ('org.nx2a.GameActivity', '', 'shaders.dmsv')]:
             adb = Mock()
             adb.shell.side_effect = [PKG + '/' + launcher, shaders]
             with self.assertRaisesRegex(BuildError, error): self.host.checkpoint_build(adb, PKG, apk, True)
+
+        with zipfile.ZipFile(apk, 'w') as z:
+            z.writestr(host, b'offerRuntimeCheckpoint\0')
+            z.writestr('classes.dex', callbacks + b'Lorg/nx2a/CheckpointActivity;\0')
+        adb = Mock()
+        adb.shell.side_effect = [PKG + '/org.nx2a.KeyboardExternalActivity', 'present']
+        self.assertTrue(self.host.checkpoint_build(adb, PKG, apk, None))
+        adb.shell.side_effect = [PKG + '/org.nx2a.ExternalActivity']
+        with self.assertRaisesRegex(BuildError, 'activity'): self.host.checkpoint_build(adb, PKG, apk, True)
 
     def test_unregistered_checkpoint_host_is_bound_to_installed_build(self):
         from unittest.mock import patch

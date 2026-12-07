@@ -36,7 +36,7 @@ import java.io.InputStreamReader;
 import java.io.IOException;
 
 /** Experimental dual-screen wrapper. NativeActivity remains the phone's input owner. */
-public class ExternalActivity extends PauseActivity implements ExternalDisplay.Listener {
+public class ExternalActivity extends CheckpointActivity implements ExternalDisplay.Listener {
     static { System.loadLibrary("dmhost"); }
     private static native void externalSurface(Surface surface);
     private static native void externalRefreshRate(float hz);
@@ -88,6 +88,7 @@ public class ExternalActivity extends PauseActivity implements ExternalDisplay.L
 
     private View pad;
     private Dialog phonePad;
+    private boolean padRequested;
     private AlertDialog audioDialog;
     private AlertDialog canvasDialog;
     private final ExecutorService audioExecutor = Executors.newSingleThreadExecutor();
@@ -99,6 +100,10 @@ public class ExternalActivity extends PauseActivity implements ExternalDisplay.L
         }
         if (pad == null) pad = new Pad();
         phonePad = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen) {
+            @Override public void onWindowFocusChanged(boolean focused) {
+                super.onWindowFocusChanged(focused);
+                if (focused) checkpoint.saveWhenReady();
+            }
             @Override public boolean dispatchKeyEvent(KeyEvent event) {
                 int source = event.getSource();
                 if (((source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD)
@@ -132,18 +137,33 @@ public class ExternalActivity extends PauseActivity implements ExternalDisplay.L
     }
     @Override public void surfaceChanged(Surface surface, int width, int height) {
         externalSurface(surface);
-        if (!phonePad.isShowing()) {
+        padRequested = true;
+        showPhonePad();
+        applyGameRefreshRate();
+        android.util.Log.i("nx2a-dual", "external surface " + width + "x" + height);
+    }
+
+    @Override boolean gameInputHasFocus() {
+        return super.gameInputHasFocus() || (phonePad != null && phonePad.isShowing()
+            && phonePad.getWindow().getDecorView().hasWindowFocus());
+    }
+
+    @Override void checkpointDialogClosed() { showPhonePad(); }
+
+    private void showPhonePad() {
+        if (padRequested && !phonePad.isShowing() && !checkpoint.hasDialog() && !isFinishing() && !isDestroyed()) {
             phonePad.getWindow().getDecorView().setSystemUiVisibility(
                 getWindow().getDecorView().getSystemUiVisibility());
             phonePad.show();
+            phonePad.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            phonePad.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            GameRefreshRate.apply(phonePad.getWindow(), preferredGameRefreshRate);
             phonePadShown();
+            android.util.Log.i("nx2a-dual", "phone pad shown");
         }
-        applyGameRefreshRate();
-        phonePad.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        phonePad.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        android.util.Log.i("nx2a-dual", "external surface " + width + "x" + height + "; phone pad shown");
     }
     @Override public void surfaceLost() {
+        padRequested = false;
         releasePad();
         if (phonePad.isShowing()) phonePad.dismiss();
         GameRefreshRate.apply(getWindow(), preferredGameRefreshRate);
