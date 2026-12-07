@@ -2,6 +2,7 @@
 // With a window (the app's ANativeWindow, dm_front_window): the game's swap chain texture is scaled into a Vulkan swapchain image (aspect kept, black borders) and
 // presented with FIFO (vsync) pacing. Headless (dmhost from adb shell): frames are counted, and DM_VK_SHOT=n1,n2,... writes those presented frames as PPM files to
 // DM_VK_SHOT_DIR (default DM_ROOT), which is how a run without a screen is checked.
+#include "../gfx/nvn/nvn_pace.h"
 #include "gfx_vk.h"
 #include "checkpoint_android.h"
 #include "gfx_vk_lsfg.h"
@@ -109,6 +110,7 @@ static uint64_t g_real_presented, g_generated_presented;   // successful hand-ov
 static VkFormat g_want = VK_FORMAT_R8G8B8A8_UNORM;
 static VkSemaphore g_acq[8], g_done_sem[8]; static VkFence g_pfence[8]; static VkCommandPool g_ppool; static VkCommandBuffer g_pcb[8]; static uint32_t g_pi;
 static ANativeWindow *g_win;
+static int g_window_vote_hz;
 static VkImageView g_sview[8];
 // Where the game's picture lies in the window (fractions: x, y, width, height; black borders around it with Fit), for the front end's touch points, which hle_touch.c
 // takes relative to the picture: normalized by the whole window, a tap in Unpacking's 3040x1904 window (97 px borders) was off by up to 5% of the height. Signed:
@@ -235,7 +237,7 @@ static int rot_setup(void) {
 }
 static int swap_make(void) {
     ANativeWindow *w = dm_front_window();
-    if (w != g_win) { swap_destroy(); g_win = w; }
+    if (w != g_win) { swap_destroy(); g_win = w; g_window_vote_hz = 0; }
     if (!w) return 0;
     int ww = ANativeWindow_getWidth(w), wh = ANativeWindow_getHeight(w);
     if (g_swap && ww > 0 && wh > 0 && ((uint32_t)ww != g_sext.width || (uint32_t)wh != g_sext.height)) swap_destroy();
@@ -1921,21 +1923,6 @@ static void shot(vkimg_t *im, const int crop[4], uint64_t n) {
 static pthread_mutex_t g_present_mu = PTHREAD_MUTEX_INITIALIZER;   // the swapchain against the window going away (vk_window_lost, on the main thread)
 void vk_window_lost(void) { pthread_mutex_lock(&g_present_mu); swap_destroy(); g_win = NULL; dm_perf_framegen_rate(0); pthread_mutex_unlock(&g_present_mu); }
 
-// Vote for a shorter display period immediately. Wait for a longer one to hold
-// for 60 frames to avoid switching the display mode on a transient slowdown.
-static void window_rate(double period, uint64_t ticket) {
-    static ANativeWindow *window;
-    static double rate, wanted;
-    static uint64_t since;
-    if (!g_win) return;
-    if (period != wanted) { wanted = period; since = ticket; }
-    if (g_win != window || (period != rate && (period < rate || ticket - since >= 60))) {
-        window = g_win;
-        rate = period;
-        dm_perf_window(window, 1.0 / period);
-    }
-}
-
 static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint64_t refresh_ns, uint64_t pair_ns) {
     static int was_measured = -1;
     static unsigned count[FG_OUTCOMES];
@@ -1982,10 +1969,14 @@ static int poll_framegen(uint64_t now_ns) {
     static int requested_hz;
     int changed = vk_lsfg_poll(now_ns);
     int limit = dm_framegen_target();
-    int hz = limit == 60 ? 0 : limit ? limit : 120;
+    int hz = limit ? limit : 120;
     if (hz != requested_hz) {
         dm_fps_window_mode(hz);
         requested_hz = hz;
+    }
+    if (g_win && g_window_vote_hz != hz) {
+        dm_perf_window(g_win, hz);
+        g_window_vote_hz = hz;
     }
     return changed;
 }
@@ -2017,21 +2008,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     }
     int retry_pending = vk_lsfg_retry_pending(poll_ns);
     int eligible = wants_fg && refresh_ns && ticket >= retry_at && !retry_pending;
-    // A title with a patched frame step manages its own game clock in whole
-    // guest vsyncs. Pace the display and interpolate its frames as they arrive.
-    dm_perf_framegen_rate(eligible && goal && !dm_fps_state ? output_fps : 0);
-    int limit = dm_framegen_target();
-    if (ready_ns || limit != 60) {
-        double vote = period > 0 ? period : 1.0 / 60;
-        static int game_rate = -1; static uint64_t game_rate_at;
-        if (game_rate < 0 || ticket - game_rate_at >= 60) { game_rate = dm_pacing_window_game_rate(); game_rate_at = ticket; }
-        if (game_rate) { int nvn_game_fps(void); int gf = nvn_game_fps(); if (gf > 0 && 1.0 / gf < vote) vote = 1.0 / gf; }
-        // A high-rate mode can be used without LSFG. With LSFG on, it also
-        // leaves enough refresh slots for additional frames.
-        if (limit == 90 || (wants_fg && goal)) vote = 1.0 / limit;
-        else if (!limit) vote = 1.0 / 120;
-        window_rate(vote, ticket);
-    }
+    dm_perf_framegen_rate(eligible ? output_fps : 0);
     uint64_t sample = eligible && docked == was_docked ? ready_ns : 0;
     double step = framegen_frame_step(&g_fg_cadence, sample, refresh_ns, queued);
     enum framegen_outcome outcome = g_fg_cadence.outcome;
@@ -2208,11 +2185,7 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
             pthread_mutex_lock(&g_present_mu);
             if (swap_make()) {
                 poll_framegen(mono_ns());
-                int limit = dm_framegen_target();
-                if (ready_ns || limit != 60) {
-                    double vote = limit == 90 ? 1.0 / 90 : !limit ? 1.0 / 120 : period > 0 ? period : 1.0 / 60;
-                    window_rate(vote, n);
-                }
+                dm_perf_framegen_rate(0);
                 present_window(im, crop, period, n, PRESENT_REAL);
             }
             pthread_mutex_unlock(&g_present_mu);
@@ -2323,16 +2296,26 @@ vkimg_t *vk_image_from_ahb(AHardwareBuffer *ahb, uint32_t w, uint32_t h) {
     VKLOG("GL frame buffer %ux%u imported (memory type %u, %llu bytes)", w, h, mt, (unsigned long long)ap.allocationSize);
     return im;
 }
+uint64_t dm_present_period_adapt(uint64_t period);
 uint64_t vk_present_vkimg(vkimg_t *im, const int crop[4], double period) {   // crop: the part of the image to show (x, y, w, h), NULL for all of it
     vk_init();
+    // GL has no NVN AcquireTexture deadline. Pace its producer before handing the completed image to Vulkan.
+    static nvn_pacer pacer;
+    uint64_t period_ns = dm_present_period_adapt((uint64_t)(period * 1e9));
+    if (nvn_pace(&pacer, mono_ns(), period_ns)) {
+        struct timespec deadline = {(time_t)(pacer.target / 1000000000ull), (long)(pacer.target % 1000000000ull)};
+        while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &deadline, NULL) == EINTR) {}
+    }
+    period = period_ns / 1e9;
     dm_perf_frame(period);
+    uint64_t ready_ns = mono_ns();
     uint64_t n = ++g_presents;
     lp_env(n);
-    { int disp = V.has_dtiming && dm_front_window() && (n <= 240 || g_pres_recorded); struct timespec ts; if (!disp) clock_gettime(CLOCK_MONOTONIC, &ts);
-      present_time_begin(n, disp ? 0 : (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec, 0); }
+    { int disp = V.has_dtiming && dm_front_window() && (n <= 240 || g_pres_recorded);
+      present_time_begin(n, disp ? 0 : ready_ns, ready_ns); }
     atomic_fetch_add(&g_fps_frames, 1); fg_note();
     if (shot_wanted(n) && im->layout == VK_IMAGE_LAYOUT_GENERAL) shot(im, crop, n);
-    return present_enqueue(im, crop, n, period, 0);
+    return present_enqueue(im, crop, n, period, ready_ns);
 }
 void mtl_present_wait(uint64_t tk) {   // NVN acquire: the window texture's last present has been blitted (the game may draw into it again)
     if (!tk) return;

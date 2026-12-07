@@ -3,8 +3,6 @@ package org.nx2a;
 import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.view.Display;
-import android.view.WindowManager;
 import java.nio.charset.StandardCharsets;
 
 /** System text input and document import for ordinary single-screen games. */
@@ -22,29 +20,8 @@ public class GameActivity extends NativeActivity {
     private void setPreferredGameRefreshRate(int hz) {
         runOnUiThread(() -> {
             preferredGameRefreshRate = hz;
-            updateDisplayMode();
+            GameRefreshRate.apply(getWindow(), preferredGameRefreshRate);
         });
-    }
-
-    private void updateDisplayMode() {
-        int preferredModeId = 0;
-        if (preferredGameRefreshRate > 0) {
-            Display display = getWindowManager().getDefaultDisplay();
-            Display.Mode current = display.getMode();
-            for (Display.Mode mode : display.getSupportedModes()) {
-                if (mode.getPhysicalWidth() == current.getPhysicalWidth()
-                        && mode.getPhysicalHeight() == current.getPhysicalHeight()
-                        && Math.abs(mode.getRefreshRate() - preferredGameRefreshRate) < 0.5f) {
-                    preferredModeId = mode.getModeId();
-                    break;
-                }
-            }
-        }
-        WindowManager.LayoutParams attrs = getWindow().getAttributes();
-        if (attrs.preferredDisplayModeId != preferredModeId) {
-            attrs.preferredDisplayModeId = preferredModeId;
-            getWindow().setAttributes(attrs);
-        }
     }
 
     private final GameCheckpoint checkpoint = new GameCheckpoint(this);
@@ -84,7 +61,7 @@ public class GameActivity extends NativeActivity {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) {
-            updateDisplayMode();
+            GameRefreshRate.apply(getWindow(), preferredGameRefreshRate);
             checkpoint.saveWhenReady();
         }
     }

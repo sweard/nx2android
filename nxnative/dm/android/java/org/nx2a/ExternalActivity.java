@@ -60,6 +60,25 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (!driver.result(request, result, data) && !files.result(request, result, data)) super.onActivityResult(request, result, data);
     }
+    private int preferredGameRefreshRate;
+
+    private void setPreferredGameRefreshRate(int hz) {
+        runOnUiThread(() -> {
+            preferredGameRefreshRate = hz;
+            applyGameRefreshRate();
+        });
+    }
+
+    private void applyGameRefreshRate() {
+        android.app.Presentation output = external == null ? null : external.currentPresentation();
+        GameRefreshRate.apply(output == null ? getWindow() : output.getWindow(), preferredGameRefreshRate);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) applyGameRefreshRate();
+    }
+
     private View pad;
     private Dialog phonePad;
     private AlertDialog audioDialog;
@@ -105,6 +124,7 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
         super.onPause();
     }
     @Override public void surfaceChanged(Surface surface, int width, int height) {
+        applyGameRefreshRate();
         externalSurface(surface);
         if (!phonePad.isShowing()) phonePad.show();
         phonePad.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -114,6 +134,7 @@ public class ExternalActivity extends NativeActivity implements ExternalDisplay.
     @Override public void surfaceLost() {
         releasePad();
         if (phonePad.isShowing()) phonePad.dismiss();
+        GameRefreshRate.apply(getWindow(), preferredGameRefreshRate);
         externalSurface(null);
         audioExecutor.execute(() -> externalAudio(0));
     }

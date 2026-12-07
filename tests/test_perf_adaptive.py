@@ -26,8 +26,8 @@ class AdaptiveFrameRate(unittest.TestCase):
         self.assertIn(weak, controller)
         controller = controller.replace(weak, 'static uint64_t g_test_itv; uint64_t dm_nvn_interval_changes(void) { return g_test_itv; }')   # the game's interval changes, set by the test
         controller = controller.replace(
-            '__attribute__((weak)) int dm_native_high_fps_target(void) { return 0; }',
-            'static int g_test_high_fps; int dm_native_high_fps_target(void) { return g_test_high_fps; }',
+            '__attribute__((weak)) int dm_menu_pacing_hz(void) { return -1; }',
+            'static int g_test_high_fps = -1; int dm_menu_pacing_hz(void) { return g_test_high_fps; }',
         )
         harness = r'''
 #include <assert.h>
@@ -100,10 +100,20 @@ int main(int argc, char **argv) {
     adapt_frame(30000000, 40000000000ll);
     assert(g_step == 0);   // no more steps
     assert(dm_present_period_adapt(16666667) == 16666667);
+    g_test_high_fps = 60;
+    assert(dm_present_period_adapt(33333333) == 16666666);
+    dm_perf_framegen_rate(60);
+    assert(dm_present_period_adapt(50000000) == 33333334 && dm_vi_vsync_hz() == 30);
     g_test_high_fps = 90;
+    dm_perf_framegen_rate(90);
+    assert(dm_present_period_adapt(33333333) == 22222223 && dm_vi_vsync_hz() == 45);
+    dm_perf_framegen_rate(0);
     assert(dm_vi_vsync_hz() == 90 && dm_present_period_adapt(16666667) == 11111111);
-    assert(dm_present_period_adapt(33333333) == 33333333);  // longer intervals belong to the game
-    g_test_high_fps = 120;
+    assert(dm_present_period_adapt(33333333) == 11111111);  // the selected rate supersedes the guest interval
+    g_test_high_fps = 0;
+    dm_perf_framegen_rate(120);
+    assert(dm_present_period_adapt(33333333) == 16666667 && dm_vi_vsync_hz() == 60);
+    dm_perf_framegen_rate(0);
     assert(dm_present_period_adapt(16666667) == 0 && g_game_period == 8333333);
     g_fps_pin = 1;
     assert(dm_vi_vsync_hz() == 0 && dm_present_period_adapt(16666667) == 16666667);

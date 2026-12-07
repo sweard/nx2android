@@ -109,9 +109,10 @@ static int preferred_hz, window_mode_changes, retry_pending;
 static int vk_lsfg_retry_pending(uint64_t now) { (void)now; return retry_pending; }
 static void dm_fps_window_mode(int hz) { preferred_hz = hz; window_mode_changes++; }
 static int vk_lsfg_poll(uint64_t n) { (void)n; return 0; }
-static int dm_pacing_window_game_rate(void) { return 0; }
-int nvn_game_fps(void) { return 30; }
-static void window_rate(double p, uint64_t n) { window_vote = p; (void)n; }
+typedef int ANativeWindow;
+static ANativeWindow surface, *g_win = &surface;
+static int g_window_vote_hz;
+static void dm_perf_window(ANativeWindow *w, double hz) { assert(w == g_win); window_vote = 1.0 / hz; }
 static void vk_lsfg_forget(void) { forgets++; }
 static int swap_make(void) { return 1; }
 static void log_framegen_rate(uint64_t n, enum framegen_outcome outcome, uint64_t refresh, uint64_t pair) {
@@ -144,10 +145,10 @@ int main(void) {
     poll_framegen(mono_ns()); assert(preferred_hz == 90 && window_mode_changes == 2);
     available = 0;
     run_frames(); assert(captures == 0 && fabs(window_vote - 1.0/90) < 1e-9);
-    goal = 60; poll_framegen(mono_ns()); assert(!preferred_hz && window_mode_changes == 3);
+    goal = 60; poll_framegen(mono_ns()); assert(preferred_hz == 60 && window_mode_changes == 3);
     V.has_dtiming = 1; goal = 60;
     run_frames(); assert(captures == 0 && histories == 0 && usable_rate == 0 && real_period == 1.0/30);
-    assert(fabs(window_vote - 1.0/30) < 1e-9);  // Missing DLL retains ordinary presentation pacing.
+    assert(fabs(window_vote - 1.0/60) < 1e-9);  // A missing DLL still requests the selected display mode.
     assert(!refresh_queries);
     available = 1; run_frames(); assert(captures > 0 && captures == followups && refresh_queries > 0); // extension with no feedback
     refresh_queries = 0;
@@ -187,18 +188,18 @@ int main(void) {
     assert(usable_rate == 60 && captures == 4 && captures == followups);
     goal = 0; platform_refresh = 8333333; captures = followups = 0;
     for (int i = 1; i <= 8; ++i) present_game_frame(NULL, NULL, 1.0/60, i, 3000000000ull + i * 16666667ull, 0);
-    assert(usable_rate == 0 && captures == 4 && captures == followups);
+    assert(usable_rate == 120 && captures == 4 && captures == followups);
     assert(fabs(window_vote - 1.0/120) < 1e-9);  // no cap: 60 -> 120 when the display permits it
     // An uncapped 40 fps producer on a 60 Hz display gets twenty midpoints per
-    // second, without publishing a 30 fps cap to the game's pacing thread.
+    // second, while the producer converges to half the usable refresh.
     platform_refresh = 16666667; captures = followups = histories = 0;
     for (int i = 1; i <= 44; ++i) present_game_frame(NULL, NULL, 1.0/40, i, 3500000000ull + i * 25000000ull, 0);
-    assert(usable_rate == 0 && captures == 20 && followups == 20 && histories == 20);
+    assert(usable_rate == 60 && captures == 20 && followups == 20 && histories == 20);
     goal = 60;
     captures = followups = histories = 0;
     uint32_t patched_step[2] = {0}; dm_fps_state = (uint8_t *)patched_step;  // a game with its own timing
     for (int i = 1; i <= 12; ++i) present_game_frame(NULL, NULL, 1.0/40, i, 4000000000ull + i * 25000000ull, 0);
-    assert(usable_rate == 0 && captures == 4 && followups == 4 && histories == 4);
+    assert(usable_rate == 60 && captures == 4 && followups == 4 && histories == 4);
     dm_fps_state = NULL;
     goal = 60; platform_refresh = 16666667;
     fail_setup = 3; run_frames(); assert(retry_pending && available && usable_rate == 0);
@@ -416,7 +417,7 @@ int main(void) {
 #include <stdint.h>
 typedef struct { int width, height; } ANativeWindow;
 static ANativeWindow *g_win, *current;
-static int g_swap, destroys;
+static int g_swap, destroys, g_window_vote_hz;
 static struct { uint32_t width, height; } g_sext;
 static ANativeWindow *dm_front_window(void) { return current; }
 static int ANativeWindow_getWidth(ANativeWindow *w) { return w->width; }
@@ -436,6 +437,8 @@ int main(void) {
     assert(swap_make() == 2 && destroys == 2);
     g_swap = 1; w.width = 0;
     assert(swap_make() == 1 && destroys == 2);
+    ANativeWindow monitor = {1920, 1080}; current = &monitor; g_window_vote_hz = 90;
+    assert(swap_make() == 2 && g_window_vote_hz == 0);
     return 0;
 }
 '''

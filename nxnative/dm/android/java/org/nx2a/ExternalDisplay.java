@@ -39,6 +39,8 @@ public final class ExternalDisplay implements DisplayManager.DisplayListener {
         this.displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
     }
 
+    Presentation currentPresentation() { return presentation; }
+
     public void start() {
         if (active || displays == null) return;
         active = true;

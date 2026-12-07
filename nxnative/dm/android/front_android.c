@@ -281,11 +281,10 @@ int dm_framegen_enabled(void) {
     return atomic_load(&g_set_framegen) && vk_lsfg_available();
 }
 int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
-int dm_native_high_fps_target(void) {
+// Patched whole-vsync game clocks consume the hold chosen by their frame-step adapter.
+int dm_menu_pacing_hz(void) {
     extern uint8_t *dm_fps_state;
-    int limit = dm_framegen_target();
-    // Patched frame steps count whole guest vsyncs. LSFG has its own render pacing.
-    return limit == 60 || dm_fps_state || dm_framegen_enabled() ? 0 : limit ? limit : 120;
+    return dm_fps_state ? -1 : dm_framegen_target();
 }
 void dm_fps_window_mode(int hz) {
     if (!g_fps_window_method) return;

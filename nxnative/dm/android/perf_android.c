@@ -329,7 +329,7 @@ static int64_t work_p95(void) { return work_pct(95); }
 // Cardfight!! Vanguard Dear Days 2 presents at interval 1 (60 fps on the Switch) and steps by the time that really passed: its boot screens changed every 3.0 s at 60 and at
 // 30 fps alike (screen recordings on the Odin 2), so a 30 cap halves the work without slowing the game
 __attribute__((weak)) int dm_fps_ceiling(void) { return 0; }
-__attribute__((weak)) int dm_native_high_fps_target(void) { return 0; }
+__attribute__((weak)) int dm_menu_pacing_hz(void) { return -1; }
 __attribute__((weak)) uint64_t dm_nvn_interval_changes(void) { return 0; }   // hle_nvn.c: the game's own present interval changes so far (adapt_frame)
 __attribute__((weak)) int dm_opmode(void) { return 0; }   // hle_oe.c: 0 handheld, 1 docked (DM_ADAPT_OPMODE_RESET)
 static int fps_pin(void);
@@ -343,31 +343,27 @@ static uint64_t fg_render_period(void) {
     return fps > 0 && fps_pin() < 0 ? (2000000000ull + fps - 1) / (uint64_t)fps : 0;
 }
 int dm_vi_vsync_hz(void) {
-    int hz = dm_native_high_fps_target();
-    return hz && fps_pin() < 0 && dm_pacing_ceiling() != 30 ? hz : 0;
+    int limit = dm_menu_pacing_hz();
+    if (limit < 0 || fps_pin() >= 0) return 0;
+    int output = atomic_load(&g_fg_display_fps);
+    return output > 0 ? (output + 1) / 2 : limit ? limit : 120;
 }
 static int64_t g_period_now;   // the period dm_present_period_adapt last returned (the game's, or the adaptive step's when longer), ns
 double dm_perf_period_ms(void) { int64_t p = __atomic_load_n(&g_period_now, __ATOMIC_RELAXED); return p > 0 ? (double)p / 1e6 : 0; }   // the frame-time graph's target (gfx_vk_present.c); 0: not known yet
 static uint64_t period_adapt(uint64_t period);
-uint64_t dm_present_period_adapt(uint64_t period) { uint64_t r = period_adapt(period); if (r) __atomic_store_n(&g_period_now, (int64_t)r, __ATOMIC_RELAXED); return r; }
+uint64_t dm_present_period_adapt(uint64_t period) { uint64_t r = period_adapt(period); __atomic_store_n(&g_period_now, (int64_t)r, __ATOMIC_RELAXED); return r; }
 static uint64_t period_adapt(uint64_t period) {
     g_game_period = period;
     if (!period) return period;
+    int limit = dm_menu_pacing_hz();
     uint64_t fg_period = fg_render_period();
-    if (fg_period) {
-        uint64_t ceiling = fps_cap_step() ? (uint64_t)STEPS[2] : 0;
-        if (fg_period < ceiling) fg_period = ceiling;
-        // ADPF uses the longer render budget too, so a capped game can run at lower clocks.
-        if (period < fg_period) g_game_period = period = fg_period;
-        return period;
+    if (limit >= 0 && fps_pin() < 0) {
+        // Replace the guest present interval: games can request two Switch ticks even on a 90 Hz window.
+        g_game_period = fg_period ? fg_period : 1000000000ull / (limit ? limit : 120);
+        return fg_period || limit ? g_game_period : 0;
     }
-    // The optional high-rate mode lifts the ordinary 60 Hz hold. Keep longer
-    // guest intervals, profile ceilings and diagnostic pins on their own clock.
-    int hz = dm_vi_vsync_hz();
-    if (hz && period <= (uint64_t)STEPS[0]) {
-        g_game_period = 1000000000ull / (uint64_t)hz;
-        return hz == 90 ? g_game_period : 0;
-    }
+    // A patched clock may require a longer hold than the selected output budget.
+    if (fg_period && period < fg_period) return g_game_period = fg_period;
     if (!adaptive_enabled()) {
         g_step = fps_cap_step();   // the ceiling's present-thread wait is pacing, not work for ADPF load hints
         return g_step && (uint64_t)STEPS[g_step] > period ? (uint64_t)STEPS[g_step] : period;
