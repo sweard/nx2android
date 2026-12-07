@@ -1,0 +1,5 @@
+# Optional Android FPS menu mod. Path in the original pak, SHA-256, original line, replacement.
+Octopath_Traveler0/Config/DefaultEngine.ini	a65944043253054f819b14a06f1206d5b8c75754e394aeb6a961811389fcff22	t.MaxFPS=30	t.MaxFPS=0
+Octopath_Traveler0/Config/DefaultGameUserSettings.ini	b5f8927be4454cdc593d1615c0787148f981d88ea989c658e581bf273be5d731	FrameRateLimit=30	FrameRateLimit=0
+Octopath_Traveler0/Config/Switch/SwitchDeviceProfiles.ini	a010aca49459f594951cf4254951a3f958e12d55176e558d9d0f25ff393f7a29	+CVars=rhi.syncinterval=2	+CVars=rhi.syncinterval=0
+Octopath_Traveler0/Config/Switch/SwitchGameUserSettings.ini	7448b9354adeb3e8045748ec89d7f9abe4770c11b5be0017373260c5e7e8cc61	FrameRateLimit=30.000000	FrameRateLimit=0.000000

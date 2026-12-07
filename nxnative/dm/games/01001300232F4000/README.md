@@ -24,6 +24,14 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 
 - 60 fps.
 
+An optional Unreal configuration mod for 1.0.4 releases the engine MaxFPS setting, both FrameRateLimit settings and the Switch sync interval so the Android FPS menu can pace the game. Supply the original files listed in `unreal_fps.tsv`, extracted with their paths intact from this version's base pak. From the repository root run:
+
+```sh
+python devtools/unreal_fps_mod.py 01001300232F4000 EXTRACTED_ROOT MOD_DIRECTORY
+```
+
+For an installed port, exit the game and copy the generated pak from the mod's `romfs` tree to the same relative path under the device's `files/RomFS`. Remove that added pak to revert. The generator verifies the original INI hashes before writing. On 2026-12-07, OPPO PMA110 (X9U), release host `de7c97b-dirty` (pacing changes in `1425b18`), Turnip 27.0.0-devel (`2648b2059f`). The title screen averaged 90 native FPS over the last 600 frames at the 90 FPS setting. With 2× generation, five-second samples measured 44.7–45.0 real and 87.7–89.9 total FPS. These samples cover startup only.
+
 ## Tested devices
 
 | Device | GPU | Vulkan driver | Game version | nx2android | Result |

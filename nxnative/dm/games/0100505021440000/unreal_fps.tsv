@@ -1,0 +1,4 @@
+# Optional Android FPS menu mod. Path in the original pak, SHA-256, original line, replacement.
+DOLL/Config/DefaultGameUserSettings.ini	0643daff232e43ceb8188509d87fd89475e638760e78784a1b10e39244b025df	FrameRateLimit=30	FrameRateLimit=0
+DOLL/Platforms/Switch/Config/SwitchGameUserSettings.ini	88dbd4216017675d6cbaaee1eb5afa4e5e7c661d77787e19882008f6010752f3	FrameRateLimit=30	FrameRateLimit=0
+DOLL/Platforms/Switch/Config/SwitchDeviceProfiles.ini	c2c9231ff69c9b34df7e567e0f12b40d0a665b707c911c8c3ef218470a6539f6	+CVars=rhi.syncinterval=2	+CVars=rhi.syncinterval=0

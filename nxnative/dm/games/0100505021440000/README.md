@@ -30,6 +30,14 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 - Up to 60 fps, with the frame-rate governor stepping between 60, 40 and 30. On the tested device handheld (1280x720) reaches 60 fps on the overworld and 40 in the village; docked (1920x1080) holds 30, at a higher SoC temperature. The game itself caps Unreal at 30 and asks for present interval 2; the profile lifts both (`fps_locks.tsv`). The operation mode is the pause menu's own setting, and it decides the render resolution.
 - The GPU is asked for its high clocks while it is the limit (`DM_GPU_TURBO=auto`). Without that, a held frame rate lets the GPU governor lower the clock until the work fills the longer frame: measured at ~22 fps with a cool SoC, against 30 fps held once the clocks were asked for. A low temperature alongside a low frame rate is that downclocking, not headroom.
 
+An optional Unreal configuration mod for 1.2.0 releases the two FrameRateLimit settings and the Switch sync interval so the Android FPS menu can pace the game. Supply the original files listed in `unreal_fps.tsv`, extracted with their paths intact from this version's base pak. From the repository root run:
+
+```sh
+python devtools/unreal_fps_mod.py 0100505021440000 EXTRACTED_ROOT MOD_DIRECTORY
+```
+
+For an installed port, exit the game and copy the generated pak from the mod's `romfs` tree to the same relative path under the device's `files/RomFS`. Remove that added pak to revert. The generator verifies the original INI hashes before writing. On 2026-12-07, OPPO PMA110 (X9U), release host `de7c97b-dirty` (pacing changes in `1425b18`), Turnip 27.0.0-devel (`2648b2059f`). The opening sequence reached 82 native FPS at the 90 FPS setting; with 2× generation a five-second sample measured 45.2 real and 89.9 total FPS. These samples cover startup only.
+
 ## Tested devices
 
 | Device | GPU | Vulkan driver | Game version | nx2android | Result |
