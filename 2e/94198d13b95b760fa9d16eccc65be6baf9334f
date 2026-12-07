@@ -1,0 +1,31 @@
+tests/test_texture_format_aliases.py
+  s_c1e3d701c4d5aa::t_449958959e18c0 22-23
+nxnative/dm/android/gfx_vk_tex.c
+  s_c1e3d701c4d5aa::t_ecdb0fa7a3520c 14,387,506
+nxnative/dm/android/build.py
+  s_c1e3d701c4d5aa::t_ecdb0fa7a3520c 111
+nxnative/dm/third_party/zstd/nx2a_zstd.h
+  s_c1e3d701c4d5aa::t_ecdb0fa7a3520c 1-6
+nxnative/dm/third_party/zstd/README.md
+  s_c1e3d701c4d5aa::t_ecdb0fa7a3520c 9
+tests/texture_cache_harness.c
+  s_c1e3d701c4d5aa::t_449958959e18c0 5,53,160-171
+nxnative/dm/third_party/zstd/nx2a_zstd.c
+  s_c1e3d701c4d5aa::t_ecdb0fa7a3520c 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2e94198d13b95b760fa9d16eccc65be6baf9334f",
+  "prompts": {},
+  "sessions": {
+    "s_c1e3d701c4d5aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
