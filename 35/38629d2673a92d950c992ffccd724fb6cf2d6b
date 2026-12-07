@@ -1,0 +1,19 @@
+nxnative/dm/host/hle_sdk16.c
+  s_c1e3d701c4d5aa::t_4190160e9c0a9b 337,392,395
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3538629d2673a92d950c992ffccd724fb6cf2d6b",
+  "prompts": {},
+  "sessions": {
+    "s_c1e3d701c4d5aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
