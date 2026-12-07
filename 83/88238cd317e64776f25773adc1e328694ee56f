@@ -1,0 +1,36 @@
+tests/test_deswizzle_fast.py
+  s_c1e3d701c4d5aa::t_876c8c9b547c1a 1,37,50,52-53,82,149
+nxnative/dm/games/0100734016266000/README.md
+  s_3fd63f2e5a29ca::t_7a5699fdd9a815 19
+nxnative/dm/games/010038E016264000/README.md
+  s_3fd63f2e5a29ca::t_7a5699fdd9a815 20
+nxnative/dm/gfx/tex/nvn_deswizzle.c
+  s_c1e3d701c4d5aa::t_9c98e64fdde934 61-64
+  s_c1e3d701c4d5aa::t_876c8c9b547c1a 52,56-59
+nxnative/dm/settings.tsv
+  s_c1e3d701c4d5aa::t_876c8c9b547c1a 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8388238cd317e64776f25773adc1e328694ee56f",
+  "prompts": {},
+  "sessions": {
+    "s_3fd63f2e5a29ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_c1e3d701c4d5aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
