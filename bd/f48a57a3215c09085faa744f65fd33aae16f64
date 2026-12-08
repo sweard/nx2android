@@ -1,0 +1,23 @@
+docs/ARCHITECTURE.md
+  s_c1e3d701c4d5aa::t_c6d054497eb123 466-467
+nxnative/dm/android/gfx_vk_present.c
+  s_c1e3d701c4d5aa::t_c6d054497eb123 1267-1270,1277,1280-1282,1285
+tests/test_vk_present_timing.py
+  s_c1e3d701c4d5aa::t_3f547ba3e38e02 334-407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bdf48a57a3215c09085faa744f65fd33aae16f64",
+  "prompts": {},
+  "sessions": {
+    "s_c1e3d701c4d5aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e4c-e3c3-7053-987d-7766595a5eef",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
