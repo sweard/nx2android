@@ -1558,6 +1558,7 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
     if (gpu > g_nsimg * g_refresh_ns) gpu = g_nsimg * g_refresh_ns;
     static int pull = 1; if (g_pace_n % 30 == 1) { const char *e = getenv("DM_VK_PACE_PULL"); pull = !(e && !atoi(e)); }
     uint64_t now = mono_ns(), r = g_refresh_ns, per = (uint64_t)(period * 1e9), was = g_cad.target ? pace_snap(g_cad.ideal + per - r / 2, g_pace_anchor, r) : 0; int rs;
+    if (was > now + (g_nsimg + 1) * r + r * 3 / 2) g_cad.target = 0;   // an old outlier must not keep ordinary frames seconds ahead either
     uint64_t t = pace_cadence(&g_cad, now, per, r, g_pace_anchor, gpu, g_pace_slip, pull, &rs);
     if (rs) { g_pace_resync++; if (plog) VKLOG("[perf] pace log: resync, predicted %.2f ms short (GPU estimate %.2f ms)", ((double)(now + gpu + r) - (double)was) / 1e6, gpu / 1e6); }
     if (plog && g_cad.last_step == g_cad.n) VKLOG("[perf] pace log: %s (slack %.2f ms or more in each of the last %llu frames)", g_cad.drop ? "the next frame left out" : "a vsync earlier",
@@ -1760,7 +1761,7 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     if (mode == PRESENT_AFTER_MIDPOINT && !framegen_display_clock()) framegen_wait_followup(period);
     if (period >= 0 && pace_drop_take() && mode == PRESENT_REAL && !dm_framegen_enabled()) return PRESENT_SUBMITTED;
     uint32_t k = g_pi++ % 8;
-    lat_mark(ticket, 1);
+    if (mode != PRESENT_AFTER_MIDPOINT) lat_mark(ticket, 1);
     // A redraw is not worth a freeze: this device's kgsl or compositor can hold a fence or a buffer for half a second, and waiting it out stalls the whole menu. Wait
     // 30 ms at most and give the frame up; the next redraw, 33 ms on, tries again with the newest state. Game frames still wait without a bound
     uint64_t wt = period < 0 ? 30000000ull : UINT64_MAX;

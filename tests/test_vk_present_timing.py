@@ -464,6 +464,12 @@ int main(void) {
         uint64_t spike = pace_desired(1.0 / 30, 0, 0, 0);
         assert(spike > now && spike <= now + (g_nsimg + 2) * refresh);
 
+        // The ordinary-frame pull-in path must also discard an old outlier.
+        gpu_ms = 12;
+        g_cad.target = g_cad.ideal = now + 5300000000ull;
+        ordinary = pace_desired(1.0 / 30, 0, 0, 0);
+        assert(ordinary > now && ordinary <= now + (g_nsimg + 2) * refresh);
+
         // Recover even if a stale target was already far ahead of the display.
         gpu_ms = 12;
         g_pace_target = g_pace_ideal = now + 5300000000ull;
@@ -574,7 +580,23 @@ int main(void) {
 #include <time.h>
 static char g_log[1024]; static int g_logs;
 #define VKLOG(...) (snprintf(g_log, sizeof g_log, __VA_ARGS__), g_logs++)
+static uint64_t test_clock;
+static int test_clock_gettime(clockid_t clock, struct timespec *t) {
+    (void)clock; t->tv_sec = test_clock / 1000000000ull; t->tv_nsec = test_clock % 1000000000ull; return 0;
+}
+#define clock_gettime test_clock_gettime
 ''' + history + r'''
+static int framegen_display_clock(void) { return 1; }
+static void framegen_wait_followup(double period) { (void)period; assert(0); }
+static int pace_drop_take(void) { return 0; }
+static int dm_framegen_enabled(void) { return 1; }
+static uint32_t g_pi;
+''' + csrc.between(src, 'enum { PRESENT_REAL, PRESENT_CAPTURE', 'static enum present_result present_window(') + r'''
+static enum present_result begin_present(uint64_t ticket, int mode) {
+    double period = 1.0 / 30;
+''' + csrc.between(src, '    if (mode == PRESENT_AFTER_MIDPOINT && !framegen_display_clock())', '    // A redraw is not worth a freeze:') + r'''
+    (void)k; return PRESENT_SUBMITTED;
+}
 // the latency stages of one frame: called at 0, taken by the present thread 1 ms on, an image at 2 ms, presented at 3 ms, on screen at 20 ms
 static void lat_frame(uint64_t tk, uint32_t id) {
     present_time_begin(tk, 0, 0); g_lat[tk % PRES_TIMES].call = 1000000000ull;
@@ -588,9 +610,27 @@ int main(void) {
     lat_frame(1599, 5599);   // the 600th: one line, the stages as measured
     assert(g_logs == 1 && strstr(g_log, "present call to on screen 20.0 / 20.0") && strstr(g_log, "queued for the present thread 1.0 / 1.0")
            && strstr(g_log, "waiting for a swapchain image 1.0 / 1.0") && strstr(g_log, "blit and present call 1.0 / 1.0") && strstr(g_log, "held for the display 17.0 / 17.0"));
+    // A midpoint and its real follow-up are one dequeue, even though they acquire separate images.
+    for (uint64_t i = 0; i < 600; i++) {
+        uint64_t tk = 2000 + i; uint32_t id = (uint32_t)(6000 + 2 * i);
+        test_clock = 1000000000ull; present_time_begin(tk, 0, test_clock);
+        test_clock += 1000000; begin_present(tk, PRESENT_CAPTURE);
+        assert(g_lat[tk % PRES_TIMES].deq == 1001000000ull);
+        lat_mark(tk, 2); lat_mark(tk, 3);
+        present_time_map(id, 0, 1); present_time_record(id, 1010000000ull);
+        test_clock = 1011000000ull; begin_present(tk, PRESENT_AFTER_MIDPOINT);
+        assert(g_lat[tk % PRES_TIMES].deq == 1001000000ull);
+        test_clock += 1000000; lat_mark(tk, 2);
+        test_clock += 1000000; lat_mark(tk, 3);
+        present_time_map(id + 1, tk, 0); present_time_record(id + 1, 1030000000ull);
+    }
+    assert(g_logs == 2 && strstr(g_log, "present call to on screen 30.0 / 30.0") && strstr(g_log, "queued for the present thread 1.0 / 1.0")
+           && strstr(g_log, "waiting for a swapchain image 11.0 / 11.0") && strstr(g_log, "blit and present call 1.0 / 1.0") && strstr(g_log, "held for the display 17.0 / 17.0"));
+    assert(g_real_latency.samples == 600 && g_real_latency.total_ns == 18000000000ull);
     present_time_begin(1700, 0, 0); present_time_map(5700, 1700, 0); present_time_record(5700, 1);   // a frame the present thread never took counts for nothing
     present_time_reset();
-    g_real_displayed = g_pres_recorded = 0;
+    g_real_displayed = g_generated_displayed = g_pres_recorded = 0;
+    memset(&g_real_latency, 0, sizeof g_real_latency);
     assert(present_time_get(0) == 0);
     assert(present_time_get(1) == 0);
     present_time_begin(1, 0, 950000000ull);
