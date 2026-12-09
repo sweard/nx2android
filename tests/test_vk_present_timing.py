@@ -39,10 +39,12 @@ static VkImage vk_lsfg_record(int cb, VkImage source, int generated, VkImageView
     return generated ? 3 : 0;
 }
 ''' + csrc.between(src, 'typedef struct { float vp[4]', 'static int sr_on(') + r'''
-static void present(int generated, int bottom_up) {
+static void present(int generated, int bottom_up, int npu) {
     vkimg_t image = {640, 400, 1, 1, 1, 1}, *im = &image;
     int cx = 32, cy = 40, cw = 400, ch = 200, dw = 800, dh = 400, dx = 0, dy = 0;
     VkOffset3D offsets[2] = {{cx, bottom_up ? cy + ch : cy, 0}, {cx+cw, bottom_up ? cy : cy+ch, 1}};
+    VkImage midpoint = npu && generated ? 3 : VK_NULL_HANDLE;
+    VkImageView midpoint_view = npu && generated ? 2 : VK_NULL_HANDLE;
     int capture = generated, cb = 0, k = 0, ticket = 1; double period = 1.0/30; uint64_t early_slot = 0;
 ''' + csrc.between(src, '    VkImage source = im->img;', '    int external = dm_external_active();') + csrc.between(
             src, '    int sr = ', '    VkImageLayout lay;') + r'''
@@ -53,12 +55,12 @@ static void present(int generated, int bottom_up) {
     assert(pc.vp[0] == 1.f / pc.vp[2] && pc.vp[1] == 1.f / pc.vp[3]);
     assert(pc.uv[0] == (generated ? 0 : cx / 640.f) && pc.uv[1] == (generated ? 0 : cy / 400.f));
     assert(pc.uv[2] == (generated ? 1 : (cx+cw) / 640.f) && pc.uv[3] == (generated ? 1 : (cy+ch) / 400.f));
-    assert(pc.flip == (!generated && bottom_up) && pc.sharp == sharpness / 100.f);
+    assert(pc.flip == ((!generated || npu) && bottom_up) && pc.sharp == sharpness / 100.f);
 }
 int main(void) {
-    for (int i = 0; i < 16; ++i) present(i % 2, (i / 2) % 2);
+    for (int i = 0; i < 16; ++i) present(i % 2, (i / 2) % 2, (i / 4) % 2);
     assert(logs == 1);
-    sharpness = 75; present(1, 1); present(0, 1); assert(logs == 2);
+    sharpness = 75; present(1, 1, 0); present(0, 1, 1); assert(logs == 2);
 }
 '''
         cc = shutil.which('cc') or shutil.which('clang')
@@ -94,10 +96,14 @@ static void dm_perf_display_period(uint64_t ns) { display_period = ns; }
 static double window_vote, real_period;
 static int g_pace_on = 1, held, menu = -1, captures, followups, histories, forgets, goal, usable_rate, fail_setup;
 static _Atomic int g_set_framegen = 1;
-static int available;
+enum { FG_OFF, FG_LSFG, FG_NPU };
+static int present_backend, available, npu_available, window_format, npu_window = 1;
+static void vk_vela_power(int on) { (void)on; }
+static int vk_vela_accepts(vkimg_t *im, int fmt) { (void)im; (void)fmt; return npu_window; }
+static int vk_vela_available(void) { return npu_available; }
 static int vk_lsfg_available(void) { return available; }
 uint8_t *dm_fps_state;
-''' + csrc.function(front, 'int dm_framegen_enabled(void)') + csrc.between(src, 'enum { PRESENT_REAL, PRESENT_CAPTURE', 'static enum present_result present_window(') + cadence + r'''
+''' + csrc.between(front, 'int dm_framegen_modes(void)', 'int dm_framegen_target(void)') + csrc.between(src, 'enum { PRESENT_REAL, PRESENT_CAPTURE', 'static enum present_result present_window(') + cadence + r'''
 static framegen_cadence g_fg_cadence;
 static enum framegen_outcome last_outcome;
 static uint64_t mono_ns(void) { return 1; }
@@ -116,7 +122,7 @@ typedef int ANativeWindow;
 static ANativeWindow surface, *g_win = &surface;
 static int g_window_vote_hz;
 static void dm_perf_window(ANativeWindow *w, double hz) { assert(w == g_win); window_vote = 1.0 / hz; }
-static void vk_lsfg_forget(void) { forgets++; }
+static void framegen_forget(void) { forgets++; }
 static int swap_make(void) { return 1; }
 static void log_framegen_rate(uint64_t n, enum framegen_outcome outcome, uint64_t refresh, uint64_t pair) {
     g_fg_sample_ns = n; last_outcome = outcome; (void)refresh; (void)pair;
@@ -182,6 +188,10 @@ int main(void) {
     menu = -1; setenv("DM_VK_PACE", "0", 1); run_frames(); assert(captures == 0);
     assert(refresh_queries > 0);  // No limit still tracks the output while interpolation is off
     unsetenv("DM_VK_PACE"); run_frames(); assert(captures > 0 && refresh_queries > 0);
+    g_set_framegen = FG_NPU; npu_available = 1; available = 0; retry_pending = 1;
+    run_frames(); assert(captures > 0 && usable_rate > 0); // independent of the LSFG DLL and retry timer
+    npu_window = 0; run_frames(); assert(!captures && !usable_rate);
+    npu_available = 0; npu_window = 1; g_set_framegen = FG_LSFG; available = 1;
     retry_pending = 1; run_frames(); assert(captures == 0 && real_period == 1.0/30 && usable_rate == 0);
     assert(last_outcome == FG_SETUP_FAILED);
     retry_pending = 0; run_frames(); assert(captures > 0 && captures == followups);

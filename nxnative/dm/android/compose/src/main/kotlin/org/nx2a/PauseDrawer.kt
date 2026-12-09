@@ -265,6 +265,18 @@ private fun SettingRow(
     val enabled = !model.saving && (item != MenuItem.EXPORT || model.export != 1)
     val choice = choiceLabels(item)
     when (item) {
+        MenuItem.FRAMEGEN -> {
+            Column(Modifier.fillMaxWidth()) {
+                Text(label, style = MaterialTheme.typography.bodyLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(GameUi.tr("Off", "关闭"), "LSFG 2×", "NPU 2×").forEachIndexed { mode, text ->
+                        val selected = (value and 3) == mode
+                        FilterChip(selected = selected, enabled = enabled && (value and (4 shl mode)) != 0,
+                            onClick = { if (!selected) act(item, mode + 1) }, label = { Text(text) })
+                    }
+                }
+            }
+        }
         MenuItem.OPACITY, MenuItem.SHARP -> {
             val opacity = item == MenuItem.OPACITY
             val range = if (opacity) 20f..80f else 0f..100f
@@ -285,7 +297,7 @@ private fun SettingRow(
             }
         }
         MenuItem.OVERLAY, MenuItem.TOUCH, MenuItem.MENU_BTN, MenuItem.RUMBLE, MenuItem.FPS, MenuItem.SR,
-        MenuItem.FRAMEGEN, MenuItem.ROW_FPS, MenuItem.ROW_SOC, MenuItem.ROW_BAT,
+        MenuItem.ROW_FPS, MenuItem.ROW_SOC, MenuItem.ROW_BAT,
         MenuItem.ROW_DRV, MenuItem.ROW_GRAPH -> {
             val checked = value != 0
             MenuRow(

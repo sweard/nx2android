@@ -38,6 +38,8 @@ internal class PauseMenu(private val activity: PauseActivity) {
     private var theme by mutableStateOf(MenuTheme.SYSTEM)
     private var systemDark by mutableStateOf(false)
 
+    private var hasFramegenOptions = true
+    private external fun framegenOptions(): Int
     private var legacyState = false
     private external fun readStateV2(): IntArray
     private external fun readState(): IntArray
@@ -94,6 +96,13 @@ internal class PauseMenu(private val activity: PauseActivity) {
             return
         }
         if (state[0] == 1) {
+            val slot = 4 + MenuItem.FRAMEGEN.nativeId
+            val legacy = state[slot]
+            if (hasFramegenOptions) {
+                try { state[slot] = framegenOptions() }
+                catch (_: UnsatisfiedLinkError) { hasFramegenOptions = false }
+            }
+            if (!hasFramegenOptions && legacy >= 0) state[slot] = (3 shl 2) or legacy
             model = MenuSnapshot(
                 section = MenuSection.entries.getOrElse(state[1]) { MenuSection.GAME },
                 checkpoint = state[2],

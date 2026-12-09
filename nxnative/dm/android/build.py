@@ -107,6 +107,10 @@ CFLAGS = [TARGET, f'-O{a.O}'] + DBG + ['-fPIC', '-fno-omit-frame-pointer', '-ffi
           '-Wno-format', '-Wno-deprecated-declarations', '-Wno-gnu-folding-constant', '-Werror=implicit-function-declaration', '-Werror=return-type',
           '-Werror=incompatible-pointer-types', '-Werror=int-conversion', '-D_GNU_SOURCE', '-DDM_ANDROID=1', '-fno-strict-aliasing', '-fvisibility=hidden'] + (['-DDM_RELEASE=1'] if a.release else [])
 if a.manual_checkpoint: CFLAGS.append('-DDM_MANUAL_CHECKPOINT=1')
+if a.gfx == 'vk' and os.environ.get('QNN_SDK_ROOT'):
+    qnn_headers = Path(os.environ['QNN_SDK_ROOT']) / 'include/QNN'
+    if not (qnn_headers / 'HTP/QnnHtpDevice.h').is_file(): ap.error('QNN_SDK_ROOT must contain include/QNN/HTP/QnnHtpDevice.h')
+    INC += ['-isystem', str(qnn_headers)]
 if a.field_checkpoint:
     CFLAGS.append('-DDM_FIELD_CHECKPOINT=1')
     sys.path.insert(0, str(DM / 'android/tools'))

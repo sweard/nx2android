@@ -8,6 +8,7 @@
 //   (event writes, counter reports), as nvn_mtl.m does in its completion handler.
 #define _GNU_SOURCE
 #include "gfx_vk.h"
+#include "gfx_vk_vela.h"
 #include "nvn_hmap.h"
 #include "nvn_dirty.h"
 #include <android/hardware_buffer.h>
@@ -261,6 +262,14 @@ void vk_init(void) {
                           "VK_GOOGLE_display_timing"};
     const char *on[64]; uint32_t non = 0;
     for (unsigned i = 0; i < sizeof want / sizeof *want; i++) if (has_ext(ex, ne, want[i])) on[non++] = want[i]; else VKLOG("device has no %s", want[i]);
+    int vela = V.props.apiVersion >= VK_API_VERSION_1_3 && vk_vela_packaged() &&
+        has_ext(ex, ne, "VK_EXT_queue_family_foreign") && has_ext(ex, ne, "VK_KHR_external_memory_fd") &&
+        has_ext(ex, ne, "VK_EXT_external_memory_dma_buf") && has_ext(ex, ne, "VK_KHR_push_descriptor");
+    if (vela) {
+        on[non++] = "VK_KHR_external_memory_fd";
+        on[non++] = "VK_EXT_external_memory_dma_buf";
+        on[non++] = "VK_KHR_push_descriptor";
+    }
     // NVN vertex streams step per N instances (gfx_vk_exec.c build_pipeline's divisor state): VK_EXT_vertex_attribute_divisor, or the KHR one (core in Vulkan 1.4, the same
     // structures and type values) on a device that offers only that (the Mali-G715). Not enabled before, while pipelines chained its state all the same (invalid usage)
     const char *div_ext = has_ext(ex, ne, "VK_EXT_vertex_attribute_divisor") ? "VK_EXT_vertex_attribute_divisor" : has_ext(ex, ne, "VK_KHR_vertex_attribute_divisor") ? "VK_KHR_vertex_attribute_divisor" : NULL;
@@ -428,6 +437,7 @@ void vk_init(void) {
     }
     { void vk_dq_init(void); vk_dq_init(); }   // DM_VK_MT_REPLAY: the vkCmd* calls through the recorder thread (gfx_vk_dq.c)
     vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
+    if (vela && f12.bufferDeviceAddress && en.shaderStorageImageExtendedFormats) vk_vela_configure(p_vkGetInstanceProcAddr);
     size_t dn = pcache_load(); free(ex);
     VKLOG("%s, Vulkan %u.%u, driver %#x; timeline semaphores %s, BC %s, ASTC %s, geometry shaders %s, nullDescriptor %s, custom border colours %s, depth clip control %s, transform feedback %s; pipeline cache %zu bytes",
           V.props.deviceName, VK_API_VERSION_MAJOR(V.props.apiVersion), VK_API_VERSION_MINOR(V.props.apiVersion), V.props.driverVersion, V.has_timeline ? "yes" : "no (fences)",

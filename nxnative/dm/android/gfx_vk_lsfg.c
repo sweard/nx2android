@@ -37,11 +37,6 @@ typedef struct {
     uint32_t padding[3];
 } lsfg_constants;
 
-typedef struct {
-    VkImage image;
-    VkDeviceMemory memory;
-    VkImageView view;
-} frame_image;
 
 static const VkImageSubresourceRange color_range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 static const VkImageSubresourceLayers color_layers = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -282,9 +277,7 @@ void vk_lsfg_destroy(void) {
         if (fg.samplers[i]) vkDestroySampler(V.dev, fg.samplers[i], NULL);
     for (unsigned i = 0; i < fg.images_used; ++i) {
         frame_image *image = &fg.images[i];
-        if (image->view) vkDestroyImageView(V.dev, image->view, NULL);
-        if (image->image) vkDestroyImage(V.dev, image->image, NULL);
-        if (image->memory) vkFreeMemory(V.dev, image->memory, NULL);
+        vk_fg_destroy_image(image);
     }
     if (fg.constants) vkDestroyBuffer(V.dev, fg.constants, NULL);
     if (fg.constant_memory) vkFreeMemory(V.dev, fg.constant_memory, NULL);
@@ -411,7 +404,14 @@ typedef struct {
     VkResult error;
 } lsfg_graph;
 
-static VkResult image_create(frame_image *image, VkExtent2D size, VkFormat format, VkImageUsageFlags usage) {
+void vk_fg_destroy_image(frame_image *image) {
+    if (image->view) vkDestroyImageView(V.dev, image->view, NULL);
+    if (image->image) vkDestroyImage(V.dev, image->image, NULL);
+    if (image->memory) vkFreeMemory(V.dev, image->memory, NULL);
+    *image = (frame_image){0};
+}
+
+VkResult vk_fg_create_image(frame_image *image, VkExtent2D size, VkFormat format, VkImageUsageFlags usage) {
     VkImageCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
         .format = format, .extent = {size.width, size.height, 1}, .mipLevels = 1, .arrayLayers = 1,
@@ -445,7 +445,7 @@ static frame_image *graph_image(lsfg_graph *graph, VkExtent2D size, VkFormat for
         return NULL;
     }
     frame_image *image = &fg.images[fg.images_used++];
-    graph->error = image_create(image, size, format, usage);
+    graph->error = vk_fg_create_image(image, size, format, usage);
     return image;
 }
 

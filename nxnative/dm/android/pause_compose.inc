@@ -52,7 +52,7 @@ static int pause_value(int item) {
     case OVM_FPS: return atomic_load(&g_set_fps);
     case OVM_MODE: return dm_opmode() != 0;
     case OVM_PAD: return pad_labels();
-    case OVM_FRAMEGEN: return vk_lsfg_available() ? dm_framegen_enabled() : -1;
+    case OVM_FRAMEGEN: return vk_lsfg_available() ? dm_framegen_backend() == FG_LSFG : -1;
     case OVM_FG_TARGET: return ov_fps_choice(dm_framegen_target());
     case OVM_SR: return dm_overlay_sr();
     case OVM_SHARP: return dm_overlay_sharp();
@@ -104,6 +104,12 @@ JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readState(JNIEnv *env, jobje
 JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readStateV2(JNIEnv *env, jobject self) {
     (void)self;
     return pause_read_state(env, PAUSE_ITEM_COUNT);
+}
+
+// Kept separate from readState so installed drawers still see their original LSFG switch.
+JNIEXPORT jint JNICALL Java_org_nx2a_PauseMenu_framegenOptions(JNIEnv *env, jobject self) {
+    (void)env; (void)self;
+    return (dm_framegen_modes() << 2) | dm_framegen_backend();
 }
 
 JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_exportName(JNIEnv *env, jobject self) {
@@ -162,8 +168,11 @@ static void pause_apply(int index, int value) {
     }
     const int tab = atomic_load(&g_drawer_tab);
     for (int row = 1; row < OVM_ROWS - 1; row++) {
-        if (item != ov_menu_item(tab, row) || pause_value(item) < 0) continue;
+        if (item != ov_menu_item(tab, row)) continue;
+        if (item == OVM_FRAMEGEN && value >= 1 && value <= 3) { menu_set_backend(value - 1); return; }
+        if (pause_value(item) < 0) continue;
         switch (item) {
+        case OVM_FRAMEGEN: menu_set_backend(dm_framegen_backend() == FG_LSFG ? FG_OFF : FG_LSFG); break;
         case OVM_OPACITY: menu_opacity(value); settings_save(); break;
         case OVM_SHARP: menu_sharp(value); settings_save(); break;
         case OVM_DISPLAY: menu_display(value); break;

@@ -338,12 +338,13 @@ static inline int ov_menu_item(int tab, int row) {
 // Bit 16: text entry; bit 17: layout editor (OVE_ST_*); bit 18: save picker (OVS_ST)
 #define OVM_CHECKPOINT_FOCUS_BIT 19
 #define OVM_CHECKPOINT_SHIFT 24
-#define OVM_FRAMEGEN_BIT 29   // frame generation is enabled
+#define OVM_FG_MODE_SHIFT 29   // two bits: Off, LSFG, NPU
 static inline int ov_menu_state_tab(int state) { return (state>>8&1) | (state>>15&1)<<1; }
 static inline const char *ov_menu_tab_name(int tab) {
     return OVM_TAB_NAMES[tab];
 }
-#define OVM_FG_AVAILABLE_BIT 30
+#define OVM_LSFG_AVAILABLE_BIT 14   // Game tab; otherwise opacity
+#define OVM_NPU_AVAILABLE_BIT 28    // Game tab; otherwise controller labels
 #define OVM_FG_UNCAPPED_BIT 27
 #define OVM_FG_90_BIT 13   // Game tab only; other tabs use this bit for opacity.
 #define OVT_ST 0x10000   // the mode bits of dm_menu_state, one each: OVT_ST the text entry, OVE_ST the layout editor, OVS_ST the save picker (tests/test_menu_bits.py)
@@ -409,7 +410,10 @@ static inline int ov_menu_scroll_drag(int tab, int start, float delta_rows) {
     return value < 0 ? 0 : value > limit ? limit : value;
 }
 static inline int ov_menu_tab_at(float x, const float p[4]) { float r[4]; ov_menu_view_rowrect(p, 0, r); int t = (int)((x - r[0]) / (r[2] / OVM_TABS)); return t < 0 ? 0 : t >= OVM_TABS ? OVM_TABS - 1 : t; }
-static inline int ov_menu_fg_choice(int item) { return item == OVM_FG_TARGET; }
+enum { FG_OFF, FG_LSFG, FG_NPU };
+int dm_framegen_backend(void);
+int dm_framegen_modes(void);
+static inline int ov_menu_fg_choice(int item) { return item == OVM_FG_TARGET || item == OVM_FRAMEGEN; }
 enum { OVM_FPS_CHOICES = 3 };
 static inline int ov_fps_choice(int fps) { return fps == 90 ? 1 : fps == 0 ? 2 : 0; }
 static inline int ov_fps_limit(int choice) { return choice == 1 ? 90 : choice == 2 ? 0 : 60; }

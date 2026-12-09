@@ -29,7 +29,8 @@ class OverlayVisibility(unittest.TestCase):
         menu_btn = csrc.between(front, 'int dm_menu_btn_available(void)', 'static _Atomic int g_set_labels')
         fade = csrc.function(front, 'float dm_menu_btn_fade(')
         hit = csrc.between(front, 'static int ctl_at(', '// dragging the menu button:')
-        menu = (csrc.function(front, 'int dm_framegen_enabled(void)') + csrc.function(front, 'static void menu_set_fg_choice(')
+        menu = (csrc.between(front, 'int dm_framegen_modes(void)', 'int dm_framegen_target(void)')
+                + csrc.between(front, 'static void menu_set_backend(', 'static void menu_set_fg_choice(') + csrc.function(front, 'static void menu_set_fg_choice(')
                 + csrc.function(front, 'static void menu_do('))
         zone = csrc.function(front, 'static int zone_stick(')
         swipe = csrc.function(front, 'static void menu_open(') + drawer[drawer.index('static void pause_open_drawer('):]
@@ -55,6 +56,8 @@ static _Atomic int g_set_sr, g_set_rumble, g_set_fps, g_set_framegen, g_set_labe
 static _Atomic int g_set_fg_target = 60;
 static int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
 static int layout, saves, lossless_available;
+static int npu_available;
+static int vk_vela_available(void) { return npu_available; }
 static int vk_lsfg_available(void) { return lossless_available; }
 int dm_menu_driver_available(void) { return 0; }
 int dm_menu_audio_available(void) { return 0; }
@@ -738,6 +741,13 @@ int main(int argc, char **argv) {
             int before = dll_imports;
             menu_do(OVM_FG_IMPORT);
             assert(dll_imports == before + 1 && saves == 4);
+            npu_available = 1;
+            menu_do(OVM_FRAMEGEN); assert(dm_framegen_backend() == FG_NPU); // no DLL
+            lossless_available = 1;
+            menu_set_backend(FG_LSFG); assert(dm_framegen_backend() == FG_LSFG);
+            menu_next_backend(1); assert(dm_framegen_backend() == FG_NPU);
+            menu_next_backend(1); assert(!dm_framegen_enabled());
+            npu_available = lossless_available = 0;
             menu_do(OVM_DISPLAY); assert(atomic_load(&g_set_display) == OV_FILL); menu_do(OVM_DISPLAY); menu_do(OVM_DISPLAY);   // a press steps Fit, Fill, Stretch and round
             assert(atomic_load(&g_set_display) == OV_FIT);
         }

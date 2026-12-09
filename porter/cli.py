@@ -24,6 +24,7 @@ def _parser():
     po.add_argument('--experimental', action='store_true', help='try a game not ported to Android yet (a profile guessed from a survey of its files; it may not start)')
     po.add_argument('--export-preset', default='', help="version-bound export recipe from the game's export_presets.json (for example x9u)")
     po.add_argument('--package', default='', help="the app's package instead of the profile's (a test install beside another build of the game)")
+    po.add_argument('--vela-stage', type=Path, help='bundle the optional SM8850 Vela 2x bridge, QNN runtime and MLFI assets from a local Android stage')
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
                     help='runtime checkpoints for NVN/Vulkan ports with the system keyboard (default: enabled; unregistered builds are experimental)')
     po.add_argument('--native-keyboard', action=argparse.BooleanOptionalAction, default=True, help='use the Android Unicode keyboard and, on single-screen ports, the additional swipe drawer (default: enabled; requires JDK 17+ and SDK Platform 36)')

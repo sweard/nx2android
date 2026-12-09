@@ -4,9 +4,11 @@
 # Usage: mkapk.py <lib.so> <out.apk> [key.json] [--package P] [--label L] [--lib NAME] [--landscape] [--icon icon.png [--icon-fg fg.png --icon-bg bg.png]] [--release] [--version-code N] [--version-name V]   (the key is created on first use and reused, so reinstalls keep the same signer)
 import hashlib, json, os, struct, sys, time
 
+from pathlib import Path
 import argparse as _ap
 _p = _ap.ArgumentParser(); _p.add_argument('so'); _p.add_argument('out'); _p.add_argument('key', nargs='?'); _p.add_argument('--package', default='org.nx2a.probe')
 _p.add_argument('--label', default='NX2A Probe'); _p.add_argument('--lib', default='probe'); _p.add_argument('--landscape', action='store_true')
+_p.add_argument('--vela-stage', type=Path, help='local Vela v81 Android stage (or BananaNative Gradle debug intermediates)')
 _p.add_argument('--extra-so', action='append', default=[], help='another arm64 library packed beside the main one (a Vulkan validation layer)')
 _p.add_argument('--icon', help='launcher icon (a PNG, used at its own size: nodpi)')
 _p.add_argument('--icon-fg', help='with --icon-bg: an adaptive icon\'s foreground layer (a PNG of the 108 dp layer, the launcher\'s mask shows the middle 72 dp); --icon stays for older launchers')
@@ -20,6 +22,23 @@ _p.add_argument('--release', action='store_true', help='not debuggable')
 _p.add_argument('--game-mode-performance', action='store_true', help='declare Performance Game Mode (requires the native NVN pacing policy)')
 _p.add_argument('--version-code', type=int, default=1, help='versionCode: a later port of the game must have a higher one to install over it')
 _p.add_argument('--version-name', default='1.0', help='versionName: the version the player sees (the game\'s display version)'); ARGS = _p.parse_args()
+if ARGS.vela_stage:
+    stage = ARGS.vela_stage
+    libs = stage / 'jniLibs/arm64-v8a'
+    assets = stage / 'assets/vela/fg'
+    if not libs.is_dir() and (stage / 'stripped_native_libs').is_dir():
+        libs = stage / 'stripped_native_libs/debug/stripDebugDebugSymbols/out/lib/arm64-v8a'
+        assets = stage / 'assets/debug/mergeDebugAssets/vela/fg'
+    libraries = [libs / ('lib' + name + '.so') for name in
+                 ('banana_vela', 'QnnHtp', 'QnnSystem', 'QnnHtpV81', 'QnnHtpV81Stub', 'QnnHtpV81Skel', 'QairtHtpV81Skel')]
+    models = [assets / name for name in ('mlfi_fused.bin', 'pack_mlfi_fused.spv', 'decode_mlfi_s1.spv',
+                                         'decode_mlfi_s3.spv', 'warp_mlfi.spv')]
+    for p in libraries + models:
+        if not p.is_file() or not p.stat().st_size: _p.error(f'incomplete Vela stage: {p}')
+    if b'vela_interpolate_format\0' not in libraries[0].read_bytes():
+        _p.error('the Vela bridge must export vela_interpolate_format (window-format input)')
+    ARGS.extra_so.extend(map(str, libraries))
+    ARGS.asset.extend(f'vela/fg/{p.name}={p}' for p in models)
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label
 if ARGS.activity != 'android.app.NativeActivity' and not (ARGS.dex or ARGS.compose_dir): _p.error('--activity requires --dex or --compose-dir')
 if ARGS.compose_dir and (ARGS.dex or not ARGS.compose_sdk or ARGS.activity not in ('org.nx2a.GameActivity', 'org.nx2a.ExternalActivity', 'org.nx2a.KeyboardExternalActivity')):
@@ -39,7 +58,7 @@ ATTR_IDS = {  # android: attribute resource IDs (frameworks/base/core/res/res/va
     'label': 0x01010001, 'icon': 0x01010002, 'name': 0x01010003, 'hasCode': 0x0101000c, 'debuggable': 0x0101000f, 'exported': 0x01010010,
     'configChanges': 0x0101001f, 'screenOrientation': 0x0101001e, 'value': 0x01010024, 'resource': 0x01010025, 'minSdkVersion': 0x0101020c, 'versionCode': 0x0101021b,
     'versionName': 0x0101021c, 'targetSdkVersion': 0x01010270, 'maxSdkVersion': 0x01010271, 'isGame': 0x010103f4, 'extractNativeLibs': 0x010104ea, 'appCategory': 0x01010545,
-    'requestLegacyExternalStorage': 0x01010603, 'enableOnBackInvokedCallback': 0x0101066c, 'drawable': 0x01010199,
+    'required': 0x0101028e, 'requestLegacyExternalStorage': 0x01010603, 'enableOnBackInvokedCallback': 0x0101066c, 'drawable': 0x01010199,
     'supportsPerformanceGameMode': 0x01010657}   # framework public-final.xml; GameModeConfig since API33
 T_REF, T_STRING, T_INT_DEC, T_INT_HEX, T_BOOL = 0x01, 0x03, 0x10, 0x11, 0x12
 ICON_ID, ICON_FG_ID, ICON_BG_ID = 0x7f010000, 0x7f010001, 0x7f010002   # drawable/icon, icon_fg, icon_bg in resources.arsc (res_table)
@@ -79,6 +98,10 @@ MANIFEST = ('manifest', [(False, 'package', PKG), (True, 'versionCode', ARGS.ver
             ('intent-filter', [], [
                 ('action', [(True, 'name', 'android.intent.action.MAIN')], []),
                 ('category', [(True, 'name', 'android.intent.category.LAUNCHER')], [])])])])])
+
+if ARGS.vela_stage:
+    application = next(node for node in MANIFEST[2] if node[0] == 'application')
+    application[2].append(('uses-native-library', [(True, 'name', 'libcdsprpc.so'), (True, 'required', False)], []))
 
 def axml(root):
     # string pool: attribute names that carry resource IDs come first, in resource-map order

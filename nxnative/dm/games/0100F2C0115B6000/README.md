@@ -32,17 +32,19 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 ## Frame rate
 
 - 30 fps, 60 in caves and shrines.
+- X9U Emergency Shelter, 320×180 Vela graph, 1920×1080 window, SGSR to 2560×1440 and 50% sharpness. Three 60-second samples from in-game display feedback averaged 40.3 FPS with the original NPU path, 50.7 FPS with an adaptive HTP performance request, and 58.9 FPS after also starting inference before swapchain acquisition. QNN graph execution averaged 13.42, 4.92 and 4.94 ms per generated midpoint, respectively. The final GPU fence wait averaged 3.16 ms and includes queued work on the graphics queue.
 
 ## Tested devices
 
 | Device | GPU | Vulkan driver | Game version | nx2android | Result |
 |---|---|---|---|---|---|
 | Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) | Adreno 830 | Turnip | 1.4.3 (v720896) | `v0.3.0` | experimental |
+| OPPO Find X9 Ultra (SM8850, Android 17) | Adreno 840 | Turnip Mesa 27.0.0-devel `2648b2059f` | 1.4.3 (v720896) | Local Vela prototype on `c939a66f` | Emergency Shelter, docked, 60 FPS limit. Over 60 seconds per backend in the same view, optimized Vela averaged 29.4 real / 58.9 total FPS on display. LSFG averaged 29.4 real / 58.9 total FPS. |
 
 ## Options
 
 - Smoothest with a Turnip Vulkan driver.
-- The Game tab offers Super resolution and Sharpness. Frame generation uses LSFG and requires a compatible Lossless.dll.
+- The Game tab offers Super resolution and Sharpness. LSFG frame generation requires a compatible Lossless.dll. X9U builds packaged with the optional Vela provider also offer NPU 2×. In the docked Emergency Shelter test both backends generated 1920×1080 frames, which SGSR scaled to 2560×1440 at 50% sharpness.
 
 ## Quirks and known issues
 

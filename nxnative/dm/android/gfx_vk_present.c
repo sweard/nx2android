@@ -6,6 +6,7 @@
 #include "gfx_vk.h"
 #include "checkpoint_android.h"
 #include "gfx_vk_lsfg.h"
+#include "gfx_vk_vela.h"
 #include "dm_pacing.h"   // the frame-pacing policy
 #include <android/native_window.h>
 #include <jni.h>
@@ -27,6 +28,12 @@ __attribute__((weak)) ANativeWindow *dm_front_window(void) { return NULL; }
 __attribute__((weak)) int dm_external_active(void) { return 0; }
 __attribute__((weak)) int dm_overlay_dpi(void) { return 0; }
 static uint64_t g_presents;
+static int present_backend;        // held stable across the midpoint and real frame
+static VkFormat window_format;     // present queue entry's original NVN window interpretation
+static void framegen_forget(void) {
+    vk_lsfg_forget();
+    vk_vela_forget();
+}
 // Vulkan present IDs include generated frames and overlay redraws; only real frames have NVN tickets.
 enum { PRES_TIMES = 64 };
 static struct { uint64_t ticket, ns, ready_ns; } g_pres_t[PRES_TIMES];
@@ -134,6 +141,7 @@ __attribute__((weak)) float dm_menu_btn_fade(int64_t now) { (void)now; return 1.
 __attribute__((weak)) int dm_fps_opts(void) { return FPSO_DEFAULT; }   // front_android.c: the counter's options, packed (overlay_layout.h fpso_*)
 __attribute__((weak)) int dm_menu_external_size_available(void) { return 0; }
 __attribute__((weak)) int dm_overlay_fps(void) { return 0; }   // front_android.c: the pause menu's Show FPS
+__attribute__((weak)) int dm_framegen_backend(void) { return FG_OFF; }
 __attribute__((weak)) int dm_framegen_enabled(void) { return 0; }
 __attribute__((weak)) int dm_framegen_target(void) { return 60; }
 __attribute__((weak)) void dm_fps_window_mode(int hz) { (void)hz; }
@@ -177,7 +185,7 @@ static void swap_destroy(void) {
     pace_reset();
     present_time_reset();
     if (g_swap) { pthread_mutex_lock(&g_vk_queue_mu); vkQueueWaitIdle(V.q); pthread_mutex_unlock(&g_vk_queue_mu);
-                  vk_lsfg_destroy(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
+                  vk_lsfg_destroy(); vk_vela_forget(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
                   for (uint32_t i = 0; i < g_nsimg; i++) { vkDestroySemaphore(V.dev, g_done_sem[i], NULL); g_done_sem[i] = VK_NULL_HANDLE; }
                   vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE; rot_drop_image(); g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR; }
     if (g_surf) { vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
@@ -559,7 +567,7 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
     for (; is > 1; is--) {   // the widest row: its label, a gap and its control
         float need = 0;
         for (int i = 0; i < OVM_N; i++) {
-            if (i >= OVM_RESUME && i != OVM_ZONE) continue;
+            if ((i >= OVM_RESUME && i != OVM_ZONE) || i == OVM_FRAMEGEN) continue;
             float lw = cv_text_w(ovm_label(i), is); const char *btn = ovm_button(i);
             float cw = ov_val_n(i) ? ov_val_w(i, is) + 2 * sh
                      : ovm_segs(i) ? ovm_segs(i) * (ovm_seg_w(i, is) + sh)
@@ -623,7 +631,12 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
             continue;
         }
         const char *lbl = ovm_label(it), *btn = ovm_button(it);
-        cv_text(target, r[0] + rh * 0.15f, cy, lbl, is, row == sel ? C_WHITE : C_DIM);
+        int label_size = is;
+        if (it == OVM_FRAMEGEN) {
+            float room = rw - rh * .3f - gap - 3 * ov_menu_fg_choice_width(r);
+            while (label_size > 1 && cv_text_w(lbl, label_size) > room) label_size--;
+        }
+        cv_text(target, r[0] + rh * 0.15f, cy, lbl, label_size, row == sel ? C_WHITE : C_DIM);
         if (it == OVM_OPACITY || it == OVM_SHARP) {   // a slider: its track, filled to the value, the knob and the percent
             int val = it == OVM_OPACITY ? op : (st >> 10 & 7) * 25;
             float span = it == OVM_OPACITY ? (float)(OV_OPACITY_MAX - OV_OPACITY_MIN) : 100.0f, lvl = it == OVM_OPACITY ? (float)(op - OV_OPACITY_MIN) : (float)val;
@@ -652,8 +665,13 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
             cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
             for (int k = 0; k < n; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(ovm_seg(it, k), is)) / 2, cy, ovm_seg(it, k), is, k == cur ? C_WHITE : C_DIM);
         } else if (ov_menu_fg_choice(it)) {
-            const char *seg[] = {"60 FPS", "90 FPS", TR("No limit", "不限")};
-            int cur = st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
+            static const uint8_t disabled_text[] = {159, 159, 172, 255};
+            const char *fps_labels[] = {"60 FPS", "90 FPS", TR("No limit", "不限")};
+            const char *backends[] = {TR("Off", "关"), "LSFG 2×", "NPU 2×"};
+            const char **seg = it == OVM_FRAMEGEN ? backends : fps_labels;
+            int available = it == OVM_FRAMEGEN ? 1 | ((st >> OVM_LSFG_AVAILABLE_BIT & 1) << FG_LSFG) |
+                                                     ((st >> OVM_NPU_AVAILABLE_BIT & 1) << FG_NPU) : 7;
+            int cur = it == OVM_FRAMEGEN ? (st >> OVM_FG_MODE_SHIFT & 3) : st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
             float hh = rh * 0.46f;
             float segw = ov_menu_fg_choice_width(r);
             float x0 = x1 - OVM_FPS_CHOICES * segw;
@@ -662,15 +680,14 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
             int ts = is;
             while (ts > 1 && fmaxf(fmaxf(cv_text_w(seg[0], ts), cv_text_w(seg[1], ts)), cv_text_w(seg[2], ts)) > segw - sh) ts--;
             for (int k = 0; k < OVM_FPS_CHOICES; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(seg[k], ts)) / 2, cy, seg[k], ts,
-                                               k == cur ? C_WHITE : C_DIM);
+                                               k == cur ? C_WHITE : available & (1 << k) ? C_DIM : disabled_text);
         } else {   // a switch
-            int bit = it == OVM_OVERLAY ? 0 : it == OVM_RUMBLE ? 1 : it == OVM_FRAMEGEN ? OVM_FRAMEGEN_BIT : it == OVM_SR ? 9 : 3;
-            int disabled = it == OVM_FRAMEGEN && !(st >> OVM_FG_AVAILABLE_BIT & 1);
-            int on = it == OVM_TOUCH ? dm_touch_passthrough() : it >= OVM_ROW_FPS && it <= OVM_ROW_GRAPH ? fpso_rows(fo) >> (it - OVM_ROW_FPS) & 1 : !disabled && (st >> bit & 1);
+            int bit = it == OVM_OVERLAY ? 0 : it == OVM_RUMBLE ? 1 : it == OVM_SR ? 9 : 3;
+            int on = it == OVM_TOUCH ? dm_touch_passthrough() : it >= OVM_ROW_FPS && it <= OVM_ROW_GRAPH ? fpso_rows(fo) >> (it - OVM_ROW_FPS) & 1 : (st >> bit & 1);
             float sx0 = x1 - sw;
             cv_rrect(target, sx0, cy - sh / 2, x1, cy + sh / 2, sh / 2, on ? C_ACCENT : C_OFF);
-            cv_disc(target, on ? x1 - sh / 2 : sx0 + sh / 2, cy, sh / 2 - fmaxf(2, sh * 0.1f), on ? C_WHITE : disabled ? C_DIM : C_KNOB_OFF);
-            const char *word = disabled ? TR("Unavailable", "不可用") : on ? TR("ON", "开") : TR("OFF", "关");
+            cv_disc(target, on ? x1 - sh / 2 : sx0 + sh / 2, cy, sh / 2 - fmaxf(2, sh * 0.1f), on ? C_WHITE : C_KNOB_OFF);
+            const char *word = on ? TR("ON", "开") : TR("OFF", "关");
             int ws = is;
             while (ws > 1 && cv_text_w(word, ws) > sx0 - 2 * gap - r[0] - cv_text_w(lbl, is)) ws--;
             cv_text(target, sx0 - gap - cv_text_w(word, ws), cy, word, ws, on ? C_WHITE : C_DIM);
@@ -1743,6 +1760,19 @@ static void lp_take(uint32_t k) {   // the slot's fence has signalled: its copy 
     else VKLOG("[perf] input to screen, probe %llu: no frame stood out of the change before the event (%d pixels a frame)", (unsigned long long)g_lp.ev_n, before);
     g_lp.ev_on = 0; g_lp.ev_base = 0; atomic_store(&g_lp.ev_ns, 0);
 }
+static int acquire_present_slot(uint32_t k, uint64_t timeout, uint32_t *idx, uint64_t ticket, int *rebuilt) {
+    VkResult r = vkAcquireNextImageKHR(V.dev, g_swap, timeout, g_acq[k], VK_NULL_HANDLE, idx);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+        swap_destroy();
+        if (!swap_make()) return 0;
+        *rebuilt = 1;
+        r = vkAcquireNextImageKHR(V.dev, g_swap, timeout, g_acq[k], VK_NULL_HANDLE, idx);
+    }
+    if (r == VK_TIMEOUT || r == VK_NOT_READY) return 0;
+    if (r < 0) { framegen_forget(); VKRED_ONCE(90, "vkAcquireNextImageKHR: %d", r); return 0; }
+    lat_mark(ticket, 2);
+    return 1;
+}
 // The caller submits the real frame separately after a successful midpoint.
 // A redraw never feeds frame history.
 enum { PRESENT_REAL, PRESENT_CAPTURE, PRESENT_AFTER_MIDPOINT, PRESENT_HISTORY, PRESENT_EARLY, PRESENT_QUEUED_HISTORY };
@@ -1759,11 +1789,14 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     lp_take(k);
     VkFormat want = im->fmt == VK_FORMAT_R8G8B8A8_SRGB || im->fmt == VK_FORMAT_B8G8R8A8_SRGB || im->fmt == VK_FORMAT_A8B8G8R8_SRGB_PACK32 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     if (want != g_want) { g_want = want; swap_destroy(); if (!swap_make()) return 0; }
-    uint32_t idx; VkResult r = vkAcquireNextImageKHR(V.dev, g_swap, wt, g_acq[k], VK_NULL_HANDLE, &idx);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR) { swap_destroy(); if (!swap_make()) return 0; r = vkAcquireNextImageKHR(V.dev, g_swap, wt, g_acq[k], VK_NULL_HANDLE, &idx); }
-    if (r == VK_TIMEOUT || r == VK_NOT_READY) return PRESENT_FAILED;
-    if (r < 0) { vk_lsfg_forget(); VKRED_ONCE(90, "vkAcquireNextImageKHR: %d", r); return 0; }
-    lat_mark(ticket, 2);
+    // MLFI reads the game window and writes private storage. Start its pack and HTP
+    // execution while the compositor still owns the next FIFO buffer.
+    int defer_slot = present_backend == FG_NPU && mode == PRESENT_CAPTURE;
+    int rebuilt = 0;
+    uint32_t idx;
+    VkResult r;
+    if (!defer_slot && !acquire_present_slot(k, wt, &idx, ticket, &rebuilt)) return PRESENT_FAILED;
+prepare_picture:;
     int cx = crop ? crop[0] : 0, cy = crop ? crop[1] : 0, cw = crop && crop[2] ? crop[2] : (int)im->w, ch = crop && crop[3] ? crop[3] : (int)im->h;
     // the picture's area: the window, or the band above the gamepad's (ov_band: never on an external display, whose gamepad stays on the phone); Display places it there
     int ah = (int)g_sext.height; { float y0, bh; if (dm_overlay_visible() == 1 && ov_band((float)g_sext.width, (float)g_sext.height, &y0, &bh)) ah = (int)y0; }
@@ -1776,11 +1809,30 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     if (vk_window_bottom_up()) { offsets[0].y = cy + ch; offsets[1].y = cy; }   // the window image is stored bottom-up (gfx_vk_exec.c)
     int queued_history = mode == PRESENT_QUEUED_HISTORY;
     int wants_history = mode == PRESENT_CAPTURE || mode == PRESENT_HISTORY || mode == PRESENT_EARLY || queued_history;
-    int capture = wants_history && vk_lsfg_prepare((VkExtent2D){(uint32_t)cw, (uint32_t)ch}, offsets, !queued_history);
-    if (queued_history && !capture) vk_lsfg_forget();
-    int has_history = capture && vk_lsfg_has_history();
+    int npu = present_backend == FG_NPU;
+    int previous = npu && vk_vela_has_history(ticket, window_format, offsets);
+    int capture = wants_history && (npu ? (!queued_history || previous) :
+        vk_lsfg_prepare((VkExtent2D){(uint32_t)cw, (uint32_t)ch}, offsets, !queued_history));
+    if (queued_history && !capture) framegen_forget();
+    int has_history = capture && (npu ? previous : vk_lsfg_has_history());
     uint64_t early_slot = mode == PRESENT_EARLY && has_history ? pace_early_midpoint(mono_ns()) : 0;
     int generated = (mode == PRESENT_CAPTURE && has_history) || early_slot;
+    VkImage midpoint = VK_NULL_HANDLE;
+    VkImageView midpoint_view = VK_NULL_HANDLE;
+    if (capture && npu) {
+        capture = vk_vela_frame(im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
+        if (!midpoint) { generated = 0; early_slot = 0; }
+    }
+    if (defer_slot) {
+        if (!acquire_present_slot(k, wt, &idx, ticket, &rebuilt)) { framegen_forget(); return PRESENT_FAILED; }
+        if (rebuilt) {
+            // The acquired buffer can have a different extent or rotation. Use its
+            // geometry for this original and warm history on the new swapchain.
+            defer_slot = 0;
+            mode = PRESENT_REAL;
+            goto prepare_picture;
+        }
+    }
     vkResetFences(V.dev, 1, &g_pfence[k]);
     int turned = g_pre != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // composed into g_rot.img, then copied turned into the swapchain image
     VkImage tgt = turned ? g_rot.img : g_simg[idx]; VkImageView tview = turned ? g_rot.view : g_sview[idx];
@@ -1789,16 +1841,15 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     vk_img_barrier_all(cb);   // after everything submitted before on this queue
     if (im->layout == VK_IMAGE_LAYOUT_UNDEFINED) { barrier(cb, im->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); im->layout = VK_IMAGE_LAYOUT_GENERAL; }   // an imported frame buffer, first shown (gl_android.c)
     VkImage source = im->img;
-    VkImageView midpoint_view = VK_NULL_HANDLE;
-    if (capture) {
-        VkImage midpoint = vk_lsfg_record(cb, source, generated, &midpoint_view);
-        if (generated) {
-            source = midpoint;
-            offsets[0] = (VkOffset3D){0, 0, 0};
-            offsets[1] = (VkOffset3D){cw, ch, 1};
-            if (!early_slot) period *= 0.5;
-            ticket = 0;   // only the original frame feeds the game's pacing statistics
-        }
+    if (capture && !npu) midpoint = vk_lsfg_record(cb, source, generated, &midpoint_view);
+    if (generated) {
+        source = midpoint;
+        // Vela takes positive crop bounds and preserves the source orientation.
+        int flip = npu && offsets[0].y > offsets[1].y;
+        offsets[0] = (VkOffset3D){0, flip ? ch : 0, 0};
+        offsets[1] = (VkOffset3D){cw, flip ? 0 : ch, 1};
+        if (!early_slot) period *= 0.5;
+        ticket = 0;   // only the original frame feeds the game's pacing statistics
     }
     int external = dm_external_active();
     int ovm = external ? 0 : dm_overlay_visible(), menu = external ? -1 : dm_menu_state(), fps = dm_overlay_fps();
@@ -1825,7 +1876,7 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
         vkCmdBeginRendering(cb, &ri);
         VkViewport vp = {0, 0, (float)g_sext.width, (float)g_sext.height, 0, 1}; VkRect2D sc = {{0, 0}, g_sext};
         vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &sc);
-        // LSFG has already cropped and oriented the midpoint during capture.
+        // Generated frames already contain only the cropped region.
         float src_w = generated ? (float)cw : (float)im->w;
         float src_h = generated ? (float)ch : (float)im->h;
         int src_x = generated ? 0 : cx, src_y = generated ? 0 : cy;
@@ -1900,8 +1951,8 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     extern pthread_mutex_t g_vk_queue_mu;
     pthread_mutex_lock(&g_vk_queue_mu);
     r = vkQueueSubmit(V.q, 1, &si, g_pfence[k]);
-    if (r) { pthread_mutex_unlock(&g_vk_queue_mu); vk_lsfg_forget(); VKRED_ONCE(91, "present submit failed (%d)", r); return 0; }
-    if (capture) vk_lsfg_submitted();
+    if (r) { pthread_mutex_unlock(&g_vk_queue_mu); framegen_forget(); VKRED_ONCE(91, "present submit failed (%d)", r); return 0; }
+    if (capture && !npu) vk_lsfg_submitted();
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, NULL, 1, &g_done_sem[idx], 1, &g_swap, &idx, NULL};
     uint32_t pid = ++g_pace_id;
     VkPresentTimeGOOGLE ptm = {pid, period >= 0 ? pace_desired(period, generated, mode == PRESENT_AFTER_MIDPOINT, early_slot) : 0};
@@ -1918,7 +1969,7 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
         if (generated && !framegen_display_clock()) g_fg_cpu_present_ns = mono_ns();
     }
     if (r < 0) {
-        vk_lsfg_forget();
+        framegen_forget();
         if (generated) { g_pace_target = 0; g_pace_ideal = 0; }
     }
     if (r == VK_ERROR_OUT_OF_DATE_KHR) swap_destroy();
@@ -1967,7 +2018,7 @@ static void shot(vkimg_t *im, const int crop[4], uint64_t n) {
     VKLOG("frame %llu written to %s (%ux%u)", (unsigned long long)n, path, w, h);
 }
 static pthread_mutex_t g_present_mu = PTHREAD_MUTEX_INITIALIZER;   // the swapchain against the window going away (vk_window_lost, on the main thread)
-void vk_window_lost(void) { pthread_mutex_lock(&g_present_mu); swap_destroy(); g_win = NULL; dm_perf_display_period(0); dm_perf_framegen_rate(0); pthread_mutex_unlock(&g_present_mu); }
+void vk_window_lost(void) { pthread_mutex_lock(&g_present_mu); vk_vela_power(0); swap_destroy(); g_win = NULL; dm_perf_display_period(0); dm_perf_framegen_rate(0); pthread_mutex_unlock(&g_present_mu); }
 
 static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint64_t refresh_ns, uint64_t pair_ns) {
     static int was_measured = -1;
@@ -1991,9 +2042,9 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
         if (now - g_fg_sample_ns < 5000000000ull) return;
         uint64_t real = real_now - g_fg_sample_real, generated = generated_now - g_fg_sample_generated;
         double seconds = (now - g_fg_sample_ns) / 1e9;
-        VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, Lossless Scaling)",
+        VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, %s)",
               real / seconds, (real + generated) / seconds, measured ? "on display" : "submitted (no display feedback)",
-              (unsigned long long)generated, seconds);
+              (unsigned long long)generated, seconds, present_backend == FG_NPU ? "Vela NPU" : "Lossless Scaling");
         VKLOG("[fg] refresh %.2f Hz, input %.2f ms, pairs %u, generated submitted %llu, late presents %llu, pair wall avg/max %.2f/%.2f ms; "
               "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u; early pairs=%u, double_short=%u short_resets=%u",
               refresh_ns ? 1e9 / refresh_ns : 0, g_fg_cadence.interval_ns / 1e6, count[FG_PAIR],
@@ -2020,6 +2071,16 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
 static int poll_framegen(uint64_t now_ns) {
     static int requested_hz;
     int changed = vk_lsfg_poll(now_ns);
+    int backend = dm_framegen_backend();
+    if (backend != FG_NPU || dm_game_held()) vk_vela_power(0);
+    if (backend != present_backend) {
+        framegen_forget();
+        g_fg_cadence = (framegen_cadence){0};
+        g_fg_cpu_present_ns = 0;
+        g_fg_sample_ns = 0;
+        present_backend = backend;
+        changed = 1;
+    }
     int limit = dm_framegen_target();
     int hz = limit ? limit : framegen_output_rate(0, dm_phone_max_period_ns());
     if (!hz) hz = 60;
@@ -2043,9 +2104,10 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     uint64_t poll_ns = mono_ns();
     if (poll_framegen(poll_ns)) g_fg_sample_ns = 0;
     const char *pace = getenv("DM_VK_PACE"); g_pace_on = !(pace && !atoi(pace));
-    int enabled = dm_framegen_enabled(), goal = dm_framegen_target();
+    int enabled = present_backend != FG_OFF, goal = dm_framegen_target();
     int held = dm_game_held() || dm_menu_state() >= 0;
-    int wants_fg = ready_ns && g_pace_on && enabled && !movie && !held;
+    int wants_fg = ready_ns && g_pace_on && enabled && !movie && !held &&
+                   (present_backend != FG_NPU || vk_vela_accepts(im, window_format));
     int external = dm_external_active();
     int driver_clock = framegen_display_clock();
     uint64_t platform_ns = !goal || external || (wants_fg && !driver_clock) ? dm_display_refresh_ns() : 0;
@@ -2059,9 +2121,10 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     }
     dm_perf_display_period(!goal || external ? ceiling_ns : 0);
     int output_fps = wants_fg && refresh_ns ? framegen_output_rate(goal, ceiling_ns) : 0;
-    static int last_goal, last_output, setup_errors;
+    static int last_goal, last_output, last_backend, setup_errors;
     static uint64_t retry_at;
-    if (goal != last_goal || output_fps != last_output) {
+    if (goal != last_goal || output_fps != last_output || last_backend != present_backend) {
+        last_backend = present_backend;
         VKLOG("[fg] display target %d fps, usable %d fps", goal, output_fps);
         g_fg_cadence = (framegen_cadence){0};
         last_goal = goal;
@@ -2069,8 +2132,9 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
         retry_at = 0;
         setup_errors = 0;
     }
-    int retry_pending = vk_lsfg_retry_pending(poll_ns);
+    int retry_pending = present_backend == FG_LSFG && vk_lsfg_retry_pending(poll_ns);
     int eligible = wants_fg && refresh_ns && ticket >= retry_at && !retry_pending;
+    if (!eligible && present_backend == FG_NPU) vk_vela_power(0);
     dm_perf_framegen_rate(eligible ? output_fps : 0);
     uint64_t sample = eligible && docked == was_docked ? ready_ns : 0;
     double preceding_interval = g_fg_cadence.interval_ns;
@@ -2104,7 +2168,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
             step = 0;
         }
     }
-    if (mode == PRESENT_REAL) { vk_lsfg_forget(); g_fg_cpu_present_ns = 0; }
+    if (mode == PRESENT_REAL) { framegen_forget(); g_fg_cpu_present_ns = 0; }
 
     uint64_t start = step || mode == PRESENT_EARLY ? mono_ns() : 0;
     // When draining a frame-generation backlog, submit the real frame at the
@@ -2118,7 +2182,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
             outcome = FG_PRESENT_FAILED;
     } else if (result == PRESENT_SETUP_FAILED) {
         outcome = FG_SETUP_FAILED;
-        if (!dm_framegen_enabled() || vk_lsfg_retry_pending(poll_ns)) {
+        if (!dm_framegen_enabled() || (present_backend == FG_LSFG && vk_lsfg_retry_pending(poll_ns))) {
             setup_errors = 0;
             dm_perf_framegen_rate(0);
         } else if (++setup_errors >= 8 && output_fps) {
@@ -2127,7 +2191,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
             dm_perf_framegen_rate(0);
         }
     } else if (step || ((mode == PRESENT_EARLY || mode == PRESENT_QUEUED_HISTORY) && result == PRESENT_FAILED)) {
-        if (mode == PRESENT_QUEUED_HISTORY) vk_lsfg_forget();
+        if (mode == PRESENT_QUEUED_HISTORY) framegen_forget();
         setup_errors = 0;
         outcome = result == PRESENT_NO_HISTORY ? FG_NO_HISTORY : FG_PRESENT_FAILED;
     } else if (mode == PRESENT_HISTORY || mode == PRESENT_EARLY || mode == PRESENT_QUEUED_HISTORY) {
@@ -2144,7 +2208,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
 // swapchain's fences (a FIFO swapchain blocks there until a vsync); the window texture is not drawn again before its blit, because NVN's acquire waits for
 // its ticket (mtl_present_wait), and the blit's submission comes after the frame's own on the one queue. DM_VK_SYNC_PRESENT=1 presents on the game thread.
 #define PQ_N 4
-static struct { vkimg_t *im; int crop[4], has_crop; uint64_t n, ready_ns; double period; } g_pq[PQ_N];
+static struct { vkimg_t *im; VkFormat format; int crop[4], has_crop; uint64_t n, ready_ns; double period; } g_pq[PQ_N];
 static uint64_t g_pq_head, g_pq_tail, g_pq_done;   // queued [tail, head), presents up to ticket g_pq_done are blitted
 static pthread_mutex_t g_pq_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_pq_cv = PTHREAD_COND_INITIALIZER;
 // While the game is held (the pause menu) no frame comes: dm_overlay_redraw presents the last one again with what the overlay now shows.
@@ -2230,7 +2294,7 @@ static void *present_thread(void *arg) {
                 if (dm_game_held() || !dm_framegen_enabled()) {
                     g_fg_cadence = (framegen_cadence){0};
                     g_fg_sample_ns = 0;
-                    vk_lsfg_forget();
+                    framegen_forget();
                     dm_perf_framegen_rate(0);
                 }
                 if (redraw && swap_make()) present_window(last.im, last.has_crop ? last.crop : NULL, -1, 0, PRESENT_REAL);
@@ -2244,15 +2308,16 @@ static void *present_thread(void *arg) {
         pthread_mutex_lock(&g_present_mu);
         if (e.im && swap_make()) {
             last = e;
+            window_format = e.format;
             present_game_frame(e.im, e.has_crop ? e.crop : NULL, e.period, e.n, e.ready_ns, queued);
-        } else { vk_lsfg_forget(); dm_perf_framegen_rate(0); }
+        } else { framegen_forget(); dm_perf_framegen_rate(0); }
         pthread_mutex_unlock(&g_present_mu);
         pthread_mutex_lock(&g_pq_mu); g_pq_tail++; g_pq_done = e.n; pthread_cond_broadcast(&g_pq_cv); pthread_mutex_unlock(&g_pq_mu);
     }
     return NULL;
 }
 static void present_thread_start(void) { pthread_t t; pthread_create(&t, NULL, present_thread, NULL); pthread_detach(t); }
-static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, double period, uint64_t ready_ns) {   // im NULL: still complete its ticket in order
+static uint64_t present_enqueue(vkimg_t *im, VkFormat format, const int crop[4], uint64_t n, double period, uint64_t ready_ns) {   // im NULL: still complete its ticket in order
     static int sync = -1; static pthread_once_t once = PTHREAD_ONCE_INIT;
     if (sync < 0) sync = getenv("DM_VK_SYNC_PRESENT") != NULL;
     if (sync || !dm_front_window()) {   // headless: nothing to show; or presenting on this thread
@@ -2271,7 +2336,7 @@ static uint64_t present_enqueue(vkimg_t *im, const int crop[4], uint64_t n, doub
     pthread_once(&once, present_thread_start);
     pthread_mutex_lock(&g_pq_mu);
     while (g_pq_head - g_pq_tail >= PQ_N) pthread_cond_wait(&g_pq_cv, &g_pq_mu);   // never more than PQ_N frames behind
-    typeof(g_pq[0]) *e = &g_pq[g_pq_head % PQ_N]; e->im = im; e->n = n; e->period = period; e->ready_ns = ready_ns; e->has_crop = crop != NULL; if (crop) memcpy(e->crop, crop, sizeof e->crop);
+    typeof(g_pq[0]) *e = &g_pq[g_pq_head % PQ_N]; e->im = im; e->format = format; e->n = n; e->period = period; e->ready_ns = ready_ns; e->has_crop = crop != NULL; if (crop) memcpy(e->crop, crop, sizeof e->crop);
     g_pq_head++; pthread_cond_broadcast(&g_pq_cv);
     pthread_mutex_unlock(&g_pq_mu);
     return n;
@@ -2335,8 +2400,8 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
         void vk_dq_report(void); vk_dq_report();   // gfx_vk_dq.c, with DM_VK_MT_REPLAY
         pe = g_vkst.ns_exec; pd = g_vkst.ns_desc; pp = g_vkst.ns_pipe; ps = g_ns_submit; pb = g_ubd_bytes; pdr = g_vkst.draws; pg = g_gpu_ns; pkn = g_pkg_n; pkb = g_pkg_bytes; pkt = g_pkg_ns; psb = g_ns_set_build; psh = g_ns_set_hash; psn = g_ns_set_new; psm = g_set_memo;
     }
-    if (!im) { no_img++; return present_enqueue(NULL, NULL, n, period, ready_ns); }
-    if (im->layout != VK_IMAGE_LAYOUT_GENERAL) { undrawn++; return present_enqueue(NULL, NULL, n, period, ready_ns); }   // never drawn into: nothing to show yet
+    if (!im) { no_img++; return present_enqueue(NULL, VK_FORMAT_UNDEFINED, NULL, n, period, ready_ns); }
+    if (im->layout != VK_IMAGE_LAYOUT_GENERAL) { undrawn++; return present_enqueue(NULL, VK_FORMAT_UNDEFINED, NULL, n, period, ready_ns); }   // never drawn into: nothing to show yet
     shown++; atomic_fetch_add(&g_fps_frames, 1); fg_note();
     if (shot_wanted(n)) shot(im, NULL, n);
     { void vk_pass_dump_poll(uint64_t done); uint64_t vk_fence_done(void); vk_pass_dump_poll(vk_fence_done()); void vk_pass_frame(void); vk_pass_frame(); void vk_tex_sweep(void); vk_tex_sweep(); }
@@ -2355,7 +2420,8 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
         void dm_vi_layer_crop(int c[4]); dm_vi_layer_crop(vcrop);
         if (vcrop[2] > 0 && vcrop[3] > 0 && vcrop[0] + vcrop[2] <= (int)im->w && vcrop[1] + vcrop[3] <= (int)im->h) crop = vcrop;
     }
-    return present_enqueue(im, crop, n, period, ready_ns);
+    const vkfmt_t *fmt = vk_fmt(t->d.format);
+    return present_enqueue(im, fmt ? fmt->vk : VK_FORMAT_UNDEFINED, crop, n, period, ready_ns);
 }
 // OpenGL ES games (gl_android.c): their frames are AHardwareBuffers the device's GL driver drew, imported as images and shown as an NVN window texture is
 vkimg_t *vk_image_from_ahb(AHardwareBuffer *ahb, uint32_t w, uint32_t h) {
@@ -2396,7 +2462,7 @@ uint64_t vk_present_vkimg(vkimg_t *im, const int crop[4], double period) {   // 
       present_time_begin(n, disp ? 0 : ready_ns, ready_ns); }
     atomic_fetch_add(&g_fps_frames, 1); fg_note();
     if (shot_wanted(n) && im->layout == VK_IMAGE_LAYOUT_GENERAL) shot(im, crop, n);
-    return present_enqueue(im, crop, n, period, ready_ns);
+    return present_enqueue(im, VK_FORMAT_UNDEFINED, crop, n, period, ready_ns);
 }
 void mtl_present_wait(uint64_t tk) {   // NVN acquire: the window texture's last present has been blitted (the game may draw into it again)
     if (!tk) return;

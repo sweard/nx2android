@@ -74,6 +74,7 @@ class Options:
     mt_replay: bool = False            # multithread replay: DM_VK_MT_REPLAY=1 in env.txt (dm/android/gfx_vk_dq.c), after the profile's env rows
     touch: bool = False                # a game played by touch: the on-screen gamepad starts hidden (TOUCH_SETTINGS), so it takes none of the game's touches
     no_menu_button: bool = False       # no on-screen menu button: DM_MENU_BUTTON=0 in env.txt (dm/android/front_android.c g_menu_btn); Back opens the menu (issue #397)
+    vela_stage: Path = None            # optional local SM8850 frame-generation payload
     native_keyboard: bool = True       # Unicode Android IME by default (requires SDK/JDK); --no-native-keyboard keeps the controller keyboard
     field_checkpoint: bool | None = None   # auto for NVN/Vulkan ports using the system keyboard
     external_display: bool = True      # use the phone as a gamepad when an external screen connects
@@ -1258,6 +1259,7 @@ class Port:
                  '--version-code', str(code), '--version-name', self.display]
                  + (['--landscape'] if self.ap.landscape else []) + icon + self.theme() + self.ui_font() + activity + ([] if self.o.debug else ['--release'])
                 + (['--game-mode-performance'] if getattr(self, 'gl', None) is False else [])   # only NVN implements the mode's pacing policy; GL keeps OEM interventions
+                + (['--vela-stage', str(self.o.vela_stage.resolve())] if self.o.vela_stage else [])
                 + [a for f in extra_libs for a in ('--extra-so', str(f))],
                 self.logs / 'android_apk.log', env=self.env)
         self.result['apk'] = str(self.apk_path)

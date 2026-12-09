@@ -1,0 +1,13 @@
+// The optional X9U bridge uses the active driver's dispatch table and submits on the present queue.
+#pragma once
+#include "gfx_vk.h"
+
+int vk_vela_packaged(void);
+void vk_vela_configure(PFN_vkGetInstanceProcAddr get_instance);
+int vk_vela_available(void);
+void vk_vela_power(int on);
+void vk_vela_forget(void);
+int vk_vela_accepts(const vkimg_t *source, VkFormat format);
+int vk_vela_has_history(uint64_t ticket, VkFormat fmt, const VkOffset3D crop[2]);
+int vk_vela_frame(vkimg_t *source, VkFormat window_format, const VkOffset3D crop[2], uint64_t ticket,
+                  int interpolate, VkImage *midpoint, VkImageView *view);

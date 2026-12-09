@@ -161,6 +161,9 @@ typedef struct { int action; float x, y; } AInputEvent;
 static _Atomic int g_menu = MENU_LEGACY;
 static _Atomic int g_edit, g_sp_on, g_set_sharp, g_set_opacity = 60, g_set_fg_target = 60, g_set_display;
 static void menu_display(int v) { atomic_store(&g_set_display, v); }
+static _Atomic int g_set_framegen;
+int dm_framegen_backend(void) { return atomic_load(&g_set_framegen); }
+int dm_framegen_modes(void) { return 7; }
 static int actions, last_action = -1;
 static void dm_overlay_redraw(void) {}
 static void dm_haptics_android_tap(void) {}
