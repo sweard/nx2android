@@ -2,7 +2,6 @@
 // Two layouts, the tablet's and the phone's (dm/android/overlay_default.tsv): a control's centre is x window heights from its anchor (the left edge, the middle
 // or the right edge: a thumb reaches as far from the edge on any width) and y of the window's height down; its size is in window heights (round controls stay round)
 #pragma once
-#include "render_adapter.h"
 #include <math.h>
 #include "checkpoint_android.h"
 #include <stdlib.h>
@@ -276,24 +275,6 @@ static inline int fpso_wrap(const float *width, int count, float room, float gap
 }
 // ---- the pause menu: a panel in the middle of the window: a row of tabs, the open tab's rows, and Resume. Everything is placed in a panel rectangle p
 // (x, y, width, height: the window's for touches, the raster's for drawing), so the touches and the drawing agree ----
-#ifdef DM_RENDER_ADAPTER
-enum { OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT, OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT, OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE, OVM_ADAPTER, OVM_ADAPTER_FAST, OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_N };   // OVM_TAB: the tabs' row;
-            // OVM_EDIT: the layout editor; OVM_MODE: handheld (performance) or docked (resolution); OVM_EXPORT, OVM_IMPORT: the save manager (saves_android.c);
-            // OVM_SR: Super resolution (the present pass upscales the game's picture into a larger window); OVM_SHARP: its Sharpness slider (0 to 100 percent by 25);
-            // OVM_PAD: a controller's face buttons by their position or by their label (front_android.c pad_labels)
-enum { OV_TAB_GAMEPAD, OV_TAB_GAME, OV_TAB_ADAPTER, OV_TAB_COUNTER, OV_TAB_STYLE, OVM_TABS };
-#define OVM_PER_TAB 12
-static const int OVM_TAB_ITEMS[OVM_TABS][OVM_PER_TAB] = {
-    [OV_TAB_GAMEPAD] = {OVM_OVERLAY, OVM_TOUCH, OVM_OPACITY, OVM_EDIT, OVM_ZONE, OVM_RUMBLE, OVM_PAD, OVM_AUDIO, -1, -1, -1, -1},
-    [OV_TAB_GAME] = {OVM_FPS, OVM_SR, OVM_SHARP, OVM_DISPLAY, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_DRIVER, OVM_FG_IMPORT, OVM_EXTERNAL_SIZE},
-    [OV_TAB_ADAPTER] = {OVM_ADAPTER, OVM_ADAPTER_FAST, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
-    [OV_TAB_COUNTER] = {OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, -1, -1, -1, -1, -1, -1, -1},
-    [OV_TAB_STYLE] = {OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, -1, -1, -1, -1, -1, -1, -1, -1},
-};
-static const char *const OVM_TAB_NAMES_EN[OVM_TABS] = {"Gamepad", "Game", NULL, "Counter", "Style"};
-static const char *const OVM_TAB_NAMES_ZH[OVM_TABS] = {"手柄", "游戏", NULL, "计数", "样式"};
-#define OVM_TAB_NAMES (dm_ui_zh() ? OVM_TAB_NAMES_ZH : OVM_TAB_NAMES_EN)
-#else
 enum { OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT, OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT, OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE, OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_N };   // OVM_TAB: the tabs' row;
             // OVM_EDIT: the layout editor; OVM_MODE: handheld (performance) or docked (resolution); OVM_EXPORT, OVM_IMPORT: the save manager (saves_android.c);
             // OVM_SR: Super resolution (the present pass upscales the game's picture into a larger window); OVM_SHARP: its Sharpness slider (0 to 100 percent by 25);
@@ -310,7 +291,6 @@ static const char *const OVM_TAB_NAMES_EN[OVM_TABS] = {"Gamepad", "Game", "Count
 static const char *const OVM_TAB_NAMES_ZH[OVM_TABS] = {"手柄", "游戏", "计数", "样式"};
 int dm_touch_passthrough(void);
 #define OVM_TAB_NAMES (dm_ui_zh() ? OVM_TAB_NAMES_ZH : OVM_TAB_NAMES_EN)
-#endif
 #define OVM_ROWS (OVM_PER_TAB + 2)   // logical row capacity: tabs, body actions, Resume
 #define OVM_VISIBLE 5              // fixed-size body viewport; extra items scroll instead of shrinking all text
 #define OVM_VIEW_ROWS (OVM_VISIBLE + 2)
@@ -339,11 +319,7 @@ int dm_menu_external_size_available(void);
 int dm_menu_audio_available(void);
 int dm_menu_lossless_import_available(void);
 static inline int ov_menu_item(int tab, int row) {
-#ifdef DM_RENDER_ADAPTER
-    int item = row == 0 ? OVM_TAB : row == OVM_ROWS - 1 ? OVM_RESUME : row > 0 && row < OVM_ROWS - 1 && tab >= 0 && tab < OVM_TABS ? OVM_TAB_ITEMS[tab][row - 1] : -1;
-#else
     int item = row == 0 ? OVM_TAB : row == OVM_ROWS - 1 ? OVM_RESUME : row > 0 && row < OVM_ROWS - 1 ? OVM_TAB_ITEMS[tab & (OVM_TABS - 1)][row - 1] : -1;
-#endif
     if (item == OVM_EXTERNAL_SIZE && !dm_menu_external_size_available()) return -1;
     if (item == OVM_DRIVER && !dm_menu_driver_available()) return -1;
     if (item == OVM_AUDIO && !dm_menu_audio_available()) return -1;
@@ -360,25 +336,14 @@ static inline int ov_menu_item(int tab, int row) {
 // Bit 16: text entry; bit 17: layout editor (OVE_ST_*); bit 18: save picker (OVS_ST)
 #define OVM_CHECKPOINT_FOCUS_BIT 19
 #define OVM_CHECKPOINT_SHIFT 24
-#ifdef DM_RENDER_ADAPTER
-#define OVM_ADAPTER_BIT 13
-#define OVM_ADAPTER_FAST_BIT 14
-#define OVM_FRAMEGEN_BIT 1
-static inline int ov_menu_tab_bits(int tab) { return (tab & 1)<<8 | ((tab>>1)&1)<<15 | ((tab>>2)&1)<<29; }
-static inline int ov_menu_state_tab(int state) { return (state>>8&1) | (state>>15&1)<<1 | (state>>29&1)<<2; }
-#else
 #define OVM_FRAMEGEN_BIT 29   // frame generation is enabled
 static inline int ov_menu_state_tab(int state) { return (state>>8&1) | (state>>15&1)<<1; }
-#endif
 static inline const char *ov_menu_tab_name(int tab) {
-#ifdef DM_RENDER_ADAPTER
-    if (tab == OV_TAB_ADAPTER) return dm_render_label(-1, dm_ui_zh());
-#endif
     return OVM_TAB_NAMES[tab];
 }
 #define OVM_FG_AVAILABLE_BIT 30
 #define OVM_FG_UNCAPPED_BIT 27
-#define OVM_FG_90_BIT 13   // Game tab only; other tabs use this bit for opacity or adapter state.
+#define OVM_FG_90_BIT 13   // Game tab only; other tabs use this bit for opacity.
 #define OVT_ST 0x10000   // the mode bits of dm_menu_state, one each: OVT_ST the text entry, OVE_ST the layout editor, OVS_ST the save picker (tests/test_menu_bits.py)
 int dm_menu_state(void);
 enum { OVX_IDLE, OVX_BUSY, OVX_DONE, OVX_NOSAVE, OVX_FAILED };   // Export save: the button; copying; the export's name; the game has not saved yet; failed

@@ -40,7 +40,6 @@ internal class PauseMenu(private val activity: PauseActivity) {
 
     private external fun readState(): IntArray
     private external fun exportName(): String
-    private external fun renderLabel(item: Int): String?
     private external fun send(item: Int, value: Int)
 
     fun setActive(value: Boolean) {
@@ -76,7 +75,7 @@ internal class PauseMenu(private val activity: PauseActivity) {
             Log.d("nx2a-menu", "Native pause bridge is unavailable", error)
             return
         }
-        if (state.size != MenuItem.entries.size + 4) {
+        if (state.size - 4 != MenuItem.entries.last().nativeId + 1) {
             Log.e("nx2a-menu", "Unexpected pause state size ${state.size}")
             hide()
             send(-1, 0)
@@ -88,7 +87,7 @@ internal class PauseMenu(private val activity: PauseActivity) {
         }
         if (state[0] == 1) {
             model = MenuSnapshot(
-                section = MenuSection.entries[state[1]],
+                section = MenuSection.entries.getOrElse(state[1]) { MenuSection.GAME },
                 checkpoint = state[2],
                 export = state[3],
                 values = state.drop(4),
@@ -119,7 +118,7 @@ internal class PauseMenu(private val activity: PauseActivity) {
     }
 
     private fun act(item: MenuItem, value: Int = 0) {
-        if (!model.saving) send(item.ordinal, value)
+        if (!model.saving) send(item.nativeId, value)
     }
 
     private fun selectSection(section: MenuSection) {
@@ -127,7 +126,7 @@ internal class PauseMenu(private val activity: PauseActivity) {
     }
 
     private fun changeSection(delta: Int) {
-        val sections = model.sections
+        val sections = MenuSection.entries
         selectSection(sections[(sections.indexOf(model.section) + delta + sections.size) % sections.size])
     }
 
@@ -168,7 +167,6 @@ internal class PauseMenu(private val activity: PauseActivity) {
                         act = ::act,
                         selectSection = ::selectSection,
                         selectTheme = ::selectTheme,
-                        renderLabel = ::renderLabel,
                     )
                 }
             }

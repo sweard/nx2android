@@ -42,6 +42,7 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 ## Options
 
 - Smoothest with a Turnip Vulkan driver.
+- The Game tab offers Super resolution and Sharpness. Frame generation uses LSFG and requires a compatible Lossless.dll.
 
 ## Quirks and known issues
 

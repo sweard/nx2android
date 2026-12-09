@@ -13,7 +13,6 @@
 #include "locale_android.h"
 #include "pad_slots.h"
 #include "overlay_layout.h"
-#include "render_adapter.h"
 #include "stick_axis.h"
 #include "pixel_font.h"
 #include "saves_android.h"
@@ -203,12 +202,8 @@ static int fps_opt_press(int item) {   // a menu item of the Counter or Style ta
 int dm_fps_opts(void) { return atomic_load(&g_fps_opts); }   // gfx_vk_present.c: the counter's options, packed (fpso_*)
 static void settings_load(const char *checkpoint) {
     char p[600]; snprintf(p, sizeof p, "%s/settings.txt", g_root); FILE *f = fopen(checkpoint ? checkpoint : p, "r"); char line[128];
-    int seen_overlay = 0, seen_touch = 0;
+    int seen_overlay = 0, seen_touch = 0, legacy_backend = -1;
     if (checkpoint && !f) return;
-#ifdef DM_RENDER_ADAPTER
-    dm_render_settings_begin(checkpoint != NULL);
-    atomic_store(&g_set_framegen, 0);
-#endif
     if (checkpoint) {
         atomic_store(&g_set_touch, 0); atomic_store(&g_set_display, OV_FIT);
         atomic_store(&g_set_sr, 0); atomic_store(&g_set_sharp, 0); atomic_store(&g_set_zone, 0);
@@ -221,9 +216,7 @@ static void settings_load(const char *checkpoint) {
     while (f && fgets(line, sizeof line, f)) { int v; if (sscanf(line, "overlay=%d", &v) == 1) { atomic_store(&g_set_overlay, v != 0); seen_overlay = 1; } else if (sscanf(line, "rumble=%d", &v) == 1) atomic_store(&g_set_rumble, v != 0);
         else if (sscanf(line, "touch=%d", &v) == 1) { atomic_store(&g_set_touch, v != 0); seen_touch = 1; }
         else if (sscanf(line, "fps=%d", &v) == 1) atomic_store(&g_set_fps, v != 0);
-#ifdef DM_RENDER_ADAPTER
-        else if (dm_render_settings_read(line)) {}
-#endif
+        else if (sscanf(line, "framegen_backend=%d", &v) == 1 && v >= 0 && v <= 2) legacy_backend = v;
         else if (sscanf(line, "framegen=%d", &v) == 1) atomic_store(&g_set_framegen, v != 0);
         else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 90 ? v : 60);
         else if (fps_opt_parse(line)) {}
@@ -250,9 +243,8 @@ static void settings_load(const char *checkpoint) {
         else if (sscanf(line, "menu_y=%d", &v) == 1 && v >= 0 && v <= 10000) { int m = ctl_named("menu"); for (int l = 0; l < 2 && m >= 0; l++) atomic_store(&g_cust[0][l][m][1], v + 1); }   // the editor
     }
     if (f) fclose(f);
-#ifdef DM_RENDER_ADAPTER
-    atomic_store(&g_set_framegen, dm_render_settings_finish(atomic_load(&g_set_framegen)));
-#endif
+    // Older settings used framegen for any backend. Only backend 1 selected LSFG.
+    if (legacy_backend >= 0) atomic_store(&g_set_framegen, legacy_backend == 1);
     // A profile DM_TOUCH turns Touch input on at start, but only when the player has no saved choice: a settings.txt with either key wins.
     if (!seen_touch && !seen_overlay) { const char *e = getenv("DM_TOUCH"); if (e && !strcmp(e, "1")) { atomic_store(&g_set_touch, 1); atomic_store(&g_set_overlay, 0); } }
     if (checkpoint) atomic_fetch_add(&g_cust_ver, 1);
@@ -265,9 +257,6 @@ static void settings_save(void) {
     fprintf(f, "display=%d\n", atomic_load(&g_set_display));
     fps_opt_write(f);
     if (atomic_load(&g_set_labels) >= 0) fprintf(f, "labels=%d\n", atomic_load(&g_set_labels));   // (only once the player chose: until then env.txt decides)
-#ifdef DM_RENDER_ADAPTER
-    dm_render_settings_write(f, atomic_load(&g_set_framegen));
-#endif
     fprintf(f, "framegen=%d\nframegen_target=%d\n", atomic_load(&g_set_framegen), atomic_load(&g_set_fg_target));
     fprintf(f, "touch=%d\n", atomic_load(&g_set_touch));
     for (int l = 0; l < 2; l++) for (int i = 0; i < OV_N; i++) {
@@ -851,29 +840,11 @@ int dm_menu_state(void) {
     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
     if (mode == MENU_DRAWER) return -1;   // the Android dialog draws the main drawer
     int lossless = vk_lsfg_available(), tab = atomic_load(&g_menu_tab);
-#ifdef DM_RENDER_ADAPTER
-    int hi = atomic_load(&g_menu_hi);
-    int switches = atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1;
-    int options = (atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9;
-    if (tab == OV_TAB_GAME) {
-        switches = (lossless && atomic_load(&g_set_framegen)) << OVM_FRAMEGEN_BIT;
-        options = atomic_load(&g_set_sr) << 9 | (atomic_load(&g_set_sharp) / 25) << 10;
-    } else if (tab == OV_TAB_ADAPTER) {
-        options = (dm_render_option(0)) << OVM_ADAPTER_BIT | (dm_render_option(1)) << OVM_ADAPTER_FAST_BIT;
-    }
-    return switches | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (hi + 1) << 4 |
-           ov_menu_tab_bits(tab) | options | atomic_load(&g_sv_st) << 20 |
-           ((tab == OV_TAB_GAMEPAD ? atomic_load(&g_set_zone) : tab == OV_TAB_GAME ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
-           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT |
-           pad_labels() << 28 |
-           lossless << OVM_FG_AVAILABLE_BIT | ov_fps_choice_bits(dm_framegen_target(), tab);
-#else
     return atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
            (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
            atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | pad_labels() << 28 |
            (lossless && atomic_load(&g_set_framegen)) << OVM_FRAMEGEN_BIT | lossless << OVM_FG_AVAILABLE_BIT |
            ov_fps_choice_bits(dm_framegen_target(), tab);
-#endif
 }
 int dm_touch_passthrough(void) { return atomic_load(&g_set_touch) != 0; }   // gfx_vk_present.c: the Touch input row reads it; hle_touch.c takes the docked mapping from DM_TOUCH_DOCKED alone
 int dm_ui_zh(void) {
@@ -987,9 +958,6 @@ static void menu_do(int item) {
     if (item == OVM_OVERLAY) { int on = !atomic_load(&g_set_overlay); atomic_store(&g_set_overlay, on); if (on) atomic_store(&g_set_touch, 0); atomic_store(&g_overlay, 1); settings_save(); }   // Show gamepad on leaves touch passthrough: gamepad and Touch input are exclusive
     else if (item == OVM_RUMBLE) { int on = !atomic_load(&g_set_rumble); atomic_store(&g_set_rumble, on); dm_haptics_android_set(on); settings_save(); }
     else if (item == OVM_FPS) { atomic_store(&g_set_fps, !atomic_load(&g_set_fps)); settings_save(); }
-#ifdef DM_RENDER_ADAPTER
-    else if (item == OVM_ADAPTER || item == OVM_ADAPTER_FAST) { dm_render_toggle(item == OVM_ADAPTER_FAST); settings_save(); }
-#endif
     else if (item == OVM_FRAMEGEN) {
         if (!vk_lsfg_available()) { dm_overlay_redraw(); return; }
         atomic_fetch_xor(&g_set_framegen, 1);

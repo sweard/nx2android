@@ -9,10 +9,8 @@ import argparse, json, os, sys, zipfile
 
 from apksign import build_zip, sign_v2
 
-from fsr4_config import LIBRARIES as FSR4_LIBRARIES
-
 ABI = 'lib/arm64-v8a/'
-OWN = {*FSR4_LIBRARIES, 'libdmhost.so', 'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'}   # nx2android's own libraries; any other is the driver
+OWN = {'libdmhost.so', 'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'}
 NEEDS = {'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'}   # what loads a driver (porter/pipeline.py ADRENOTOOLS_LIBS)
 
 
@@ -24,7 +22,7 @@ def lib_name(path):   # the package manager extracts only lib*.so from lib/<abi>
 KEEP = object()   # rebuild(driver=KEEP): the driver library the APK has stays
 
 
-def rebuild(src, driver=KEEP, host=None, assets=None):
+def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
     """src's entries with every driver library dropped and driver (a path, or None for the device's own) added, libdmhost.so replaced by host (a path) when given, and
     assets ({name: path}) put in as assets/<name>, an entry of that name replaced, the others added after the APK's own:
     ([(name, data, align)], dropped names, the driver library's name)"""
@@ -34,10 +32,16 @@ def rebuild(src, driver=KEEP, host=None, assets=None):
     if 'libdmhost.so' not in libs: raise SystemExit(f'{src}: not an nx2android port (no {ABI}libdmhost.so)')
     if driver not in (KEEP, None) and not NEEDS <= libs:
         raise SystemExit(f'{src} has no libadrenotools (it was ported without --vulkan-driver): port the game again with --vulkan-driver once; later driver changes need no game files')
+    candidates = libs - OWN
+    if previous_driver is not None:
+        candidates &= {previous_driver}
+    elif len(candidates) > 1:
+        if driver is not KEEP: raise SystemExit('APK contains multiple extra libraries: specify --previous-driver from DM_VK_DRIVER')
+        candidates.clear()
     assets = dict(assets or {}); entries, dropped, kept = [], [], ''
     for i in z.infolist():
         base = os.path.basename(i.filename)
-        if i.filename.startswith(ABI) and base not in OWN:
+        if i.filename.startswith(ABI) and base in candidates:
             if driver is KEEP: kept = base
             else: dropped.append(base); continue
         data = open(host, 'rb').read() if host and i.filename == ABI + 'libdmhost.so' else z.read(i)   # the host library built again (porter host)
@@ -54,7 +58,7 @@ def rebuild(src, driver=KEEP, host=None, assets=None):
     added = ''
     if driver:
         added = lib_name(driver)
-        if added in OWN: raise SystemExit(f'{driver}: named like one of nx2android\'s own libraries')
+        if added in OWN or added in libs - candidates: raise SystemExit(f'{driver}: name conflicts with a packaged library')
         at = next(n for n, (e, _, _) in enumerate(entries) if e == ABI + 'libdmhost.so') + 1
         entries.insert(at, (ABI + added, open(driver, 'rb').read(), 16384))
     return entries, dropped, added
@@ -64,13 +68,14 @@ def main():
     p = argparse.ArgumentParser(description='an installed port\'s APK with another Vulkan driver library, signed again with the same key')
     p.add_argument('src'); p.add_argument('out'); p.add_argument('key')
     g = p.add_mutually_exclusive_group(); g.add_argument('--driver', help='the driver library (.so, such as Mesa\'s Turnip)'); g.add_argument('--system', action='store_true', help='no driver library: the device\'s own')
+    p.add_argument('--previous-driver', help='installed DM_VK_DRIVER library name (empty for the system driver)')
     p.add_argument('--host', help='libdmhost.so built again from this checkout (porter host); the driver stays unless --driver / --system is given')
     p.add_argument('--asset', action='append', default=[], metavar='NAME=FILE', help='FILE as assets/NAME, replacing an entry of that name (porter host: the overlay font)')
     a = p.parse_args()
     if not (a.driver or a.system or a.host or a.asset): p.error('give --driver, --system, --host or --asset')
     if any('=' not in x or x.startswith('=') for x in a.asset): p.error('--asset takes NAME=FILE')
     assets = {n: f for n, _, f in (x.partition('=') for x in a.asset)}
-    entries, dropped, added = rebuild(a.src, None if a.system else a.driver or KEEP, a.host, assets)
+    entries, dropped, added = rebuild(a.src, None if a.system else a.driver or KEEP, a.host, assets, a.previous_driver)
     kj = json.load(open(a.key)); k = {n: int(v) for n, v in kj.items() if n != 'cert'}; crt = bytes.fromhex(kj['cert'])
     z, cd, eocd = build_zip(entries)
     open(a.out, 'wb').write(sign_v2(z, cd, eocd, k, crt))

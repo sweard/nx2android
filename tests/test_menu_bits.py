@@ -11,11 +11,13 @@ class MenuBits(unittest.TestCase):
     def test_compose_action_ids_agree_with_the_bridge(self):
         bridge = (ANDROID / 'pause_compose.inc').read_text(encoding='utf-8')
         mapping = bridge.split('static const int pause_items[] = {', 1)[1].split('};', 1)[0]
-        native = re.findall(r'OVM_([A-Z_]+)', mapping)
-        self.assertRegex(mapping, r'#else\s+-1, -1,')
+        slots = re.findall(r'OVM_[A-Z_]+|-1', mapping)
+        self.assertEqual(slots[29:34], ['-1', '-1', 'OVM_TOUCH', 'OVM_EXTERNAL_SIZE', 'OVM_DISPLAY'])
         drawer = (ANDROID / 'compose/src/main/kotlin/org/nx2a/PauseDrawer.kt').read_text(encoding='utf-8')
         items = drawer.split('enum class MenuItem', 1)[1].split('internal enum class MenuSection', 1)[0]
-        self.assertEqual(re.findall(r'^    ([A-Z_]+)\(', items, re.MULTILINE), native)
+        entries = re.findall(r'^    ([A-Z_]+)\("[^"]*", "[^"]*"(?:, (\d+))?\)', items, re.MULTILINE)
+        self.assertEqual({int(id_) if id_ else index: 'OVM_' + name for index, (name, id_) in enumerate(entries)},
+                         {index: item for index, item in enumerate(slots) if item != '-1'})
 
     def test_mode_bits_are_distinct_single_bits(self):
         h = (ANDROID / 'overlay_layout.h').read_text(encoding='utf-8')

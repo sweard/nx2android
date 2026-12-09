@@ -43,26 +43,6 @@ The main selection requires empty archived cut and observation receipts and a
 matching SHA-256 for the reviewed title patch file. Both selections are bound
 to the module Build ID and included in the rewrite cache key.
 
-Optional native adapters live in `nxnative/dm/adapters/`. Their registry selects
-an exact title and main Build ID, and the Android build compiles the registered
-sources with `DM_RENDER_ADAPTER`. It never patches or copies core source files.
-The ordinary build links no adapter and compiles out its callbacks.
-
-The Vulkan backend exposes `gfx_vk_adapter.h`: a read-only draw/pass snapshot,
-a color-target resolver that ends the current pass, extension/feature negotiation,
-and synchronized submission helpers. Backend private replay state remains owned
-by the backend. `render_adapter.h` separates settings parsing, serialization and
-menu labels from front-end file I/O. `nvn_frame_adapter.h` supplies measured frame
-inputs to an optional workload policy; the shared frame-step controller retains
-its state and default behavior when the optional policy inputs are zero.
-
-The TotK 1.4.3 adapter owns shader signatures, camera/object interpretation, the
-FSR4 library ABI and payload requirements, old `fsr4`/`fsr4_fast`/`framegen_backend`
-settings migration, and asynchronous workload recovery. Its own rolling display
-history survives the core's statistics windows. Other games do not inherit its
-Vulkan feature requests, menu tab or pacing policy. Native settings, saves and
-checkpoint paths and the checkpoint format are unchanged by this separation.
-
 Vulkan RGBA8/RGBX8 and BGRA8/BGRX8 linear/sRGB textures can share one linear
 image per format family over the same storage. New families require memory-backed,
 nonvirtual, single-sample 2D or 2D-array textures without explicit layouts,

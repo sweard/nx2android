@@ -10,7 +10,7 @@
 import hashlib, json, os, re, shlex, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
-from porter import datapack, fsr4, paths, toolchain
+from porter import datapack, paths, toolchain
 from porter.adb import AdbError
 from porter.driver import installed_apk
 from porter.paths import DM
@@ -234,11 +234,6 @@ def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None):
         match = re.search(r'^# BUILD_ID\s+([0-9a-f]{32})\s*$', fixups, re.MULTILINE)
         main = match[1] if match else ''
         adb.run('pull', installed_apk(adb, package), src, timeout=600)
-        fsr4_args = []
-        if fsr4.supports_build(title_id, main):
-            with zipfile.ZipFile(src) as apk:
-                if 'lib/arm64-v8a/libgame_fsr4.so' in apk.namelist():
-                    fsr4_args = ['--fsr4-build', main]
         enabled = checkpoint_build(adb, package, src, field_checkpoint)
         registered = main in android_profile.checkpoint_builds(title_id)
         checkpoint_args = ['--field-checkpoint'] if enabled else []
@@ -249,7 +244,7 @@ def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None):
         mode = 'experimental' if enabled and not registered else 'enabled' if enabled else 'disabled'
         say(f'Runtime checkpoints: {mode} for {title_id} / {main or "unknown build"}')
         say(f'{package}: building the host of {title_id} ({"debug" if debug else "release"} build)')
-        r = subprocess.run([sys.executable, str(DM / 'android/build.py'), '--game', title_id, '--ndk', str(ndk), '--out', t, '--lib', '--jobs', str(jobs)] + ([] if debug else ['--release']) + checkpoint_args + fsr4_args,
+        r = subprocess.run([sys.executable, str(DM / 'android/build.py'), '--game', title_id, '--ndk', str(ndk), '--out', t, '--lib', '--jobs', str(jobs)] + ([] if debug else ['--release']) + checkpoint_args,
                            capture_output=True, text=True, errors='replace', env=build_env)
         so = Path(t) / 'libdmhost.so'
         if r.returncode or not so.is_file(): raise BuildError(f'{package}: the host did not build: ' + ((r.stderr.strip() or r.stdout.strip()).splitlines() or ['no output'])[-1])

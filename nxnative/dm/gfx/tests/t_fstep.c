@@ -237,37 +237,6 @@ int main(void) {
         sim m = {0}; m.s.shown_slack = 60.0 / 165; run(&m, 60, 0.5, 1, 3, 0); run(&m, 300, 1.32, 1, 3, 0);
         check(m.s.k == 2, "  the slack does not hide work: 22 ms frames still step to hold 2");
     }
-    {   // The Android experiment says the previous work window can afford a trial at hold 2.
-        sim stock = {.s = {.k = 3, .step = 3, .kmin = 1}};
-        sim test = stock;
-        run(&stock, 60, 1.78, 1, 3, 0);
-        test.s.fit_two_window = 1;
-        run(&test, 60, 1.78, 1, 3, 0);
-        check(stock.s.k == 3 && test.s.k == 2 && test.s.trial == 0 && test.s.kmin == 1,
-              "work window allows only a normal retry at hold 2, target stays 60 fps");
-        test.s.fit_two_window = 0;
-        run(&test, 3, 2.22, 1, 3, 0);
-        check(test.s.k == 3, "genuinely late frames still raise hold to 3");
-    }
-    {
-        sim test = {.s = {.k = 2, .step = 2, .kmin = 1, .late_limit = 6}};
-        run(&test, 3, 2.5, 1, 3, 0);
-        check(test.s.k == 2 && test.s.late_run == 3, "a short burst remains counted but does not immediately extend a qualified hold");
-        run(&test, 3, 2.5, 1, 3, 0);
-        check(test.s.k == 3, "sustained lateness still extends a qualified hold");
-    }
-    {
-        sim test = {.s = {.k = 3, .step = 3, .kmin = 1, .debt = 2.5,
-                          .no_speculative_probe = 1, .trial = 12, .grace = 15, .late_run = 2,
-                          .cref = 0.09, .hold = FSTEP_HOLD_MAX}, .slow = 1};
-        nvn_fstep_begin_scene(&test.s);
-        check(test.s.k == 2 && test.s.cref == 0 && test.s.debt == 2.5 && test.s.late_run == 0
-              && test.s.grace == 0 && test.s.hold == FSTEP_HOLD0, "scene entry drops load pacing history and keeps real-time debt");
-        run(&test, 180, 1.43, 1, 3, 0);
-        check(test.s.k == 2 && test.s.probes == 0, "speculative 60 FPS probes are gated even when the GPU slowdown flag is set");
-        run(&test, 30, 0.75, 1, 3, 0);
-        check(test.s.k == 1, "measured 60 FPS headroom still starts a one-vsync trial");
-    }
     printf("== %d checks, %d failed ==\n", checks, fail);
     return fail != 0;
 }

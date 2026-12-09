@@ -38,7 +38,11 @@ def swap(adb, package, driver=None):
         src, out = Path(t) / 'installed.apk', Path(t) / 'driver.apk'
         say(f'{package}: pulling the installed APK')
         adb.run('pull', installed_apk(adb, package), src, timeout=600)
+        env = f'{datapack.files_folder(package)}/env.txt'
+        env_text = adb.read_text(env)
+        previous = re.search(rf'^\s*{ROW}\s*=([^\r\n]*)', env_text, re.MULTILINE)
         r = subprocess.run([sys.executable, str(DM / 'android/apk/apkdriver.py'), str(src), str(out), str(paths.signing_key())]
+                           + ['--previous-driver', previous[1].strip() if previous else '']
                            + (['--driver', str(driver)] if driver else ['--system']), capture_output=True, text=True, errors='replace')
         if r.returncode: raise BuildError((r.stderr.strip() or r.stdout.strip()).splitlines()[-1])
         res = json.loads(r.stdout.strip().splitlines()[-1])
@@ -46,8 +50,7 @@ def swap(adb, package, driver=None):
         say(f'{package}: installing the APK with ' + (f'{res["driver"]}' if res['driver'] else 'no driver library (the device\'s driver)'))
         try: adb.install(out, package)
         except AdbError as e: raise BuildError(str(e)) from e
-        env = f'{datapack.files_folder(package)}/env.txt'
-        new = Path(t) / 'env.txt'; new.write_text(env_with_driver(adb.read_text(env), res['driver']), encoding='utf-8', newline='\n')
+        new = Path(t) / 'env.txt'; new.write_text(env_with_driver(env_text, res['driver']), encoding='utf-8', newline='\n')
         adb.run('push', new, env)
     say(f'{package}: ' + (f'{ROW}={res["driver"]}' if res['driver'] else f'no {ROW} row: the device\'s driver') + ' (dropped: ' + (', '.join(res['dropped']) or 'none') + ')')
     return dict(res, package=package)

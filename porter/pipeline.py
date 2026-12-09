@@ -7,7 +7,7 @@ import hashlib, importlib.util, json, os, re, shlex, shutil, sys, time, tracebac
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from porter import config, datapack, dumps, export_presets, fpslocker, fsr4, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
+from porter import config, datapack, dumps, export_presets, fpslocker, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
 from porter.adb import NO_ADB, Adb, AdbError
 from porter.paths import DM, NXNATIVE
 from porter.upstream import BuildError, PROG, android_profile, game, nacp, nsp, profile_guess, say, trinity, uepak
@@ -1096,9 +1096,6 @@ class Port:
         PROG.stage('host', step=f'NDK {self.tools["ndk"].name}')
         out = self.aw / ('host-debug' if self.o.debug else 'host')
         main = nsp.build_id(self.game / 'ExeFS/main')
-        self.fsr4_runtime = fsr4.runtime(self.g.id, main) if not self.gl else None
-        if self.fsr4_runtime:
-            say(f'FSR4 runtime: {self.fsr4_runtime}')
         registered = main in android_profile.checkpoint_builds(self.g.id)
         checkpoint = (self.o.native_keyboard and not self.gl
                       and self.o.field_checkpoint is not False)
@@ -1108,7 +1105,6 @@ class Port:
         mode = 'experimental' if checkpoint and not registered else 'enabled' if checkpoint else 'disabled'
         say(f'Runtime checkpoints: {mode} for {self.g.id} / {main}')
         nsp.run([PY, DM / 'android/build.py', '--game', self.g.id, '--ndk', self.tools['ndk'], '--out', out, '--lib', '--jobs', str(self.o.jobs)] + ([] if self.o.debug else ['--release'])
-                + (['--fsr4-build', main] if self.fsr4_runtime else [])
                 + checkpoint_args + (['--adrenotools'] if self.o.vulkan_driver or self.o.native_keyboard or self.o.external_display else []), self.logs / 'android_host.log', env=self.env)
         self.so = out / 'libdmhost.so'
         if not self.so.is_file(): raise BuildError(f'build.py made no {self.so}')
@@ -1130,15 +1126,11 @@ class Port:
             driver = self.so.parent / driver_lib_name(driver); shutil.copyfile(self.o.vulkan_driver, driver)
             say(f'--vulkan-driver: {self.o.vulkan_driver.name} is packed as {driver.name} (Android extracts only lib*.so libraries)')
         extra_libs = [driver] if driver else []
-        runtime = getattr(self, 'fsr4_runtime', None)
-        if runtime:
-            extra_libs.extend(runtime / 'lib' / name for name in fsr4.LIBRARIES)
         if driver or activity:
             extra_libs.extend(self.so.parent / name for name in ADRENOTOOLS_LIBS)
         nsp.run([PY, DM / 'android/apk/mkapk.py', self.so, self.apk_path, paths.signing_key(), '--package', self.package, '--label', self.app_name, '--lib', 'dmhost',
                  '--version-code', str(code), '--version-name', self.display]
                  + (['--landscape'] if self.ap.landscape else []) + icon + self.theme() + self.ui_font() + activity + ([] if self.o.debug else ['--release'])
-                + (['--qnn-htp'] if runtime else [])
                 + (['--game-mode-performance'] if getattr(self, 'gl', None) is False else [])   # only NVN implements the mode's pacing policy; GL keeps OEM interventions
                 + [a for f in extra_libs for a in ('--extra-so', str(f))],
                 self.logs / 'android_apk.log', env=self.env)
@@ -1199,8 +1191,7 @@ class Port:
             nf, npk, raw, out = romfs_pack.pack_tree(romfs, self.aw / 'romfs_zstd' / self.pkg_ver, self.o.jobs, progress=lambda d, t: PROG.set(step='compressing the RomFS', done=d, total=t, unit='B'))
             say(f'RomFS compressed: {npk:,} of {nf:,} files packed, {raw / 2**30:.1f} GB → {out / 2**30:.1f} GB on the device')
             romfs, zenv = self.aw / 'romfs_zstd' / self.pkg_ver, ['DM_ROMFS_ZSTD=1']
-        runtime = getattr(self, 'fsr4_runtime', None)
-        man = datapack.build(dst, fsr4=runtime / 'fsr4' if runtime else None, profile=self.ap, version=self.pkg_ver, display=self.display, patched=self.patched, romfs=romfs, shaders=self.dmsv,
+        man = datapack.build(dst, profile=self.ap, version=self.pkg_ver, display=self.display, patched=self.patched, romfs=romfs, shaders=self.dmsv,
                              aoc=self.aoc, sysdata=self.sysdata, romfs_mods=getattr(self, 'mod_romfs', []), language=self.lang, languages=self.languages, package=self.package,
                              env=self.fps_env + font_env + zenv + (['DM_VK_MT_REPLAY=1'] if self.o.mt_replay else [])
                              + (['DM_MENU_BUTTON=0'] if self.o.no_menu_button else []) + ([f'DM_PRESENT_ASPECT={self.o.aspect}'] if self.o.aspect else [])

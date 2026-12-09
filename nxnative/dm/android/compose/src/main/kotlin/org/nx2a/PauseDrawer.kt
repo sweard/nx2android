@@ -62,7 +62,7 @@ internal enum class MenuTheme(val english: String, val chinese: String) {
 }
 
 // Enum order matches the drawer's action table in pause_compose.inc.
-internal enum class MenuItem(val english: String, val chinese: String) {
+internal enum class MenuItem(val english: String, val chinese: String, id: Int? = null) {
     OVERLAY("Show gamepad", "显示手柄"),
     OPACITY("Opacity", "透明度"),
     EDIT("Edit layout", "编辑布局"),
@@ -92,19 +92,19 @@ internal enum class MenuItem(val english: String, val chinese: String) {
     SR("Super resolution", "超级分辨率"),
     SHARP("Sharpness", "锐度"),
     ZONE("Stick area", "摇杆区域"),
-    ADAPTER("Adapter", "适配器"),
-    ADAPTER_FAST("Fast mode", "快速模式"),
-    TOUCH("Touch input", "触控输入"),
-    EXTERNAL_SIZE("External resolution", "外屏分辨率"),
-    DISPLAY("Display", "画面");
+    TOUCH("Touch input", "触控输入", 31),
+    EXTERNAL_SIZE("External resolution", "外屏分辨率", 32),
+    DISPLAY("Display", "画面", 33);
+
+    // Keep action IDs stable across host-only updates. Slots 29 and 30 are retired.
+    val nativeId = id ?: ordinal
 }
 
 internal enum class MenuSection(val english: String, val chinese: String, val items: List<MenuItem>) {
     GAMEPAD("Gamepad", "手柄", listOf(OVERLAY, TOUCH, OPACITY, EDIT, ZONE, RUMBLE, PAD, AUDIO)),
     GAME("Game", "游戏", listOf(FPS, SR, SHARP, DISPLAY, MODE, EXPORT, IMPORT, FRAMEGEN, FG_TARGET, DRIVER, FG_IMPORT, EXTERNAL_SIZE)),
     COUNTER("Counter", "计数", listOf(ROW_FPS, ROW_SOC, ROW_BAT, ROW_DRV, ROW_GRAPH)),
-    STYLE("Style", "样式", listOf(POS, COLOUR, OUTLINE, SIZE)),
-    ADAPTER("Adapter", "适配器", listOf(MenuItem.ADAPTER, ADAPTER_FAST));
+    STYLE("Style", "样式", listOf(POS, COLOUR, OUTLINE, SIZE));
 }
 
 internal data class MenuSnapshot(
@@ -114,8 +114,7 @@ internal data class MenuSnapshot(
     val values: List<Int> = emptyList(),
     val exportName: String = "",
 ) {
-    operator fun get(item: MenuItem): Int = values.getOrElse(item.ordinal) { -1 }
-    val sections get() = MenuSection.entries.filter { it != MenuSection.ADAPTER || this[MenuItem.ADAPTER] >= 0 }
+    operator fun get(item: MenuItem): Int = values.getOrElse(item.nativeId) { -1 }
     val saving get() = checkpoint == 2
 }
 
@@ -140,7 +139,6 @@ internal fun PauseDrawer(
     act: (MenuItem, Int) -> Unit,
     selectSection: (MenuSection) -> Unit,
     selectTheme: (MenuTheme) -> Unit,
-    renderLabel: (Int) -> String?,
 ) {
     val initialFocus = remember { FocusRequester() }
     val initialSection = remember { model.section }
@@ -189,7 +187,7 @@ internal fun PauseDrawer(
                             Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            model.sections.forEach { section ->
+                            MenuSection.entries.forEach { section ->
                                 FilterChip(
                                     selected = model.section == section,
                                     enabled = !model.saving,
@@ -206,13 +204,7 @@ internal fun PauseDrawer(
                                 model.section.items.forEach { item ->
                                     val value = model[item]
                                     if (value >= 0) {
-                                        val label = remember(item) {
-                                            val nativeLabel = when (item) {
-                                                MenuItem.ADAPTER, MenuItem.ADAPTER_FAST, MenuItem.FRAMEGEN -> renderLabel(item.ordinal)
-                                                else -> null
-                                            }
-                                            nativeLabel ?: GameUi.tr(item.english, item.chinese)
-                                        }
+                                        val label = GameUi.tr(item.english, item.chinese)
                                         SettingRow(item, label, value, model, act)
                                     }
                                 }
@@ -293,7 +285,7 @@ private fun SettingRow(
         }
         MenuItem.OVERLAY, MenuItem.TOUCH, MenuItem.RUMBLE, MenuItem.FPS, MenuItem.SR,
         MenuItem.FRAMEGEN, MenuItem.ROW_FPS, MenuItem.ROW_SOC, MenuItem.ROW_BAT,
-        MenuItem.ROW_DRV, MenuItem.ROW_GRAPH, MenuItem.ADAPTER, MenuItem.ADAPTER_FAST -> {
+        MenuItem.ROW_DRV, MenuItem.ROW_GRAPH -> {
             val checked = value != 0
             MenuRow(
                 label, null,

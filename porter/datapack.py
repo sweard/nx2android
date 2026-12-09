@@ -15,7 +15,6 @@
 import json, os, shutil, time
 from pathlib import Path
 
-from nxnative.dm.adapters.totk_fsr4.fsr4_profile import PAYLOAD_FILES
 from porter.upstream import settings_registry
 
 MANIFEST = 'nx2a-data.json'
@@ -63,7 +62,7 @@ def romfs_sizes(d):   # {path in the RomFS: size} of the pack in d, '/'-separate
     return {p.relative_to(r).as_posix(): p.stat().st_size for p in r.rglob('*') if p.is_file()} if r.is_dir() else {}
 
 
-def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, sysdata=None, romfs_mods=(), language='en-US', languages=(), package=None, env=(), settings=None, files=None, fsr4=None, profile_h=None, export_preset=None, progress=None):
+def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, sysdata=None, romfs_mods=(), language='en-US', languages=(), package=None, env=(), settings=None, files=None, profile_h=None, export_preset=None, progress=None):
     """Write the pack to dst (replacing it). profile: the AndroidProfile; package: the app's, when not the profile's; env: more env.txt rows, after the profile's; settings: settings.txt values over the profile's;
     languages: supported Switch language codes from the NACP when language is 'system'; files: {name in the pack: source} (fpslock.tsv, the button-icon font);
     romfs_mods: the RomFS roots of the player's mods, the first one read first (porter/mods.py);
@@ -78,12 +77,6 @@ def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, 
         if not src: continue
         if progress: progress(what)
         dn, db = link_tree(src, tmp / sub); n += dn; b += db
-    if fsr4:
-        if progress: progress('FSR4 upscaling model and shaders')
-        for name in PAYLOAD_FILES:
-            src = fsr4 / name
-            link_or_copy(src, tmp / 'fsr4' / name)
-            n += 1; b += src.stat().st_size
     if shaders: link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size   # none for an OpenGL ES game
     for name, src in (files or {}).items(): shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
     rows = [f'# Written by nx2android\'s porter for {profile.name} ({profile.id}); KEY=VALUE per line, read by the app at launch',

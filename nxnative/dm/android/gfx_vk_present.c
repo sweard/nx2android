@@ -486,13 +486,7 @@ static const char *ovm_label(int it) {
     case OVM_PAD: return TR("Face buttons", "按键布局");
     case OVM_EXTERNAL_SIZE: return TR("External resolution", "外屏分辨率");
     case OVM_AUDIO: return TR("Audio output", "音频输出");
-#ifdef DM_RENDER_ADAPTER
-    case OVM_ADAPTER: return dm_render_label(0, dm_ui_zh());
-    case OVM_ADAPTER_FAST: return dm_render_label(1, dm_ui_zh());
-    case OVM_FRAMEGEN: return dm_render_label(-2, dm_ui_zh());
-#else
     case OVM_FRAMEGEN: return TR("Frame generation", "帧生成");
-#endif
     case OVM_FG_TARGET: return TR("FPS limit", "帧率上限");
     case OVM_DRIVER: return TR("Vulkan driver", "Vulkan 驱动");
     case OVM_FG_IMPORT: return "Lossless.dll";
@@ -559,14 +553,8 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
     int is = (int)fmaxf(1, roundf(rh * 0.30f / PF_CAP));
     for (; is > 1; is--) {   // the widest row: its label, a gap and its control
         float need = 0;
-#ifdef DM_RENDER_ADAPTER
-        for (int row = 1; row < OVM_ROWS - 1; row++) {
-            int i = ov_menu_item(tab, row);
-            if (i < 0) continue;
-#else
         for (int i = 0; i < OVM_N; i++) {
             if (i >= OVM_RESUME && i != OVM_ZONE) continue;
-#endif
             float lw = cv_text_w(ovm_label(i), is); const char *btn = ovm_button(i);
             float cw = ov_val_n(i) ? ov_val_w(i, is) + 2 * sh
                      : ovm_segs(i) ? ovm_segs(i) * (ovm_seg_w(i, is) + sh)
@@ -672,10 +660,6 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                                                k == cur ? C_WHITE : C_DIM);
         } else {   // a switch
             int bit = it == OVM_OVERLAY ? 0 : it == OVM_RUMBLE ? 1 : it == OVM_FRAMEGEN ? OVM_FRAMEGEN_BIT : it == OVM_SR ? 9 : 3;
-#ifdef DM_RENDER_ADAPTER
-            if (it == OVM_ADAPTER) bit = OVM_ADAPTER_BIT;
-            if (it == OVM_ADAPTER_FAST) bit = OVM_ADAPTER_FAST_BIT;
-#endif
             int disabled = it == OVM_FRAMEGEN && !(st >> OVM_FG_AVAILABLE_BIT & 1);
             int on = it == OVM_TOUCH ? dm_touch_passthrough() : it >= OVM_ROW_FPS && it <= OVM_ROW_GRAPH ? fpso_rows(fo) >> (it - OVM_ROW_FPS) & 1 : !disabled && (st >> bit & 1);
             float sx0 = x1 - sw;

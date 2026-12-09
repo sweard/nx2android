@@ -4,7 +4,6 @@
 // buffers) and the draw. Render passes open lazily at the first draw or clear after SetRenderTargets and close before anything that is not drawing.
 // Version 1 orders everything with whole-pipeline barriers around passes, copies and dispatches.
 #include "gfx_vk.h"
-#include "gfx_vk_adapter.h"
 #include "gfx_vk_slot.h"
 #include "gfx_vk_gs_batch.h"
 #include "nvn_hmap.h"
@@ -31,29 +30,3 @@ int prog_key(const prog_t *p, unsigned st, uint8_t key[8]);
 #include "gfx_vk_exec_xfb.inc"   // transform feedback and the geometry-shader split
 #include "gfx_vk_exec_copies.inc"   // copies and clears
 #include "gfx_vk_exec_walker.inc"   // the record walker: the switch over recorded NVN commands, x_read, the profiler
-
-#ifdef DM_RENDER_ADAPTER
-void vk_adapter_snapshot(vk_draw_snapshot *out) {
-    *out = (vk_draw_snapshot){.frame=g_tex_frame, .depth_serial=S.rt_dep.serial,
-        .fragment=S.sh[1] ? S.sh[1]->key : 0, .vertex_address=S.vbuf[0].address,
-        .width=S.pass_w, .height=S.pass_h, .target_width=S.rt_col[0].d.width,
-        .target_height=S.rt_col[0].d.height, .colors=S.ncol, .pass_open=S.pass_open,
-        .has_depth=S.rt_has_dep, .depth_test=S.ds.dt, .depth_write=S.ds.dw,
-        .lower_left=g_lower_left, .flip_y=g_flipy, .depth_format=S.dfmt,
-        .camera=S.ubo[0][1], .bones=S.ubo[0][2], .placement=S.ubo[0][4],
-        .near_depth=S.dnear, .far_depth=S.dfar};
-    memcpy(out->viewport, S.vp[0], sizeof out->viewport);
-    for (int i=0; i<8; ++i) out->color_serial[i]=S.rt_col[i].serial;
-    for (int i=0; i<9; ++i) {
-        out->attachment[i].image=P_att[i].im;
-        out->attachment[i].format=P_att[i].fmt;
-        out->attachment[i].bound=(i==8 ? P_da.imageView : P_ca[i].imageView)!=VK_NULL_HANDLE;
-    }
-}
-vkimg_t *vk_adapter_color_target(void) {
-    if (S.pass_open==1) vk_end_pass();
-    vkimg_t *image=NULL;
-    vk_tex_view(&S.rt_col[0], S.rt_has_cview[0] ? &S.rt_cview[0] : NULL, 0xff, 0, 0, &image);
-    return image;
-}
-#endif

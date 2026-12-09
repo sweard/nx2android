@@ -25,7 +25,7 @@ ap.add_argument('--manual-checkpoint', '--background-checkpoint', action='store_
 ap.add_argument('--adrenotools', action='store_true', help='also libadrenotools.so and its hooks (third_party/libadrenotools), which the APK carries with a custom Vulkan driver')
 ap.add_argument('--field-checkpoint', action='store_true', help='restore an Android Vulkan game session across process restarts (experimental)')
 ap.add_argument('--checkpoint-build', help='exact unregistered main Build ID opted into runtime checkpoints')
-ap.add_argument('--fsr4-build', help='verified main build ID for the Tears of the Kingdom FSR4 adapter')
+
 a = ap.parse_args()
 if a.checkpoint_build is not None and (not a.field_checkpoint or not re.fullmatch('[0-9a-f]{32}', a.checkpoint_build)):
     ap.error('--checkpoint-build requires --field-checkpoint and a 32-character lowercase hexadecimal Build ID')
@@ -49,15 +49,6 @@ TARGET = f'--target=aarch64-linux-android{a.api}'
 out = Path(a.out) if a.out else DM / 'android/out' / (a.game + ('-release' if a.release else ''))
 DBG = [] if a.release else ['-g']
 obj = out / 'obj'; gen = out / 'gen'; obj.mkdir(parents=True, exist_ok=True); (gen / a.game).mkdir(parents=True, exist_ok=True)
-
-adapter_sources = ()
-if a.fsr4_build:
-    sys.path.insert(0, str(DM))
-    from adapters.registry import sources
-    if a.gfx != 'vk' or not a.lib:
-        ap.error('--fsr4-build requires an Android Vulkan library build')
-    try: adapter_sources = sources('fsr4', a.game, a.fsr4_build)
-    except ValueError as e: ap.error(str(e))
 
 # the game profile header, as the Makefile makes it
 subprocess.run([sys.executable, str(DM / 'games/game.py'), 'header', a.game, str(gen / a.game / 'game_profile.h')], check=True)
@@ -116,9 +107,6 @@ CFLAGS = [TARGET, f'-O{a.O}'] + DBG + ['-fPIC', '-fno-omit-frame-pointer', '-ffi
           '-Wno-format', '-Wno-deprecated-declarations', '-Wno-gnu-folding-constant', '-Werror=implicit-function-declaration', '-Werror=return-type',
           '-Werror=incompatible-pointer-types', '-Werror=int-conversion', '-D_GNU_SOURCE', '-DDM_ANDROID=1', '-fno-strict-aliasing', '-fvisibility=hidden'] + (['-DDM_RELEASE=1'] if a.release else [])
 if a.manual_checkpoint: CFLAGS.append('-DDM_MANUAL_CHECKPOINT=1')
-if adapter_sources:
-    PORT += list(adapter_sources)
-    CFLAGS.append('-DDM_RENDER_ADAPTER=1')
 if a.field_checkpoint:
     CFLAGS.append('-DDM_FIELD_CHECKPOINT=1')
     sys.path.insert(0, str(DM / 'android/tools'))
@@ -161,7 +149,7 @@ VPX_FLAGS = [TARGET, '-O2'] + DBG + ['-fPIC', f'-I{DM / "third_party/libvpx"}', 
 ZSTD_FLAGS = [TARGET, '-O2'] + DBG + ['-fPIC', '-fvisibility=hidden', '-DZSTDLIB_VISIBLE=', '-DZSTDERRORLIB_VISIBLE=', '-w']   # its API stays inside libdmhost.so
 
 import hashlib, shutil
-_stamp = obj / 'flags.stamp'; _flags = hashlib.sha256(repr((CFLAGS, INC, VPX_FLAGS, ZSTD_FLAGS, CC, a.fsr4_build)).encode()).hexdigest()
+_stamp = obj / 'flags.stamp'; _flags = hashlib.sha256(repr((CFLAGS, INC, VPX_FLAGS, ZSTD_FLAGS, CC)).encode()).hexdigest()
 if not _stamp.exists() or _stamp.read_text() != _flags:   # compiler flags changed: every object is rebuilt
     shutil.rmtree(obj, ignore_errors=True); obj.mkdir(parents=True, exist_ok=True); _stamp.write_text(_flags)
 

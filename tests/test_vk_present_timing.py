@@ -458,7 +458,7 @@ int main(void) {
         uint64_t ordinary = pace_desired(1.0 / 30, 0, 0, 0);
         assert(ordinary == pace_snap(now + 15000000 + refresh + refresh / 2, g_pace_anchor, refresh) - refresh / 2);
 
-        // FSR4's first context load once put a 5.3 s sample in the GPU timing.
+        // A long initialization stall can put a multi-second sample in the GPU timing.
         gpu_ms = 5325;
         now += 33333333;
         uint64_t spike = pace_desired(1.0 / 30, 0, 0, 0);

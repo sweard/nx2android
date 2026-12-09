@@ -44,15 +44,6 @@ for f in files:
         if n in code: hits.append(f'{f}: {n}')
 check('dm/android has no game-specific code', not hits, '; '.join(hits[:5]))
 
-# Optional adapters compile against explicit interfaces, not patched core copies.
-bad = []
-for f in files:
-    if not f.startswith('nxnative/dm/adapters/'): continue
-    s = (R / f).read_text(encoding='utf-8', errors='replace')
-    if f.endswith('.patch') or re.search(r'git[^\n]*apply|#include\s+"[^"\n]*gfx_vk_exec.*\.inc"', s): bad.append(f)
-    if f.endswith(('.c', '.h', '.inc')) and re.search(r'\bS\.|\bP_att\[|\bP_ca\[|\bP_da\.', strip_c(s)): bad.append(f)
-check('adapters use interfaces without patching core or reading replay private state', not bad, ', '.join(bad))
-
 # 2. Core, shared: no title IDs in code outside the profiles (upstream's own per-game rules live in patches.py / sdk_patches.py)
 hits = []
 for f in files:

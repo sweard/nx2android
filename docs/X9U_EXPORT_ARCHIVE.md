@@ -64,23 +64,8 @@ Synthetic rewrite tests check the SDK omission, cache invalidation, wrong-module
 refusal, patch-receipt refusal and preset/header identity. These checks do not
 constitute a full re-export from every game's dumps or gameplay qualification.
 
-The FSR4 source refactor retains the installed adapter's settings format, NPU ABI,
-scene signatures and timing thresholds, replacing textual core patches with
-explicit interfaces. New candidate builds have not been installed in the release
-packages. Gameplay, visual/performance parity, and restoration of old checkpoints
-with the refactored host remain physical-device checks before distribution.
-
-A one-time comparison against the previous generated adapter sources covered
-12,000 deterministic frame inputs at each recovery level 0–7 (96,000 total),
-including missed/delayed display samples, statistics-window resets, workload
-transitions, frame-cap changes and fixed steps. The selected step, hold, debt,
-trial, lateness, measured-window qualification and probe counts matched. This is
-a CPU policy comparison, not NPU or device performance evidence. Repository
-regressions additionally cover settings roundtrips, legacy migration, checkpoint
-settings reset, menu bit isolation and the optional policy's disabled path.
-
 Validation snapshot: the full Python suite completed 779 tests with 41 environment
 skips; after adding inherited-profile drift protection, its five export-preset
 tests passed separately. The native frame-step harness passed all 55 checks,
-and the settings registry's nine tests passed after updating adapter ownership.
+and the settings registry's nine tests passed at the time of the archive.
 Both debug and release builds passed for all nine profiles (18 libraries).

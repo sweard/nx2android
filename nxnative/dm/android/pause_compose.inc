@@ -1,20 +1,16 @@
 // The Compose dialog owns the drawer's input. Apply its commands on the native
 // input looper, alongside touch, controllers and the existing native submenu actions.
 enum { PAUSE_CLOSED, PAUSE_MAIN, PAUSE_CHILD };
-enum { PAUSE_ADAPTER_TAB = 4, PAUSE_FALLBACK = -1 };
+enum { PAUSE_FALLBACK = -1 };
 enum { PAUSE_MODE, PAUSE_TAB, PAUSE_CHECKPOINT, PAUSE_EXPORT, PAUSE_VALUES };
-// In MenuItem order. The legacy panel's IDs after OVM_ZONE vary by host.
+// Indexed by the Compose JNI action ID.
 static const int pause_items[] = {
     OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT,
     OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT,
     OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS,
     OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT,
     OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE,
-#ifdef DM_RENDER_ADAPTER
-    OVM_ADAPTER, OVM_ADAPTER_FAST,
-#else
-    -1, -1,   // adapter slots are absent from this host's legacy panel
-#endif
+    -1, -1,   // retired action IDs in installed Compose drawers
     OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY,
 };
 enum { PAUSE_ITEM_COUNT = sizeof pause_items / sizeof *pause_items };
@@ -36,9 +32,6 @@ static int pause_tab(int tab) {
     case 1: return OV_TAB_GAME;
     case 2: return OV_TAB_COUNTER;
     case 3: return OV_TAB_STYLE;
-#ifdef DM_RENDER_ADAPTER
-    case PAUSE_ADAPTER_TAB: return OV_TAB_ADAPTER;
-#endif
     default: return -1;
     }
 }
@@ -73,10 +66,6 @@ static int pause_value(int item) {
     case OVM_COLOUR: return fpso_colour(fps);
     case OVM_OUTLINE: return fpso_outline(fps);
     case OVM_SIZE: return fpso_size(fps);
-#ifdef DM_RENDER_ADAPTER
-    case OVM_ADAPTER: return dm_render_option(0);
-    case OVM_ADAPTER_FAST: return dm_render_option(1);
-#endif
     default: return 0;
     }
 }
@@ -90,7 +79,7 @@ JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readState(JNIEnv *env, jobje
     state[PAUSE_TAB] = 0;
     for (int i = 0; i < PAUSE_ITEM_COUNT; i++) state[PAUSE_VALUES + i] = -1;
     const int active = atomic_load(&g_drawer_tab);
-    for (int i = 0; i <= PAUSE_ADAPTER_TAB; i++) {
+    for (int i = 0; i < OVM_TABS; i++) {
         int tab = pause_tab(i);
         if (tab < 0) continue;
         if (tab == active) state[PAUSE_TAB] = i;
@@ -113,18 +102,11 @@ JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_exportName(JNIEnv *env, jobjec
     return (*env)->NewStringUTF(env, name);
 }
 
+// Older installed drawers still call this for the frame generation label. NULL selects their built-in label.
 JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_renderLabel(JNIEnv *env, jobject self, jint item) {
     (void)self;
-#ifdef DM_RENDER_ADAPTER
-    item = pause_item(item);
-    if (item == OVM_ADAPTER || item == OVM_ADAPTER_FAST || item == OVM_FRAMEGEN) {
-        const char *label = dm_render_label(item == OVM_ADAPTER ? 0 : item == OVM_ADAPTER_FAST ? 1 : -2, dm_ui_zh());
-        if (label) return (*env)->NewStringUTF(env, label);
-    }
-#else
     (void)item;
     (void)env;
-#endif
     return NULL;
 }
 
