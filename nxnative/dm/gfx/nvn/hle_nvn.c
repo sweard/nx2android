@@ -1963,6 +1963,7 @@ static _Atomic uint64_t g_itv2_since;   // start of the game's current run of in
 // (fstep_tick, nvn_fstep.h) and presents follow the hold k it decides with it
 __attribute__((weak)) uint8_t *dm_fps_state;   // loader.c; graphics unit tests have no loader
 __attribute__((weak)) void dm_fps_lock_tick(void) {}   // hle_fpslock.c: engine frame limits in game memory (Monster Hunter Rise); graphics unit tests have no host
+__attribute__((weak)) int dm_elapsed_frame_step_hz(void) { return 0; }
 static int fps_step_cap(void) {
     if (!dm_fps_state) return 0;
     uint32_t b = __atomic_load_n((uint32_t *)dm_fps_state, __ATOMIC_RELAXED); float t; memcpy(&t, &b, sizeof t);
@@ -2045,6 +2046,25 @@ static void fstep_tick(const win_t *o) {
     static uint64_t prev, t0, v0, fixed_sum, held[FSTEP_MAX + 1]; static int nlog;
     const double v = 1e9 / 60;
     uint64_t st = g_fs_start ? g_fs_start : now_ns(), pw = g_fs_wait, pq = g_fs_pq; g_fs_start = g_fs_wait = g_fs_pq = 0;
+    static int elapsed_hz;
+    int c = fps_step_cap();
+    int hz_elapsed = c == 60 ? dm_elapsed_frame_step_hz() : 0;
+    if (hz_elapsed != elapsed_hz) {
+        LOG("[nvn] frame step: %d fps elapsed-time mode (%s)", hz_elapsed ? hz_elapsed : elapsed_hz, hz_elapsed ? "on" : "off");
+        elapsed_hz = hz_elapsed;
+        g_fs = (nvn_fstep){0};
+        g_fg = (nvn_fgpu){0};
+        atomic_store(&g_fs_k, 0);
+        prev = t0 = 0;
+        memset(held, 0, sizeof held);
+    }
+    if (elapsed_hz) {
+        // A zero step selects the patch's elapsed-time path. Present at the 2x producer period
+        // without rounding 1/45 s to one or two ticks of the guest's 60 Hz clock.
+        __atomic_store_n((uint32_t *)(dm_fps_state + 0x20), 0, __ATOMIC_RELAXED);
+        atomic_exchange(&g_fs_replay_ns, 0);
+        return;
+    }
     double shown = prev ? (st - prev) / v : 0, gpu = 0; prev = st;
     for (uint64_t f = g_frame; f-- > 0 && g_frame - f <= 8;) { double g = mtl_gpu_ms(f); if (g >= 0) { gpu = g * 1e6 / v; break; } }
     // Without a display link (Android), pacing waits happen inside the present queue (pq) rather than pw (0), and acquire-to-acquire jitter reaches ~55 ms even at 0 dropped frames:
@@ -2052,7 +2072,7 @@ static void fstep_tick(const win_t *o) {
     int link = mtl_link_active();
     double rpl = atomic_exchange(&g_fs_replay_ns, 0) / v;
     double cpu_raw = shown - pw / v, cpu_nopq = shown - (pw + pq) / v, cpu = link ? cpu_raw : (cpu_nopq > rpl ? cpu_nopq : rpl), cost = cpu > gpu ? cpu : gpu;
-    int c = fps_step_cap(), kmin = 60 / c, kmax = !fstep_hold() ? kmin : kmin >= 2 ? 2 : FSTEP_MAX, k0 = g_fs.k, kmin0 = g_fs.kmin, probe0 = g_fs.probe, pphase = nvn_fstep_probe_phase(&g_fs);
+    int kmin = 60 / c, kmax = !fstep_hold() ? kmin : kmin >= 2 ? 2 : FSTEP_MAX, k0 = g_fs.k, kmin0 = g_fs.kmin, probe0 = g_fs.probe, pphase = nvn_fstep_probe_phase(&g_fs);
     int fixed = (int)__atomic_load_n((uint32_t *)(dm_fps_state + 0x24), __ATOMIC_RELAXED);
     uint64_t probes0 = g_fs.probes, failed0 = g_fs.failed;
     // A screen whose rate is not a multiple of 60 (144, 165 Hz) shows the link's 1/60 s ticks on their nearest refreshes (nvn_mtl.m link_range), so a frame on time can show for one

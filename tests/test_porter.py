@@ -52,6 +52,14 @@ class AndroidProfiles(unittest.TestCase):
         with self.assertRaisesRegex(android_profile.ProfileError, 'vk_match_depth_extent'):
             android_profile.load(profile_dir(rows + [('vk_match_depth_extent', 'yes')]).name)
 
+    def test_elapsed_frame_step_requires_a_profile_opt_in(self):
+        rows = [('status', 'boots')]
+        for value, expected in (([], 0), ([('elapsed_frame_step', 'on')], 1)):
+            p = android_profile.load(profile_dir(rows + value).name)
+            self.assertIn(f'#define DM_ANDROID_ELAPSED_FRAME_STEP {expected}\n', android_profile.header(p))
+        with self.assertRaisesRegex(android_profile.ProfileError, 'elapsed_frame_step'):
+            android_profile.load(profile_dir(rows + [('elapsed_frame_step', 'yes')]).name)
+
     def test_env_rows_checked_against_the_settings_registry(self):   # nxnative/dm/settings.tsv: a typo or a debug switch fails the profile
         self.assertEqual(android_profile.load(profile_dir([('status', 'boots'), ('env', 'DM_VK_CB_DRAWS=32')]).name).env, ['DM_VK_CB_DRAWS=32'])
         for bad in ('DM_VK_CB_DRAWZ=32', 'DM_VK_X_NOBAR=1', 'DM_VK_FDZ=yes'):

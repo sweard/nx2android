@@ -30,6 +30,9 @@ class AdaptiveFrameRate(unittest.TestCase):
             'static int g_test_high_fps = -1; int dm_menu_pacing_hz(void) { return g_test_high_fps; }',
         )
         harness = r'''
+#define DM_ANDROID_ELAPSED_FRAME_STEP 1
+static int display_goal = 90;
+int dm_framegen_target(void) { return display_goal; }
 #include <assert.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -104,10 +107,19 @@ int main(int argc, char **argv) {
     assert(dm_present_period_adapt(33333333) == 16666666);
     dm_perf_framegen_rate(60);
     assert(dm_present_period_adapt(50000000) == 33333334 && dm_vi_vsync_hz() == 30);
+    assert(dm_elapsed_frame_step_hz() == 0);  // 90 selected but only 60 usable
     g_test_high_fps = 90;
     dm_perf_framegen_rate(90);
+    assert(dm_elapsed_frame_step_hz() == 45);
+    display_goal = 0;
+    assert(dm_elapsed_frame_step_hz() == 0);  // uncapped on a 90 Hz panel
+    display_goal = 90;
+    g_fps_pin = 2;
+    assert(dm_elapsed_frame_step_hz() == 0);
+    g_fps_pin = -1;
     assert(dm_present_period_adapt(33333333) == 22222223 && dm_vi_vsync_hz() == 45);
     dm_perf_framegen_rate(0);
+    assert(dm_elapsed_frame_step_hz() == 0);  // interpolation off
     assert(dm_vi_vsync_hz() == 90 && dm_present_period_adapt(16666667) == 11111111);
     assert(dm_present_period_adapt(33333333) == 11111111);  // the selected rate supersedes the guest interval
     g_test_high_fps = 0;

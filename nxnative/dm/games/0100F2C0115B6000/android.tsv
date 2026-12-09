@@ -24,8 +24,12 @@
 # Open: 60 fps in the open world without turbo (GPU about 19 ms on Turnip); the frame step tries 60 only under 0.85 of a frame; GPU frames of 0.8-1.9 s on
 # entering a shrine (Turnip); fights show single GPU frames of 25-180 ms (DM_VK_PASS_TIMES=1 + DM_VK_PASS_SPIKE=<ms> lists such a
 # frame's passes); a flickering light ray the user saw in a sky view on Qualcomm's driver.
+# 2026-12-09, X9U PMA110 (SM8850, Android 17), 1.4.3, Turnip 27.0.0-devel 2648b2059f: 90 Hz, Emergency Shelter save, stationary camera,
+# docked 1920x1080 with SGSR. Over 30 s each, the elapsed-time 45 fps step gave 39.03 rendered / 78.05 displayed fps with NPU 2x
+# and 40.22 / 80.49 with LSFG 2x. The earlier whole-vsync step held about 30 rendered / 60 displayed fps in this scene.
 status	experimental
 vulkan_driver	turnip
+elapsed_frame_step	on
 tested	v720896 Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16)
 package	org.nx2a.zeldatearsofthekingdom
 orientation	landscape

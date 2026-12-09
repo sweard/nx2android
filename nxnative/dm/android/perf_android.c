@@ -4,6 +4,7 @@
 // - ADPF (APerformanceHint, Android 13): the presenting thread reports how long each frame's work took against the frame period, so the
 //   CPU governor raises clocks before a frame runs late instead of after (the hint is ignored where the API is missing).
 #include <android/native_window.h>
+#include "android_profile.h"
 #include "dm_pacing.h"   // the frame-pacing policy
 #include <dlfcn.h>
 #include <pthread.h>
@@ -343,6 +344,14 @@ static int fps_cap_step(void) {
 static uint64_t fg_render_period(void) {
     int fps = atomic_load(&g_fg_display_fps);
     return fps > 0 && fps_pin() < 0 ? (2000000000ull + fps - 1) / (uint64_t)fps : 0;
+}
+// Only opt-in guest patches can advance their simulation from elapsed time at a fractional Switch tick.
+int dm_elapsed_frame_step_hz(void) {
+#if DM_ANDROID_ELAPSED_FRAME_STEP
+    extern int dm_framegen_target(void);
+    if (dm_framegen_target() == 90 && atomic_load(&g_fg_display_fps) == 90 && fps_pin() < 0) return 45;
+#endif
+    return 0;
 }
 static uint64_t menu_render_period(int limit, uint64_t fg_period) {
     uint64_t period = atomic_load(&g_display_period);

@@ -32,6 +32,8 @@ static int g_fs_pshare = 100;
 static int g_link_active;
 static int g_screen_hz = 120;
 static int g_cap = 60;
+static int g_elapsed_hz;
+static int dm_elapsed_frame_step_hz(void) { return g_elapsed_hz; }
 static int g_hold = 1;
 static double g_gpu_ms = -1.0;
 static uint8_t g_fake_fps_state[0x40];
@@ -144,6 +146,20 @@ int main(int argc, char **argv) {
         assert(g_fs.k == 2);
         for (int i = 0; i < 300 && g_fs.k > 1; i++) step_frame(&w, 2.05, 0.0, 1.35, 0.25, 6.0);
         assert(g_fs.k == 1);
+    } else if (strcmp(mode, "elapsed_45") == 0) {
+        init_state(0, 90);
+        for (int i = 0; i < 10; ++i) step_frame(&w, 2, 0, 0, 1, 20);
+        assert(g_fs.k == 2);
+        g_elapsed_hz = 45;
+        for (int i = 0; i < 60; ++i) step_frame(&w, 4.0 / 3.0, 0, 0, 1, 15);
+        assert(!atomic_load(&g_fs_k) && !*(uint32_t *)(dm_fps_state + 0x20));
+        g_cap = 30;
+        step_frame(&w, 2, 0, 0, 1, 15);
+        assert(g_fs.k == 2 && *(uint32_t *)(dm_fps_state + 0x20) == 2);
+        g_cap = 60;
+        g_elapsed_hz = 0;
+        step_frame(&w, 1, 0, 0, 1, 10);
+        assert(g_fs.k == 1);
     } else if (strcmp(mode, "display_link_unchanged") == 0) {
         init_state(1, 165);
         for (int i = 0; i < 20; i++) step_frame(&w, 1.0, 0.1, 0.0, 0.30, 10.0);
@@ -192,6 +208,7 @@ class FstepAndroidTests(unittest.TestCase):
             'android_replay_bound_holds_30',
             'android_no_gpu_ts_steps_up_at_kmin',
             'android_real_overrun_at_30_steps_to_20_then_recovers',
+            'elapsed_45',
             'display_link_unchanged',
         )
         for case in cases:
