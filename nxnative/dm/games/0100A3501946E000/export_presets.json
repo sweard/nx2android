@@ -21,7 +21,12 @@
           "obs": []
         }
       },
-      "game": {},
+      "game": {
+        "ipa": "OctopathTravelerII.ipa",
+        "fps_target": 0,
+        "mem_reserve": "0x1038000000",
+        "pad_layout": "simple"
+      },
       "android": {
         "package": "org.nx2a.t0100a3501946e000",
         "env": [],
@@ -50,12 +55,18 @@
         "scope": "Installed export metadata and previous release deployment; player settings, saves and checkpoints excluded."
       },
       "profile_sources": {
-        "game.tsv": "2bf73ba65486ceceb1779d0bedabc4d2651083a082504a8a6b4590ba52a06a52",
-        "android.tsv": "a25e5d088d1bdda654e67cfebd534f09d0f13339d13d542f3ee9d37951569430",
-        "fps_locks.tsv": null,
+        "game.tsv": "274b3ea95137588050fefab210c84c7c753d1663e6f4048f8e2231a7836bf420",
+        "android.tsv": "dfb81036caa94131c018f61a7444e69c98d3560bbe1dcb6ec6db0f33be75095e",
+        "fps_locks.tsv": "38ceeec12499f3cde139963b7b975ace7fd6729189d5540e68888930577efa3d",
         "ue_malloc.tsv": null,
         "checkpoint_heap.tsv": null
-      }
+      },
+      "omit_tables": [
+        "fps_locks.tsv"
+      ]
     }
+  },
+  "compatible_receipts": {
+    "d3e23a412f0b33636cc0b2d3680084480df49247429148597ee2e38ac409150c": "bfc9059dddfcd20f7d65928bdca120b9c8ff44d4847d01c4ef646a535db1957b"
   }
 }

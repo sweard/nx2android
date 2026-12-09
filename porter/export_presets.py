@@ -95,7 +95,7 @@ def materialize(g, recipe, root, name):
 def apply_options(options, recipe):
     if options.version and options.version != recipe['version']:
         raise BuildError('--version conflicts with the export preset')
-    if options.fps60 or options.alias_headroom or options.mt_replay or options.mods or options.aspect:
+    if options.fps60 or options.alias_headroom or options.stack_headroom or options.mt_replay or options.mods or options.aspect:
         raise BuildError('the export preset cannot be combined with mods, FPS, memory, replay or aspect-ratio overrides')
     options.version = recipe['version']
     options.alias_headroom = 0

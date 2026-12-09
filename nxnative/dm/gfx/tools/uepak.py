@@ -158,8 +158,9 @@ class R:
         if n < 0: return self.raw(-2 * n).decode('utf-16-le')[:-1]
         return self.raw(n)[:-1].decode('utf-8', 'replace') if n else ''
 
-LEGACY = (4, 7, 8)   # legacy pak versions read (the per-file index); 11 has the encoded one. Version 7 (UE 4.20: Refunct) is version 8's entry layout with the footer's 16-byte
-                     # encryption key GUID in front and the compression method a flag number (LEGACY_METHODS) instead of a name index; its shaders are inline in the cooked packages as in 4
+LEGACY = (4, 5, 7, 8)   # legacy pak versions read (the per-file index); 11 has the encoded one. Version 5 (Piczle Colors) is version 4 with each compressed block's offsets
+                        # relative to its entry (RelativeChunkOffsets, read below as for 7 and 8). Version 7 (UE 4.20: Refunct) is version 8's entry layout with the footer's 16-byte
+                        # encryption key GUID in front and the compression method a flag number (LEGACY_METHODS) instead of a name index; its shaders are inline in the cooked packages as in 4
 V8_METHOD_COUNTS = {0xac: 4, 0xcc: 5}   # footer magic offset from the end distinguishes UE4.22's v8A from v8B
 LEGACY_METHODS = {1: 'Zlib', 2: 'Gzip', 3: 'LZ5', 4: 'Custom'}   # compression flags of a legacy pak (3: DRAGON QUEST XI S's engine, see the header)
 ZLIB = {'Zlib': lambda b, n: zlib.decompress(b), 'Gzip': lambda b, n: zlib.decompress(b, 31)}   # the methods Pak.read decodes without the game
@@ -183,7 +184,7 @@ def pak_version(f):
 def footer(f):
     """(encrypted index, index offset, index size, compression method names by number from 1, version)"""
     back, ver = magic_back(f)
-    if ver == 4:
+    if ver in (4, 5):   # the same footer: encrypted index flag, magic, version, offset, size, SHA-1
         f.seek(-0x2d, 2); ft = f.read(0x2d); ioff, isz = struct.unpack_from('<QQ', ft, 9)
         return ft[0], ioff, isz, [LEGACY_METHODS.get(i, f'flags {i}') for i in range(1, 8)], ver
     if ver == 7:   # encryption key GUID (16), encrypted index flag, magic, version, offset, size, SHA-1; no method names
@@ -294,9 +295,13 @@ class Pak:
         return b''.join(out)
 
     def legacy_shader_entries(self):
-        """The files the split needs: versions 4 and 7 keep shaders inline in the cooked packages, version 8 in shader code libraries; an inline version 11 pak (inline_set) its cooked packages and the global shader cache"""
+        """The files the split needs: versions 4 and 7 keep shaders inline in the cooked packages, version 8 in shader code libraries (.ushaderbytecode) or, for a game that ships none
+        (Trials of Mana), inline as well: the engine's global shaders in GlobalShaderCache-*.bin and each material's shader map in its .uexp; an inline version 11 pak (inline_set) its
+        cooked packages and the global shader cache"""
         if self.version == 11: return ((name, self.entry(name)) for name in self.files if name.endswith(INLINE_SUFFIXES))
-        return ((name, entry) for name, entry in self.files.items() if self.version < 8 or name.endswith('.ushaderbytecode'))
+        def inline(name):
+            return name.endswith('.uexp') or (name.endswith('.bin') and name.rsplit('/', 1)[-1].startswith('GlobalShaderCache-'))
+        return ((name, entry) for name, entry in self.files.items() if self.version < 8 or name.endswith('.ushaderbytecode') or inline(name))
 
 def archive_v1_shaders(b):
     """An Unreal 4.22 version 1 shader library: yield (decoded record, frequency) in table order"""

@@ -94,14 +94,15 @@ internal enum class MenuItem(val english: String, val chinese: String, id: Int? 
     ZONE("Stick area", "摇杆区域"),
     TOUCH("Touch input", "触控输入", 31),
     EXTERNAL_SIZE("External resolution", "外屏分辨率", 32),
-    DISPLAY("Display", "画面", 33);
+    DISPLAY("Display", "画面", 33),
+    MENU_BTN("Auto-hide menu button", "自动隐藏菜单按钮", 34);
 
     // Keep action IDs stable across host-only updates. Slots 29 and 30 are retired.
     val nativeId = id ?: ordinal
 }
 
 internal enum class MenuSection(val english: String, val chinese: String, val items: List<MenuItem>) {
-    GAMEPAD("Gamepad", "手柄", listOf(OVERLAY, TOUCH, OPACITY, EDIT, ZONE, RUMBLE, PAD, AUDIO)),
+    GAMEPAD("Gamepad", "手柄", listOf(OVERLAY, TOUCH, MENU_BTN, OPACITY, EDIT, ZONE, RUMBLE, PAD, AUDIO)),
     GAME("Game", "游戏", listOf(FPS, SR, SHARP, DISPLAY, MODE, EXPORT, IMPORT, FRAMEGEN, FG_TARGET, DRIVER, FG_IMPORT, EXTERNAL_SIZE)),
     COUNTER("Counter", "计数", listOf(ROW_FPS, ROW_SOC, ROW_BAT, ROW_DRV, ROW_GRAPH)),
     STYLE("Style", "样式", listOf(POS, COLOUR, OUTLINE, SIZE));
@@ -283,7 +284,7 @@ private fun SettingRow(
                 )
             }
         }
-        MenuItem.OVERLAY, MenuItem.TOUCH, MenuItem.RUMBLE, MenuItem.FPS, MenuItem.SR,
+        MenuItem.OVERLAY, MenuItem.TOUCH, MenuItem.MENU_BTN, MenuItem.RUMBLE, MenuItem.FPS, MenuItem.SR,
         MenuItem.FRAMEGEN, MenuItem.ROW_FPS, MenuItem.ROW_SOC, MenuItem.ROW_BAT,
         MenuItem.ROW_DRV, MenuItem.ROW_GRAPH -> {
             val checked = value != 0

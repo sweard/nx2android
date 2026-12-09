@@ -21,7 +21,7 @@ class OverlayLayout(unittest.TestCase):
 #include <assert.h>
 #include <string.h>
 #include "overlay_layout.h"
-static int custom_faces, custom_a, custom_x, hidden_ctl = -1, audio_available, ui_zh;
+static int custom_faces, custom_a, custom_x, hidden_ctl = -1, audio_available, menu_btn_available = 1, ui_zh;
 int dm_ui_zh(void) { return ui_zh; }
 static int driver_menu;
 int dm_menu_driver_available(void) { return driver_menu; }
@@ -30,6 +30,7 @@ int dm_menu_external_size_available(void) { return extra_available; }
 int dm_menu_audio_available(void) { return audio_available; }
 static int import_available;
 int dm_menu_lossless_import_available(void) { return import_available; }
+int dm_menu_btn_available(void) { return menu_btn_available; }
 float dm_overlay_scale(void) { return 1; }
 int dm_external_active(void) { return 0; }
 int dm_overlay_dpi(void) { return 0; }
@@ -101,12 +102,15 @@ int main(void) {
 
     assert(ov_menu_item(0, OVM_ROWS - 1) == OVM_RESUME);
     assert(ov_menu_item(1, 1) == OVM_FPS && ov_menu_item(1, 2) == OVM_SR && ov_menu_item(1, 3) == OVM_SHARP && ov_menu_item(1, 4) == OVM_DISPLAY && ov_menu_item(1, 7) == OVM_IMPORT && ov_menu_item(1, 12) == -1);
-    assert(ov_menu_item(0, 1) == OVM_OVERLAY && ov_menu_item(0, 2) == OVM_TOUCH && ov_menu_item(0, 4) == OVM_EDIT && ov_menu_item(0, 5) == OVM_ZONE && ov_menu_item(0, 6) == OVM_RUMBLE);
-    assert(ov_menu_item(0, 5) == OVM_ZONE && ov_menu_item(0, 6) == OVM_RUMBLE && ov_menu_item(0, 7) == OVM_PAD);
-    for (int row = 9; row < OVM_ROWS - 1; ++row) assert(ov_menu_item(0, row) < 0);
-    assert(ov_menu_item(0, 8) == -1);
+    assert(ov_menu_item(0, 1) == OVM_OVERLAY && ov_menu_item(0, 2) == OVM_TOUCH && ov_menu_item(0, 3) == OVM_MENU_BTN && ov_menu_item(0, 4) == OVM_OPACITY && ov_menu_item(0, 5) == OVM_EDIT && ov_menu_item(0, 6) == OVM_ZONE && ov_menu_item(0, 7) == OVM_RUMBLE);
+    menu_btn_available = 0;
+    assert(ov_menu_item(0, 3) == -1);
+    menu_btn_available = 1;
+    audio_available = 0;
+    assert(ov_menu_item(0, 8) == OVM_PAD && ov_menu_item(0, 9) == -1);
+    for (int row = 10; row < OVM_ROWS - 1; ++row) assert(ov_menu_item(0, row) < 0);
     audio_available = 1;
-    assert(ov_menu_item(0, 8) == OVM_AUDIO);
+    assert(ov_menu_item(0, 9) == OVM_AUDIO);
     assert(ov_menu_item(1, 8) == OVM_FRAMEGEN && ov_menu_item(1, 9) == OVM_FG_TARGET);
     assert(ov_menu_item(1, 10) == -1);
     assert(ov_menu_item(1, 11) == -1);

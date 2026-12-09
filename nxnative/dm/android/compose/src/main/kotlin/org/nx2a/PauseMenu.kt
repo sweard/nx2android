@@ -38,6 +38,8 @@ internal class PauseMenu(private val activity: PauseActivity) {
     private var theme by mutableStateOf(MenuTheme.SYSTEM)
     private var systemDark by mutableStateOf(false)
 
+    private var legacyState = false
+    private external fun readStateV2(): IntArray
     private external fun readState(): IntArray
     private external fun exportName(): String
     private external fun send(item: Int, value: Int)
@@ -70,12 +72,18 @@ internal class PauseMenu(private val activity: PauseActivity) {
         handler.removeCallbacks(tick)
         if (!active || activity.isFinishing || activity.isDestroyed) return
         val state = try {
-            readState()
+            if (legacyState) readState() else try {
+                readStateV2()
+            } catch (_: UnsatisfiedLinkError) {
+                legacyState = true
+                readState()
+            }
         } catch (error: UnsatisfiedLinkError) {
             Log.d("nx2a-menu", "Native pause bridge is unavailable", error)
             return
         }
-        if (state.size - 4 != MenuItem.entries.last().nativeId + 1) {
+        val lastItem = if (legacyState) MenuItem.DISPLAY else MenuItem.entries.last()
+        if (state.size - 4 != lastItem.nativeId + 1) {
             Log.e("nx2a-menu", "Unexpected pause state size ${state.size}")
             hide()
             send(-1, 0)

@@ -11,7 +11,7 @@ static const int pause_items[] = {
     OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT,
     OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE,
     -1, -1,   // retired action IDs in installed Compose drawers
-    OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY,
+    OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_MENU_BTN,
 };
 enum { PAUSE_ITEM_COUNT = sizeof pause_items / sizeof *pause_items };
 
@@ -45,6 +45,7 @@ static int pause_value(int item) {
     int fps = atomic_load(&g_fps_opts);
     switch (item) {
     case OVM_OVERLAY: return atomic_load(&g_set_overlay);
+    case OVM_MENU_BTN: return dm_menu_btn_autohide();
     case OVM_TOUCH: return dm_touch_passthrough();
     case OVM_OPACITY: return atomic_load(&g_set_opacity);
     case OVM_RUMBLE: return atomic_load(&g_set_rumble);
@@ -70,14 +71,13 @@ static int pause_value(int item) {
     }
 }
 
-JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readState(JNIEnv *env, jobject self) {
-    (void)self;
+static jintArray pause_read_state(JNIEnv *env, int count) {
     jint state[PAUSE_VALUES + PAUSE_ITEM_COUNT];
     state[PAUSE_MODE] = pause_mode();
     state[PAUSE_CHECKPOINT] = dm_checkpoint_state();
     state[PAUSE_EXPORT] = atomic_load(&g_sv_st);
     state[PAUSE_TAB] = 0;
-    for (int i = 0; i < PAUSE_ITEM_COUNT; i++) state[PAUSE_VALUES + i] = -1;
+    for (int i = 0; i < count; i++) state[PAUSE_VALUES + i] = -1;
     const int active = atomic_load(&g_drawer_tab);
     for (int i = 0; i < OVM_TABS; i++) {
         int tab = pause_tab(i);
@@ -86,13 +86,24 @@ JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readState(JNIEnv *env, jobje
         for (int row = 1; row < OVM_ROWS - 1; row++) {
             int item = ov_menu_item(tab, row);
             if (item < 0) continue;
-            for (int index = 0; index < PAUSE_ITEM_COUNT; index++)
+            for (int index = 0; index < count; index++)
                 if (pause_items[index] == item) state[PAUSE_VALUES + index] = pause_value(item);
         }
     }
-    jintArray array = (*env)->NewIntArray(env, sizeof state / sizeof *state);
-    if (array) (*env)->SetIntArrayRegion(env, array, 0, sizeof state / sizeof *state, state);
+    jintArray array = (*env)->NewIntArray(env, PAUSE_VALUES + count);
+    if (array) (*env)->SetIntArrayRegion(env, array, 0, PAUSE_VALUES + count, state);
     return array;
+}
+
+// Installed drawers expect exactly 34 action slots on a host-only update.
+JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readState(JNIEnv *env, jobject self) {
+    (void)self;
+    return pause_read_state(env, 34);
+}
+
+JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readStateV2(JNIEnv *env, jobject self) {
+    (void)self;
+    return pause_read_state(env, PAUSE_ITEM_COUNT);
 }
 
 JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_exportName(JNIEnv *env, jobject self) {
