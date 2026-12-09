@@ -1,0 +1,68 @@
+nxnative/dm/android/gfx_vk_core.c
+  s_43dd6b0ac24b6c::t_af6151a51d0f24 1506,1509-1510,1523
+porter/pipeline.py
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 10,1194
+nxnative/dm/android/pause_compose.inc
+  s_43dd6b0ac24b6c::t_00ebf4b1fa0267 4,6,13,82,105
+nxnative/dm/android/gfx_vk_exec_state.inc
+  s_43dd6b0ac24b6c::t_af6151a51d0f24 183
+tests/test_driver.py
+  s_43dd6b0ac24b6c::t_af6151a51d0f24 9
+  s_2093076b38bf23::t_e6779c08c54530 84,89-90
+nxnative/dm/android/apk/mkapk.py
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 39,76
+porter/host.py
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 13,247
+tests/test_menu_bits.py
+  s_43dd6b0ac24b6c::t_00ebf4b1fa0267 14-15,18-20
+tests/test_vk_present_timing.py
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 461
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseMenu.kt
+  s_43dd6b0ac24b6c::t_00ebf4b1fa0267 78,90,121,129
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_43dd6b0ac24b6c::t_af6151a51d0f24 1969,2049,2075
+nxnative/dm/android/overlay_layout.h
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 346
+nxnative/dm/games/0100F2C0115B6000/README.md
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 45
+docs/X9U_EXPORT_ARCHIVE.md
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 70
+nxnative/dm/gfx/nvn/nvn_fstep.h
+  s_43dd6b0ac24b6c::t_af6151a51d0f24 83,93-94
+porter/datapack.py
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 65
+porter/driver.py
+  s_2093076b38bf23::t_e6779c08c54530 41-43,45,53
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_43dd6b0ac24b6c::t_00ebf4b1fa0267 65,95-100,107,117,190,207,288
+nxnative/dm/android/build.py
+  s_43dd6b0ac24b6c::t_af42e7d34a96fd 28,152
+nxnative/dm/android/apk/apkdriver.py
+  s_2093076b38bf23::t_e6779c08c54530 13,25,35-40,44,61,71,78
+nxnative/dm/android/front_android.c
+  s_43dd6b0ac24b6c::t_00ebf4b1fa0267 205,219,246-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "882d5dce12ea00a296b0dee7747ca6943af5a0ff",
+  "prompts": {},
+  "sessions": {
+    "s_2093076b38bf23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_43dd6b0ac24b6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
