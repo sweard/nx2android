@@ -15,15 +15,16 @@ PKG = 'org.nx2a.test'
 HOOKS = ('libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so')
 
 
-def libs(apk):   # the APK's libraries {name: bytes}, after checking every entry is stored and every library's data starts on a 16 KB page (as mkapk.py writes them)
+def libs(apk):   # the APK's libraries {name: bytes}; stored entries must remain aligned
     out = {}
     with zipfile.ZipFile(apk) as z:
         raw = Path(apk).read_bytes()
         for i in z.infolist():
-            assert i.compress_type == zipfile.ZIP_STORED, i.filename
-            if i.filename.startswith('lib/arm64-v8a/'):
+            if i.compress_type == zipfile.ZIP_STORED:
                 start = i.header_offset + 30 + int.from_bytes(raw[i.header_offset + 26:i.header_offset + 28], 'little') + int.from_bytes(raw[i.header_offset + 28:i.header_offset + 30], 'little')
-                assert start % 16384 == 0, (i.filename, start)
+                align = 16384 if i.filename.startswith('lib/') else 4
+                assert start % align == 0, (i.filename, start)
+            if i.filename.startswith('lib/arm64-v8a/'):
                 out[i.filename.split('/')[-1]] = z.read(i)
     assert b'APK Sig Block 42' in raw   # signed again (APK Signature Scheme v2)
     return out
@@ -67,7 +68,10 @@ class DriverTest(unittest.TestCase):
 
     def test_swap_and_system(self):
         new = self.t / 'vulkan.freedreno.so'; new.write_bytes(b'turnip' * 100)
-        r = self.tool(self.apk(), self.t / 'b.apk', paths.signing_key(), '--driver', new)
+        src = self.apk()
+        with zipfile.ZipFile(src) as z:
+            self.assertEqual(z.getinfo('lib/arm64-v8a/libdmhost.so').compress_type, zipfile.ZIP_DEFLATED)
+        r = self.tool(src, self.t / 'b.apk', paths.signing_key(), '--driver', new)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(json.loads(r.stdout), {'driver': 'libvulkan.freedreno.so', 'dropped': ['libvulkan.purple.so']})
         got = libs(self.t / 'b.apk')
         self.assertEqual(set(got), {'libdmhost.so', 'libvulkan.freedreno.so', *HOOKS}); self.assertEqual(got['libvulkan.freedreno.so'], new.read_bytes())
@@ -97,11 +101,30 @@ class DriverTest(unittest.TestCase):
         got = libs(self.t / 'b.apk'); self.assertEqual(got['libdmhost.so'], so.read_bytes()); self.assertEqual(got['libvulkan.purple.so'], b'libvulkan.purple.so' * 50)
         self.assertNotEqual(self.tool(self.apk(), self.t / 'c.apk', paths.signing_key()).returncode, 0)   # nothing to change
 
+    def test_update_stored_apk(self):
+        source, updated = self.t / 'legacy.apk', self.t / 'updated.apk'
+        files = {'lib/arm64-v8a/libdmhost.so': b'old host', 'lib/arm64-v8a/libtiny.so': b'x',
+                 'resources.arsc': b'resource table' * 100, 'assets/dexopt/baseline.prof': b'p' * 100,
+                 'assets/dexopt/baseline.profm': b'm' * 100, 'assets/model.bin': b'weights' * 100}
+        with zipfile.ZipFile(source, 'w', compression=zipfile.ZIP_STORED) as z:
+            for name, data in files.items(): z.writestr(name, data)
+        host = self.t / 'host.so'
+        host.write_bytes(b'new host' * 100)
+        r = self.tool(source, updated, paths.signing_key(), '--host', host)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(libs(updated)['libdmhost.so'], host.read_bytes())
+        with zipfile.ZipFile(updated) as z:
+            for name, data in files.items():
+                is_host = name.endswith('/libdmhost.so')
+                method = zipfile.ZIP_DEFLATED if is_host or name == 'assets/model.bin' else zipfile.ZIP_STORED
+                self.assertEqual(z.getinfo(name).compress_type, method, name)
+                self.assertEqual(z.read(name), host.read_bytes() if is_host else data)
+
     def test_host_assets(self):   # apkdriver.py --asset: a new asset added, one the APK has replaced, the rest kept (porter host: the overlay font)
         so = self.t / 'new_host.so'; so.write_bytes(b'\x7fELF new host' * 10)
         font, lic = self.t / 'ui.bin', self.t / 'LICENSE.txt'; font.write_bytes(b'NXPF font' * 20); lic.write_bytes(b'OFL')
         r = self.tool(self.apk(), self.t / 'b.apk', paths.signing_key(), '--host', so, '--asset', f'font/ui.bin={font}', '--asset', f'font/LICENSE.txt={lic}')
-        self.assertEqual(r.returncode, 0, r.stderr); libs(self.t / 'b.apk')   # stored, page-aligned, signed
+        self.assertEqual(r.returncode, 0, r.stderr); libs(self.t / 'b.apk')
         with zipfile.ZipFile(self.t / 'b.apk') as z: self.assertEqual((z.read('assets/font/ui.bin'), z.read('assets/font/LICENSE.txt')), (font.read_bytes(), b'OFL'))
         font.write_bytes(b'NXPF newer font')
         r = self.tool(self.t / 'b.apk', self.t / 'c.apk', paths.signing_key(), '--asset', f'font/ui.bin={font}')

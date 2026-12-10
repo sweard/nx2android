@@ -1,4 +1,4 @@
-# apksign.py: the stored ZIP and the APK Signature Scheme v2 signer (RSA-2048, SHA-256, self-signed certificate) of mkapk.py, with the Python standard library only.
+# apksign.py: the APK ZIP writer and APK Signature Scheme v2 signer (RSA-2048, SHA-256, self-signed certificate), with the Python standard library only.
 # mkapk.py builds an APK with them; apkdriver.py rebuilds an installed one with another Vulkan driver library
 import hashlib, secrets, struct, zlib
 
@@ -53,18 +53,31 @@ def cert(k):
     tbs = der_seq(der(0xa0, der_int(2)), der_int(secrets.randbits(62) | 1), ALG_SHA256_RSA, name, validity, name, spki(k))
     return der_seq(tbs, ALG_SHA256_RSA, der(0x03, b'\0' + rsa_sign(k, tbs)))
 
-# ---------------- ZIP (stored) ----------------
+# ---------------- APK ZIP ----------------
+def apk_payload(name, data):
+    # Android maps the resource table and AndroidX opens its baseline profiles by file descriptor.
+    if name != 'resources.arsc' and not name.startswith('assets/dexopt/'):
+        compressor = zlib.compressobj(wbits=-15)   # ZIP method 8 uses raw DEFLATE
+        packed = compressor.compress(data) + compressor.flush()
+        if len(packed) < len(data):
+            return 8, packed
+    return 0, data
+
+
 def build_zip(entries):   # entries: [(name, data, align)]
     out, cd = bytearray(), bytearray()
     dos_time, dos_date = 0, (2026 - 1980) << 9 | 1 << 5 | 1
     for name, data, align in entries:
         nb = name.encode(); crc = zlib.crc32(data)
-        pad = -(len(out) + 30 + len(nb)) % align
+        method, payload = apk_payload(name, data)
+        version = 20 if method else 10
+        flags = 0 if name.isascii() else 0x800   # UTF-8 filename
+        pad = 0 if method else -(len(out) + 30 + len(nb)) % align
         if 0 < pad < 4: pad += align   # too small for an extra field header: go to the next alignment step
         extra = struct.pack('<HH', 0xd935, pad - 4) + b'\0' * (pad - 4) if pad else b''   # 0xd935: zipalign's alignment extra field
         off = len(out)
-        out += struct.pack('<IHHHHHIIIHH', 0x04034b50, 10, 0, 0, dos_time, dos_date, crc, len(data), len(data), len(nb), len(extra)) + nb + extra + data
-        cd += struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, 10, 10, 0, 0, dos_time, dos_date, crc, len(data), len(data), len(nb), 0, 0, 0, 0, 0, off) + nb
+        out += struct.pack('<IHHHHHIIIHH', 0x04034b50, version, flags, method, dos_time, dos_date, crc, len(payload), len(data), len(nb), len(extra)) + nb + extra + payload
+        cd += struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, version, version, flags, method, dos_time, dos_date, crc, len(payload), len(data), len(nb), 0, 0, 0, 0, 0, off) + nb
     eocd = struct.pack('<IHHHHIIH', 0x06054b50, 0, 0, len(entries), len(entries), len(cd), len(out), 0)
     return bytes(out), bytes(cd), eocd
 

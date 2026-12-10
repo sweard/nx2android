@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # mkapk.py: build and sign a code-less NativeActivity APK with the Python standard library only (no JDK, no Android SDK).
-#   binary AndroidManifest.xml (AXML) -> stored ZIP with the .so page-aligned -> APK Signature Scheme v2 (RSA-2048, SHA-256) with a self-signed cert.
+#   binary AndroidManifest.xml (AXML) -> compressed APK -> APK Signature Scheme v2 (RSA-2048, SHA-256) with a self-signed cert.
 # Usage: mkapk.py <lib.so> <out.apk> [key.json] [--package P] [--label L] [--lib NAME] [--landscape] [--icon icon.png [--icon-fg fg.png --icon-bg bg.png]] [--release] [--version-code N] [--version-name V]   (the key is created on first use and reused, so reinstalls keep the same signer)
 import hashlib, json, os, struct, sys, time
 
@@ -179,7 +179,7 @@ def walk_attrs(n):
     for a in n[1]: yield a
     for k in n[2]: yield from walk_attrs(k)
 
-from apksign import build_zip, cert, gen_key, sign_v2   # the stored ZIP and the v2 signer (apksign.py)
+from apksign import build_zip, cert, gen_key, sign_v2
 
 def main():
     so, out = ARGS.so, ARGS.out
@@ -201,7 +201,7 @@ def main():
             entries.append(('META-INF/lsfg-vk-LICENSE.txt', f.read(), 4))
     if ARGS.dex: entries.append(('classes.dex', open(ARGS.dex, 'rb').read(), 4))
     entries += [(f'lib/arm64-v8a/{os.path.basename(x)}', open(x, 'rb').read(), 16384) for x in ARGS.extra_so]
-    entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, _, f in (x.partition('=') for x in ARGS.asset)]   # stored, as every entry: AAsset reads them in place
+    entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, _, f in (x.partition('=') for x in ARGS.asset)]
     drawables = []
     if ARGS.icon and not ARGS.compose_dir:
         icon = [(NODPI, 'res/drawable-nodpi-v4/icon.png')] + ([(ANYDPI_V26, 'res/drawable-anydpi-v26/icon.xml')] if ARGS.icon_fg else [])

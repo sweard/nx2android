@@ -363,6 +363,8 @@ unchanged.
 | data | The files the app reads from `/sdcard/Android/data/<package>/files` | `<out>/<App>-data/{mods,RomFS (packed files with android.tsv `romfs zstd`),aoc,sysdata,RomFSmods (with `--mod`),shaders.dmsv,nintendo_ext.ttf,env.txt,settings.txt,nx2a-data.json}` (+ `fpslock.tsv` with `--fps60`); the button-icon font is made in `android/font/` |
 | install | `adb install`, the profile's `requires` checked against the device, the data pack pushed (optional); `--romfs-at`: the RomFS read from a folder already on the device (below) | |
 
+New APKs and in-place host or driver updates use the same ZIP writer. It deflates entries when this reduces their size, including the native libraries Android extracts at install time. The resource table and AndroidX baseline profiles stay uncompressed and 4-byte aligned for direct access. Stored native libraries keep their 16 KiB alignment. The updater accepts both older stored APKs and compressed APKs.
+
 An NSP or XCI contains NCA entries. If LibHac cannot open an entry's header,
 `nx_extract` names both the input container and the NCA entry, includes LibHac's
 reason, and stops with exit code 4. This diagnostic does not establish whether

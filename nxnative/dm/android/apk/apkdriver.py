@@ -27,7 +27,8 @@ def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
     assets ({name: path}) put in as assets/<name>, an entry of that name replaced, the others added after the APK's own:
     ([(name, data, align)], dropped names, the driver library's name)"""
     z = zipfile.ZipFile(src)
-    if any(i.compress_type != zipfile.ZIP_STORED for i in z.infolist()): raise SystemExit(f'{src}: not an APK made by mkapk.py (a compressed entry)')
+    if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()):
+        raise SystemExit(f'{src}: unsupported APK compression method (expected stored or deflated entries)')
     libs = {os.path.basename(i.filename) for i in z.infolist() if i.filename.startswith(ABI)}
     if 'libdmhost.so' not in libs: raise SystemExit(f'{src}: not an nx2android port (no {ABI}libdmhost.so)')
     if driver not in (KEEP, None) and not NEEDS <= libs:
@@ -46,14 +47,14 @@ def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
             else: dropped.append(base); continue
         data = open(host, 'rb').read() if host and i.filename == ABI + 'libdmhost.so' else z.read(i)   # the host library built again (porter host)
         if i.filename.startswith('assets/') and i.filename[7:] in assets: data = open(assets[i.filename[7:]], 'rb').read()
-        entries.append((i.filename, data, 16384 if i.filename.startswith(ABI) else 4))   # libraries page-aligned, as mkapk.py writes them (extracted, or mapped in place)
+        entries.append((i.filename, data, 16384 if i.filename.startswith('lib/') else 4))
     have = {e for e, _, _ in entries}
     license_entry = 'META-INF/lsfg-vk-LICENSE.txt'
     if host and license_entry not in have:
         license_path = os.path.join(os.path.dirname(__file__), 'lsfg-vk-LICENSE.txt')
         with open(license_path, 'rb') as f:
             entries.append((license_entry, f.read(), 4))
-    entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, f in assets.items() if f'assets/{n}' not in have]   # stored, as mkapk.py writes them: AAsset reads them in place
+    entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, f in assets.items() if f'assets/{n}' not in have]
     if driver is KEEP: return entries, dropped, kept
     added = ''
     if driver:
