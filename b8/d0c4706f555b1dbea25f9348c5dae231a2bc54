@@ -1,0 +1,60 @@
+nxnative/dm/android/gfx_vk.h
+  s_45be74cd5fa177::t_d15d08ce4ae6db 135
+gui/app.py
+  s_45be74cd5fa177::t_d15d08ce4ae6db 4,365,388
+nxnative/dm/games/010056B015FE8000/android.tsv
+  s_45be74cd5fa177::t_d15d08ce4ae6db 16-17
+tests/test_tex_level_slices.py
+  s_45be74cd5fa177::t_d15d08ce4ae6db 1-104
+tests/texture_cache_harness.c
+  s_45be74cd5fa177::t_d15d08ce4ae6db 18,49-56,66,68,167-177
+nxnative/dm/settings.tsv
+  s_45be74cd5fa177::t_d15d08ce4ae6db 350
+nxnative/dm/android/gfx_vk_core.c
+  s_45be74cd5fa177::t_d15d08ce4ae6db 428
+README.md
+  s_45be74cd5fa177::t_d15d08ce4ae6db 105,107
+tests/test_gui_setup.py
+  s_45be74cd5fa177::t_d15d08ce4ae6db 1-44
+nxnative/dm/android/gfx_vk_tex.c
+  s_944afdb6800563::t_25479b3532af22 410,533
+  s_45be74cd5fa177::t_d15d08ce4ae6db 366-369,371-372,374-375,384-388,390,392,399-409,411-412,414,419-420,422,426,433-434,521,524,527,535-538,584-585
+tests/test_porter.py
+  s_45be74cd5fa177::t_d15d08ce4ae6db 477-487
+docs/ARCHITECTURE.md
+  s_45be74cd5fa177::t_d15d08ce4ae6db 357
+nxnative/dm/games/0100B04011742000/android.tsv
+  s_45be74cd5fa177::t_d15d08ce4ae6db 17-24
+nxnative/dm/gfx/nvn/nvn_tex.c
+  s_45be74cd5fa177::t_d15d08ce4ae6db 154-161
+porter/pipeline.py
+  s_45be74cd5fa177::t_d15d08ce4ae6db 158-166,412-413
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_45be74cd5fa177::t_d15d08ce4ae6db 3013-3022,3031
+nxnative/dm/gfx/nvn/nvn_tex.h
+  s_45be74cd5fa177::t_d15d08ce4ae6db 19-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8d0c4706f555b1dbea25f9348c5dae231a2bc54",
+  "prompts": {},
+  "sessions": {
+    "s_45be74cd5fa177": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25fda-a9aa-7b51-9246-6036e3ae4266",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_944afdb6800563": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fda-a9aa-7b51-9246-6036e3ae4266",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
