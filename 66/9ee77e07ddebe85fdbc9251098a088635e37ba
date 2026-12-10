@@ -1,0 +1,27 @@
+nxnative/dm/android/apk/apkdriver.py
+  s_2093076b38bf23::t_cdcab9dcefa1ab 30-31,50,57
+docs/ARCHITECTURE.md
+  s_2093076b38bf23::t_556c7c4c621937 366-367
+nxnative/dm/android/apk/apksign.py
+  s_2093076b38bf23::t_cdcab9dcefa1ab 1,56-66,72-75,79-80
+nxnative/dm/android/apk/mkapk.py
+  s_2093076b38bf23::t_cdcab9dcefa1ab 3,182,204
+tests/test_driver.py
+  s_2093076b38bf23::t_5ede9e7148ce0a 18,23,25-27,71-74,104-122,127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "669ee77e07ddebe85fdbc9251098a088635e37ba",
+  "prompts": {},
+  "sessions": {
+    "s_2093076b38bf23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
