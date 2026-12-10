@@ -1414,13 +1414,15 @@ def ue_legacy_jobs(files, parts=64):
 _PAKS = {}
 def ue_legacy_shaders(path, rel, names, out):
     """Decode the selected Unreal pak entries and scan their inline shader records."""
-    pk = _PAKS.get(path) or _PAKS.setdefault(path, uepak.Pak(path))
-    dec = ue_legacy_decoded(path, rel) if pk.version in uepak.LEGACY else None
+    pk = _PAKS.get(path) or _PAKS.setdefault(path, uepak.Pak(path, uepak.file_key(path)))
     for name in names:
-        if dec is not None and pk.version in uepak.LEGACY and pk.files[name]['method'] == 'LZ5':
+        e = pk.entry(name)
+        # Stored and zlib entries can hold LZ4 shader records. Only game-compressed pak entries use the device's decoded files.
+        dec = ue_legacy_decoded(path, rel) if e['method'] and e['method'] not in uepak.ZLIB else None
+        if dec is not None:
             if name not in dec[1]: continue   # decoded on the device and holds no shader record (hle_oodle.c ue_has_shader)
             o, n = dec[1][name]; dec[0].seek(o); d = dec[0].read(n)
-            if len(d) != n or n != pk.files[name]['raw']: red(f'/{rel}#{name}: the file decoded on the device is cut short ({len(d)} of {pk.files[name]["raw"]} bytes)')
+            if len(d) != n or n != e['raw']: red(f'/{rel}#{name}: the file decoded on the device is cut short ({len(d)} of {e["raw"]} bytes)')
         else: d = pk.read(name, decode=oodle)
         # The labels use forward slashes on every host. Version 4 labels once followed the host's separators: OCTOPATH TRAVELER's tables, written on Windows, held
         # "..\..\..\Engine\..." (the mount point not cut off), its shader_groups (#Engine/, #Kingship/) matched none of them, and a split on Linux or the Mac, which

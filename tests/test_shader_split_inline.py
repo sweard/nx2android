@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 import lz4.block
 
@@ -125,6 +126,36 @@ class UnrealInlineLz4(unittest.TestCase):
         out = []
         self.split.ue_inline_shaders(struct.pack('<i', len(block)) + block[:-40], 'x', out)
         self.assertEqual(out, [])
+
+    def test_v11_inline_lz4_and_device_decoded_oodle_entries(self):
+        record, control, code = self.record(b'SV', 'vs', b'')
+        block = lz4.block.compress(record, store_size=False)
+        local = struct.pack('<I', len(block)) + block
+        decoded = struct.pack('<I', len(record)) + record
+        names = ['local.uexp', 'decoded.uexp', 'no-shaders.uexp']
+        pak = Mock(version=11, mount='../../../Content/')
+        pak.entry.side_effect = lambda name: {'method': '' if name == names[0] else 'Oodle', 'raw': len(decoded)}
+        pak.read.return_value = local
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / 'RomFS' / 'Game.pak'
+            path.parent.mkdir()
+            path.touch()
+            cache = root / 'ue_legacy' / 'Game.pak.dec'
+            cache.parent.mkdir()
+            name = names[1].encode()
+            cache.write_bytes(b'DULD' + struct.pack('<QIH', path.stat().st_size, 1, len(name))
+                              + name + struct.pack('<I', len(decoded)) + decoded)
+            out = []
+            with patch.dict(self.split._PAKS), patch.dict(self.split._UEL_DEC), \
+                    patch.object(self.split.uepak, 'file_key', return_value=bytes(32)), \
+                    patch.object(self.split.uepak, 'Pak', return_value=pak) as open_pak:
+                self.split.ue_legacy_shaders(str(path), path.name, names, out)
+                self.split._UEL_DEC[str(path)][0].close()
+            open_pak.assert_called_once_with(str(path), bytes(32))
+            pak.read.assert_called_once_with(names[0], decode=self.split.oodle)
+            self.assertEqual(out, [(f'/Game.pak#Content/{n}#UE4', 'vs', control, code) for n in names[:2]])
 
 
 class UnrealInlineRomfs(unittest.TestCase):

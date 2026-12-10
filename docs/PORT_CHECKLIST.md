@@ -6,7 +6,7 @@ Left out because they have an official Android release: Unpacking (ported here a
 
 "Profile here": `nxnative/dm/games/<title ID>/` has the game's profile from nxnative. "Upstream profile": only seedds/nxnative has one, to read as a reference or starter, not to pull. "60 fps with X" is upstream's note: they run that update at 60 fps (30 on the Switch).
 
-**154 / 196 ported**
+**159 / 200 ported**
 
 - [x] 13 Sentinels: Aegis Rim (Asia) · `01008D7016438000`
 - [x] 13 Sentinels: Aegis Rim · `01003FC01670C000`
@@ -56,7 +56,9 @@ Left out because they have an official Android release: Unpacking (ported here a
 - [ ] FINAL FANTASY X/X-2 HD Remaster · `0100BC300CB48000` · upstream profile
 - [x] Fire Emblem Engage · `0100A6301214E000`
 - [x] Fire Emblem: Three Houses · `010055D009F78000` · 60 fps with 1.2.0
+- [x] Five Nights at Freddy's: Help Wanted 2 · `010032F01F7CC000`
 - [x] Five Nights at Freddy's: Into the Pit · `010015F01C8EC000`
+- [x] Five Nights at Freddy's: Security Breach · `01009060193C4000`
 - [x] Five Nights at Freddy's: Sister Location · `01003B200E440000`
 - [x] FM24 Touch · `01008B101B87A000`
 - [x] Football Manager 26 Touch · `0100D4A023450000`
@@ -85,7 +87,7 @@ Left out because they have an official Android release: Unpacking (ported here a
 - [x] Mega Man Battle Network Legacy Collection Vol. 1 · `010038E016264000`
 - [x] Mega Man Battle Network Legacy Collection Vol. 2 · `0100734016266000`
 - [x] Metroid Dread · `010093801237C000`
-- [ ] Monster Hunter Rise · `0100B04011742000` · profile here · 60 fps with 16.0.2
+- [x] Monster Hunter Rise · `0100B04011742000`
 - [ ] Monster Train 2 · `010051701FB46000` · profile here · 60 fps with 1.1.1 · only the first Monster Train is on mobile
 - [x] Mortal Kombat 11 · `0100F2200C984000`
 - [x] Moving Out · `0100C4C00E73E000`
@@ -101,7 +103,7 @@ Left out because they have an official Android release: Unpacking (ported here a
 - [x] Octopath Traveler 0 (Chinese release) · `01001300232F4000`
 - [x] Octopath Traveler 0 · `01005270232F2000`
 - [x] Octopath Traveler II · `0100A3501946E000` · 60 fps with 1.1.1
-- [x] OCTOPATH TRAVELER · `010057D006492000` · plays; battles and saving not checked yet
+- [x] OCTOPATH TRAVELER · `010057D006492000` · plays; saving and a battle checked
 - [x] ŌKAMI HD · `0100276009872000`
 - [x] Ori and the Will of the Wisps · `01008DD013200000` · experimental; startup lock fix unavailable
 - [x] Paper Mario: The Origami King · `0100A3900C3E2000`
@@ -152,6 +154,7 @@ Left out because they have an official Android release: Unpacking (ported here a
 - [x] Pokémon Sword · `0100ABF008968000`
 - [x] Pokémon Violet · `01008F6008C5E000`
 - [ ] Portal · `01007BB017812000` · upstream profile · Android only on NVIDIA Shield TV
+- [x] Puppy Cross · `0100A2B013C4E000`
 - [x] Refunct · `01007A800D520000`
 - [ ] Return of the Obra Dinn · `010032E00E6E2000` · upstream profile
 - [x] Rhythm Heaven Groove · `0100D9F01D474000`
@@ -197,6 +200,7 @@ Left out because they have an official Android release: Unpacking (ported here a
 - [x] Untitled Goose Game · `010082400BCC6000`
 - [x] Village in the Shade · `0100254027E50000`
 - [x] Viractal: Will You Trust Your Party? · `0100FD501F95A000`
+- [x] Voxelgram · `0100082010A4E000`
 - [x] Webbed · `0100842014E72000`
 - [ ] Xenoblade Chronicles 2 · `0100E95004038000` · upstream profile
 - [x] Xenoblade Chronicles 3 · `010074F013262000` · work in progress: some effects and models don't draw yet
