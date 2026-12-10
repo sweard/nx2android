@@ -15,7 +15,7 @@ typedef int pthread_mutex_t;
 typedef struct { int depth,stencil,vk; } vkfmt_t;
 typedef struct vkimg {
     uint64_t pool,used,pkg_used,pkg_vgen,pkg_stamp,pkg_seen,pkg_hash;
-    int64_t off,size; int flags,looked,packaged,pkg_sparse,pkg_released,gpu_w;
+    int64_t off,size; int flags,looked,packaged,pkg_sparse,pkg_released,pkg_nohash,gpu_w;
     const void *pkg_span,*pkg_mem,*lin_mem;size_t pkg_len,lin_len;
     void *img,*mem,*sub,*full;
     struct vkimg *bc_draw; // No compressed-format stand-in in this family fixture.
@@ -46,8 +46,14 @@ int nvn_ft_written(const tex_t *t) {(void)t;return 0;}
 static int cpu_content_tex(const tex_t *t,const vkfmt_t *f) {(void)t;(void)f;return TEX_CONTENT_NONE;}
 static uint64_t dirty_stamp=1;
 static uint64_t nvn_dirty_now(void) {return dirty_stamp;}
-static void pkg_upload(vkimg_t *im,const tex_t *t,const vkfmt_t *f,int track_writes) {
-    (void)f;uploads++;im->content=t->mem[0];
+static const char *g_pkg_part_env;
+static int last_since_set;
+static const char *fixture_getenv(const char *name) {
+    if (!strcmp(name, "DM_VK_PKG_PART")) return g_pkg_part_env;
+    return getenv(name);
+}
+static void pkg_upload(vkimg_t *im,const tex_t *t,const vkfmt_t *f,int track_writes,const uint64_t *since) {
+    (void)f;last_since_set=since!=NULL;uploads++;im->content=t->mem[0];
     if (!track_writes) return;
     im->pkg_seen=im->pkg_stamp=nvn_dirty_now();
     im->pkg_hash=dm_xxh64(t->mem,t->L.size);im->pkg_mem=t->mem;im->pkg_span=t->mem;im->pkg_len=t->L.size;
@@ -57,7 +63,9 @@ static int nvn_dirty_since_span(const void *span,const void *mem,size_t size,uin
 static void nvn_dirty_protect(const void *mem,size_t size) {(void)mem;(void)size;}
 /* CACHE KEYS */
 /* CACHE LIFETIME */
+#define getenv fixture_getenv
 /* LOOKUP */
+#undef getenv
 /* TEXTURE BINDINGS */
 /* DROP POOL */
 static uint8_t storage[4096]={0x83};
@@ -156,6 +164,17 @@ int main(void) {
     refresh->gpu_w=1;refresh->content=0x55;
     storage[0]=0x63;dirty_stamp++;
     assert(vk_tex_(&plain)==refresh && refresh->content==0x55);
+    // DM_VK_PKG_PART defaults to 0 (whole re-upload); =1 enables partial re-upload except for GPU-written images.
+    reset();g_pkg_part_env=NULL;storage[0]=0x83;
+    vkimg_t *part_im=vk_tex_(&pkg);assert(part_im && !last_since_set);
+    storage[0]=0x11;dirty_stamp++;assert(vk_tex_(&pkg)==part_im && !last_since_set);
+    g_pkg_part_env="0";
+    storage[0]=0x22;dirty_stamp++;assert(vk_tex_(&pkg)==part_im && !last_since_set);
+    g_pkg_part_env="1";
+    storage[0]=0x33;dirty_stamp++;assert(vk_tex_(&pkg)==part_im && last_since_set);
+    part_im->gpu_w=1;storage[0]=0x44;dirty_stamp++;
+    assert(vk_tex_(&pkg)==part_im && !last_since_set);
+    g_pkg_part_env=NULL;
     storage[0]=0x83;
     // A shared-page write just outside an unaligned texture must preserve GPU contents.
     // A write to the last byte within the texture must trigger a new upload.
