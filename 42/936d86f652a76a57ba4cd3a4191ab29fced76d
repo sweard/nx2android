@@ -1,0 +1,25 @@
+docs/ARCHITECTURE.md
+  s_2093076b38bf23::t_00d05d21a4d90e 565
+nxnative/dm/games/0100F2C0115B6000/README.md
+  s_2093076b38bf23::t_ea8e876ca231e5 35
+nxnative/dm/android/front_android.c
+  s_2093076b38bf23::t_a4404cecd15cca 2030-2032
+nxnative/dm/games/0100F2C0115B6000/export_presets.json
+  s_2093076b38bf23::t_69e3b01fe65b69 116-117,160-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "42936d86f652a76a57ba4cd3a4191ab29fced76d",
+  "prompts": {},
+  "sessions": {
+    "s_2093076b38bf23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
