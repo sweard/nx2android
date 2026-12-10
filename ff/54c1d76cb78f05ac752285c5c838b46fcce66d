@@ -1,0 +1,19 @@
+packaging/arm-linux/build_appimage.py
+  s_43dd6b0ac24b6c::t_63efacd8cfda7f 287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff54c1d76cb78f05ac752285c5c838b46fcce66d",
+  "prompts": {},
+  "sessions": {
+    "s_43dd6b0ac24b6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
