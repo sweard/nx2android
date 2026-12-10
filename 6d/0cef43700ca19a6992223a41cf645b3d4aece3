@@ -1,0 +1,29 @@
+packaging/arm-linux/build_appimage.py
+  s_43dd6b0ac24b6c::t_63efacd8cfda7f 287
+tests/test_launcher_packaging.py
+  s_f0d4b0faeea71e::t_cb961711091098 384-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6d0cef43700ca19a6992223a41cf645b3d4aece3",
+  "prompts": {},
+  "sessions": {
+    "s_43dd6b0ac24b6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_f0d4b0faeea71e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f68-7c63-7993-83cf-74c29065ad33",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
