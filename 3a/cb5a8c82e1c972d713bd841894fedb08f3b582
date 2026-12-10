@@ -1,0 +1,40 @@
+nxnative/dm/android/java/org/nx2a/GameDriver.java
+  s_2d1fd9f7ce4f0a::t_b728bd4a61b085 28,115-118,121
+  s_2d1fd9f7ce4f0a::t_64588e2be1b3b7 15-21,29,40,59-62,71-73,75-83,88-114,119-120,122-161
+  s_2d1fd9f7ce4f0a::t_625a62e2a552e9 14
+  s_2d1fd9f7ce4f0a::t_7d1622b5123a55 162
+README.md
+  s_2af222bbf096d8::t_6fdaf2204d60ac 111
+docs/DEVELOPMENT_GUIDE.md
+  s_2af222bbf096d8::t_6fdaf2204d60ac 80
+nxnative/dm/android/java/org/nx2a/VulkanDriverStore.java
+  s_2d1fd9f7ce4f0a::t_2de4a5589e81fd 11,66-88
+  s_2d1fd9f7ce4f0a::t_60da5d4f881f5e 12
+  s_2d1fd9f7ce4f0a::t_c61e06dabfdfc5 89
+tests/test_vulkan_driver_import.py
+  s_2d1fd9f7ce4f0a::t_60855e77d5b60a 67-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3acb5a8c82e1c972d713bd841894fedb08f3b582",
+  "prompts": {},
+  "sessions": {
+    "s_2af222bbf096d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25eef-b4df-7450-ad37-75c12a82acb2",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_2d1fd9f7ce4f0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25eef-b4df-7450-ad37-75c12a82acb2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
