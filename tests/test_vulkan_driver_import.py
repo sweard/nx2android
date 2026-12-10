@@ -64,6 +64,34 @@ class DriverProbe {
 
         assert VulkanDriverStore.pending(second).delete();
         assert VulkanDriverStore.canLaunch(second);
+
+        // Catalog entries may span both formats, or name the same library twice.
+        prefs.put(second.getName(), "V40");
+        assert store.removalKeys(prefs, unpublished).isEmpty();
+        Set<String> keys = store.removalKeys(prefs, second);
+        assert keys.equals(Set.of(second.getName(), "file", "label", "selected"));
+        for (String key : keys) prefs.remove(key);
+        assert store.drivers(prefs).size() == 1 && store.selected(prefs) == null;
+        assert store.removalKeys(prefs, first).isEmpty();
+        assert VulkanDriverStore.pending(second).createNewFile();
+        store.deleteUnused(second, second);
+        assert second.exists() && VulkanDriverStore.pending(second).exists();
+        store.cleanAtLaunch(store.drivers(prefs).keySet());
+        assert !second.exists() && !VulkanDriverStore.pending(second).exists() && first.exists();
+
+        // Removing a different imported driver leaves the next launch selection alone.
+        File third = store.copy(new ByteArrayInputStream(data));
+        prefs.put("file", first.getName());
+        prefs.put("label", "V39");
+        prefs.put(third.getName(), "V41");
+        assert store.selected(prefs).equals(first);
+        keys = store.removalKeys(prefs, third);
+        assert keys.equals(Set.of(third.getName()));
+        for (String key : keys) prefs.remove(key);
+        assert VulkanDriverStore.pending(third).createNewFile();
+        store.deleteUnused(third, first);
+        assert !third.exists() && !VulkanDriverStore.pending(third).exists();
+        assert first.exists() && store.removalKeys(prefs, first).isEmpty();
     }
 }
 '''

@@ -9,17 +9,24 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.icu.text.Collator;
 import android.icu.text.RuleBasedCollator;
-import android.text.InputFilter;
-import android.widget.EditText;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.text.InputFilter;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.ScrollView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -30,6 +37,7 @@ final class GameDriver {
     private final Activity activity;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean busy;
+    private volatile File launchedDriver;
 
     GameDriver(Activity activity) { this.activity = activity; }
 
@@ -48,7 +56,10 @@ final class GameDriver {
         int mode = prefs().getInt("mode", DEFAULT);
         if (mode == DEFAULT) return null;
         if (mode == SYSTEM) return "system";
-        if (drivers.containsKey(file) && VulkanDriverStore.canLaunch(file)) return file.getPath();
+        if (drivers.containsKey(file) && VulkanDriverStore.canLaunch(file)) {
+            launchedDriver = file;
+            return file.getPath();
+        }
         prefs().edit().putInt("mode", SYSTEM).commit();
         note(tr("The imported Vulkan driver was unavailable or did not reach the first game frame. Using the system driver.", "导入的 Vulkan 驱动不可用，或未能显示游戏首帧。已切换到系统驱动。"));
         return "system";
@@ -57,43 +68,96 @@ final class GameDriver {
     void open() {
         activity.runOnUiThread(() -> {
             if (busy || activity.isFinishing() || activity.isDestroyed()) return;
-            Map<String, ?> preferences = prefs().getAll();
-            VulkanDriverStore store = store();
-            List<Map.Entry<File, String>> drivers = new ArrayList<>(store.drivers(preferences).entrySet());
-            RuleBasedCollator order = (RuleBasedCollator)Collator.getInstance();
-            order.setNumericCollation(true);
-            drivers.sort((a, b) -> order.compare(a.getValue(), b.getValue()));
-            String[] choices = new String[2 + drivers.size()];
-            choices[DEFAULT] = tr("Package default", "安装包默认驱动");
-            choices[SYSTEM] = tr("System driver", "系统驱动");
-            int mode = prefs().getInt("mode", DEFAULT);
-            int checked = mode == IMPORTED ? -1 : mode;
-            File selected = store.selected(preferences);
-            for (int i = 0; i < drivers.size(); i++) {
-                choices[i + 2] = drivers.get(i).getValue();
-                if (mode == IMPORTED && drivers.get(i).getKey().equals(selected)) checked = i + 2;
-            }
-            AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle(tr("Vulkan driver for next launch", "下次启动时使用的 Vulkan 驱动"))
-                    .setSingleChoiceItems(choices, checked, (d, which) -> {
-                        d.dismiss();
-                        SharedPreferences.Editor edit = prefs().edit();
-                        if (which >= 2) {
-                            File file = drivers.get(which - 2).getKey();
-                            File marker = VulkanDriverStore.pending(file);
-                            if (marker.exists() && !marker.delete()) {
-                                note(tr("Could not reset the driver for another attempt.", "无法重置驱动以重试。"));
-                                return;
-                            }
-                            edit.putInt("mode", IMPORTED).putString("selected", file.getName());
-                        } else {
-                            edit.putInt("mode", which);
-                        }
-                        note(edit.commit() ? tr("Driver selected. Fully close and reopen the game to apply.", "已选择驱动。完全退出并重新打开游戏后生效。") : tr("Could not save driver selection.", "无法保存驱动选择。"));
-                    }).setNegativeButton(tr("Cancel", "取消"), null);
+            AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+                    .setTitle(tr("Vulkan driver for next launch", "下次启动时使用的 Vulkan 驱动"))
+                    .setNegativeButton(tr("Cancel", "取消"), null);
             if (new File(activity.getApplicationInfo().nativeLibraryDir, "libadrenotools.so").isFile())
-                dialog.setNeutralButton(tr("Import .so / ZIP", "导入 .so / ZIP"), (d, w) -> pick());
+                builder.setNeutralButton(tr("Import .so / ZIP", "导入 .so / ZIP"), (d, w) -> pick());
+            ScrollView scroll = new ScrollView(builder.getContext());
+            LinearLayout list = new LinearLayout(builder.getContext());
+            list.setOrientation(LinearLayout.VERTICAL);
+            int inset = Math.round(16 * list.getResources().getDisplayMetrics().density);
+            list.setPaddingRelative(inset, 0, inset, 0);
+            scroll.addView(list);
+            AlertDialog dialog = builder.setView(scroll).create();
+            fillList(dialog, list);
             dialog.show();
         });
+    }
+
+    private void fillList(AlertDialog dialog, LinearLayout list) {
+        Map<String, ?> preferences = prefs().getAll();
+        VulkanDriverStore store = store();
+        List<Map.Entry<File, String>> drivers = new ArrayList<>(store.drivers(preferences).entrySet());
+        RuleBasedCollator order = (RuleBasedCollator)Collator.getInstance();
+        order.setNumericCollation(true);
+        drivers.sort((a, b) -> order.compare(a.getValue(), b.getValue()));
+        int selectedMode = prefs().getInt("mode", DEFAULT);
+        File selected = store.selected(preferences);
+        list.removeAllViews();
+        for (int i = 0; i < 2 + drivers.size(); i++) {
+            int mode = i < 2 ? i : IMPORTED;
+            File file = mode == IMPORTED ? drivers.get(i - 2).getKey() : null;
+            String name = mode == IMPORTED ? drivers.get(i - 2).getValue()
+                    : mode == SYSTEM ? tr("System driver", "系统驱动") : tr("Package default", "安装包默认驱动");
+            LinearLayout row = new LinearLayout(list.getContext());
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            RadioButton choice = new RadioButton(list.getContext());
+            choice.setText(name);
+            choice.setMinHeight(Math.round(48 * list.getResources().getDisplayMetrics().density));
+            boolean checked = mode == selectedMode && (file == null || file.equals(selected));
+            choice.setChecked(checked);
+            choice.setOnClickListener(v -> { dialog.dismiss(); select(mode, file); });
+            row.addView(choice, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            if (file != null) {
+                Button delete = new Button(list.getContext(), null, android.R.attr.borderlessButtonStyle);
+                delete.setText(tr("Delete", "删除"));
+                boolean canDelete = drivers.size() > 1;
+                delete.setContentDescription(canDelete ? tr("Delete ", "删除 ") + name
+                        : tr("Keep at least one imported driver.", "至少保留一个已导入驱动。"));
+                delete.setEnabled(canDelete);
+                delete.setOnClickListener(v -> {
+                    String message = checked ? tr("The next launch will use the system driver.", "下次启动将使用系统驱动。") : null;
+                    new AlertDialog.Builder(activity).setTitle(tr("Delete " + name + "?", "删除“" + name + "”？"))
+                            .setMessage(message).setNegativeButton(tr("Cancel", "取消"), null)
+                            .setPositiveButton(tr("Delete", "删除"), (d, w) -> {
+                                remove(file);
+                                fillList(dialog, list);
+                            }).show();
+                });
+                row.addView(delete);
+            }
+            list.addView(row);
+        }
+    }
+
+    private void select(int mode, File file) {
+        SharedPreferences.Editor edit = prefs().edit();
+        if (mode == IMPORTED) {
+            File marker = VulkanDriverStore.pending(file);
+            if (marker.exists() && !marker.delete()) {
+                note(tr("Could not reset the driver for another attempt.", "无法重置驱动以重试。"));
+                return;
+            }
+            edit.putString("selected", file.getName());
+        }
+        note(edit.putInt("mode", mode).commit() ? tr("Driver selected. Fully close and reopen the game to apply.", "已选择驱动。完全退出并重新打开游戏后生效。") : tr("Could not save driver selection.", "无法保存驱动选择。"));
+    }
+
+    private void remove(File file) {
+        SharedPreferences preferences = prefs();
+        VulkanDriverStore store = store();
+        Set<String> keys = store.removalKeys(preferences.getAll(), file);
+        if (keys.isEmpty()) {
+            note(tr("Keep at least one imported driver.", "至少保留一个已导入驱动。"));
+            return;
+        }
+        SharedPreferences.Editor edit = preferences.edit();
+        for (String key : keys) edit.remove(key);
+        if (keys.contains("selected") && preferences.getInt("mode", DEFAULT) == IMPORTED)
+            edit.putInt("mode", SYSTEM);
+        if (edit.commit()) store.deleteUnused(file, launchedDriver);
+        else note(tr("Could not save the driver list.", "无法保存驱动列表。"));
     }
 
     private void pick() {

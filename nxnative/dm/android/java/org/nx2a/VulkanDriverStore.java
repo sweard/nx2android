@@ -8,6 +8,8 @@ import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -59,6 +61,30 @@ final class VulkanDriverStore {
                 entries.put(file, (String)p.getValue());
         }
         return entries;
+    }
+
+    // Remove both catalog formats in one preference commit. Recheck the live catalog
+    // at confirmation time: the list displayed by the dialog is only a snapshot.
+    Set<String> removalKeys(Map<String, ?> preferences, File file) {
+        Map<File, String> entries = drivers(preferences);
+        if (entries.size() < 2 || !entries.containsKey(file)) return Collections.emptySet();
+        Set<String> keys = new HashSet<>();
+        keys.add(file.getName());
+        if (file.getName().equals(preferences.get("file"))) {
+            keys.add("file");
+            keys.add("label");
+        }
+        if (file.equals(selected(preferences))) keys.add("selected");
+        return keys;
+    }
+
+    // A driver handed to the native loader keeps its path until the next cold start.
+    // cleanAtLaunch also retries an unlink that failed after the catalog was saved.
+    void deleteUnused(File removed, File launched) {
+        if (!removed.equals(launched)) {
+            removed.delete();
+            pending(removed).delete();
+        }
     }
 
     void cleanAtLaunch(Set<File> registered) {
