@@ -300,6 +300,9 @@ int dm_framegen_enabled(void) {
     return dm_framegen_backend() != FG_OFF;
 }
 int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
+#if DM_ANDROID_NO_LIMIT_DISABLES_HOLD
+int dm_menu_disables_frame_hold(void) { return dm_framegen_target() == 0; }
+#endif
 // Patched whole-vsync game clocks consume the hold chosen by their frame-step adapter.
 int dm_menu_pacing_hz(void) {
     extern uint8_t *dm_fps_state;
@@ -333,8 +336,13 @@ static void go_background(void) { if (!atomic_load(&g_running) || atomic_exchang
 static void redraw_paused_menu(void) {
     if (atomic_load(&g_menu) && !atomic_load(&g_bg) && dm_front_window()) dm_overlay_redraw();
 }
+#if DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
+static void request_startup_refresh(JNIEnv *env, ANativeWindow *surface);
+#endif
 static void on_window_created(ANativeActivity *a, ANativeWindow *w) {
-    (void)a;
+#if DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
+    request_startup_refresh(a->env, w);   // before the renderer can acquire this Surface
+#endif
     pthread_mutex_lock(&g_win_mu); g_win = w; pthread_mutex_unlock(&g_win_mu);
     redraw_paused_menu();
 }
@@ -1742,15 +1750,13 @@ uint64_t dm_display_refresh_ns(void) {
     return atomic_load(&g_display_refresh_ns);
 }
 static int g_rot;   // the display's rotation, Surface.ROTATION_0..270 = 0..3
-static void rotation_start(void) {
-    JavaVM *vm = g_act ? g_act->vm : NULL; JNIEnv *E;
-    if (!vm || (*vm)->AttachCurrentThread(vm, &E, NULL) != JNI_OK) { LOG("[RED] front end: the input thread cannot attach to the Java VM: motion keeps rotation 0"); return; }
+static void display_init(JNIEnv *E) {
     jclass cA = (*E)->GetObjectClass(E, g_act->clazz); jmethodID mWm = (*E)->GetMethodID(E, cA, "getWindowManager", "()Landroid/view/WindowManager;");
     jobject wm = mWm ? (*E)->CallObjectMethod(E, g_act->clazz, mWm) : NULL; if (jx(E) || !wm) { LOG("[RED] front end: no WindowManager: motion keeps rotation 0"); return; }
     jclass cWm = (*E)->FindClass(E, "android/view/WindowManager"), cD = (*E)->FindClass(E, "android/view/Display");
     jmethodID mDisp = cWm ? (*E)->GetMethodID(E, cWm, "getDefaultDisplay", "()Landroid/view/Display;") : NULL; if (jx(E) || !mDisp || !cD) return;
     jobject d = (*E)->CallObjectMethod(E, wm, mDisp); g_mRotation = (*E)->GetMethodID(E, cD, "getRotation", "()I"); if (jx(E) || !d || !g_mRotation) return;
-    g_display = (*E)->NewGlobalRef(E, d); g_ienv = E;
+    g_display = (*E)->NewGlobalRef(E, d);
     g_mRefreshRate = (*E)->GetMethodID(E, cD, "getRefreshRate", "()F"); jx(E);
     g_mMode = (*E)->GetMethodID(E, cD, "getMode", "()Landroid/view/Display$Mode;");
     g_mModes = (*E)->GetMethodID(E, cD, "getSupportedModes", "()[Landroid/view/Display$Mode;");
@@ -1773,7 +1779,14 @@ static uint64_t phone_max_period(JNIEnv *e, uint64_t current) {
             jobject m = (*e)->GetObjectArrayElement(e, modes, i);
             if (!m) break;
             if ((*e)->CallIntMethod(e, m, g_mWidth) == w && (*e)->CallIntMethod(e, m, g_mHeight) == h) {
-                uint64_t ns = refresh_period_ns((*e)->CallFloatMethod(e, m, g_mModeHz));
+                float hz = (*e)->CallFloatMethod(e, m, g_mModeHz);
+                uint64_t ns = refresh_period_ns(hz);
+#if DM_ANDROID_NO_LIMIT_PREFERRED_HZ
+                if (fabsf(hz - DM_ANDROID_NO_LIMIT_PREFERRED_HZ) < 0.5f) {
+                    current = ns;
+                    break;   // PopLocalFrame releases m as well
+                }
+#endif
                 if (ns && (!current || ns < current)) current = ns;
             }
             (*e)->DeleteLocalRef(e, m);
@@ -1782,9 +1795,22 @@ static uint64_t phone_max_period(JNIEnv *e, uint64_t current) {
     jx(e); (*e)->PopLocalFrame(e, NULL);
     return current;
 }
+#if DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
+void dm_perf_window(ANativeWindow *w, double fps);
+static void request_startup_refresh(JNIEnv *env, ANativeWindow *surface) {
+    if (dm_framegen_target() || !g_display) return;
+    uint64_t period = phone_max_period(env, 0);
+    if (!period) return;
+    atomic_store(&g_phone_max_period_ns, period);   // the first present must see the same target
+    int hz = (int)((1000000000ull + period / 2) / period);
+    dm_fps_window_mode(hz);
+    if (surface) dm_perf_window(surface, hz);
+    LOG("[perf] No limit: requesting %d Hz for %s before first present", hz, surface ? "window and Surface" : "window");
+}
+#endif
 static void display_refresh_sample(void) {
     uint64_t period = 0;
-    if (g_display && g_mRefreshRate) {
+    if (g_ienv && g_display && g_mRefreshRate) {
         float hz = (*g_ienv)->CallFloatMethod(g_ienv, g_display, g_mRefreshRate);
         if (!jx(g_ienv)) period = refresh_period_ns(hz);
         if (!dm_framegen_target())
@@ -1794,7 +1820,7 @@ static void display_refresh_sample(void) {
 }
 static void rotation_poll(int64_t now) {
     static int64_t next; static int first = 1;
-    if (!g_display || now < next) return;
+    if (!g_ienv || !g_display || now < next) return;
     next = now + 250000000;
     int r = (*g_ienv)->CallIntMethod(g_ienv, g_display, g_mRotation); if (jx(g_ienv)) return;
     if ((r & 3) != g_rot || first) LOG("front end: display rotation %d degrees: motion axes follow it", (r & 3) * 90);
@@ -1865,6 +1891,10 @@ static void shake_start(void) {
 static void *input_thread(void *a) {
     (void)a; JNIEnv *E;
     if (g_vm && (*g_vm)->AttachCurrentThread(g_vm, &E, NULL) == JNI_OK) {   // for pad_key_now and pad_dev_kind; InputDevice.getDevice and getName are needed, getDescriptor is optional
+        g_ienv = E;
+#if !DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
+        display_init(E);
+#endif
         jclass c = (*E)->FindClass(E, "android/view/InputDevice");
         if (!jx(E) && c) {
             g_in_get = (*E)->GetStaticMethodID(E, c, "getDevice", "(I)Landroid/view/InputDevice;"); jx(E);
@@ -1877,7 +1907,6 @@ static void *input_thread(void *a) {
         }
     }
     g_ilooper = ALooper_prepare(0);
-    rotation_start();   // frame generation also needs the display's refresh rate when motion sensors are disabled or absent
     shake_start();
     uint64_t prev = 0, latched = 0, sample = 0; int64_t since = 0;
     for (;;) {
@@ -2027,7 +2056,9 @@ static int romfs_readable(ANativeActivity *act, int sdk) {   // 0: the game cann
     return 1;
 }
 static void start_game(ANativeActivity *act) {
+#if !DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
     settings_load(NULL);
+#endif
     // ColorOS can choose the window's refresh rate before the first Vulkan present.
     int hz = dm_framegen_target();
     if (hz > 0) dm_fps_window_mode(hz);
@@ -2119,6 +2150,12 @@ __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActi
     // the save manager's requests (saves_android.c), before the host mounts the save: an import chosen in the menu or pushed by porter, an export porter asks for
     if (dm_saves_start(g_root)) { LOG("[saves] the request asked the app to end: the game is not started"); g_quit = 1; return; }
     if (!romfs_readable(act, sdk)) { g_quit = 1; return; }   // after the save manager's requests, which need no RomFS
+#if DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
+    // A field-checkpoint chooser may defer start_game until after Android creates the Surface.
+    settings_load(NULL);
+    display_init(env);
+    request_startup_refresh(env, NULL);
+#endif
     // NativeActivity attaches its input queue before the startup dialog can be used.
     g_vm = act->vm;
     pthread_t input;

@@ -14,6 +14,52 @@ SOURCE = Path(__file__).resolve().parents[1] / 'nxnative/dm/android/gfx_vk_prese
 
 
 class PresentTiming(unittest.TestCase):
+    def test_no_limit_cold_start_votes_before_surface_publication(self):
+        front = SOURCE.with_name('front_android.c').read_text(encoding='utf-8')
+        create = csrc.function(front, 'void ANativeActivity_onCreate(')
+        self.assertLess(create.index('settings_load(NULL)'), create.index('request_startup_refresh(env, NULL)'))
+        self.assertLess(create.index('request_startup_refresh(env, NULL)'), create.index('pthread_create(&input'))
+        window = csrc.function(front, 'static void on_window_created(')
+        self.assertLess(window.index('request_startup_refresh(a->env, w)'), window.index('g_win = w'))
+        request = csrc.function(front, 'static void request_startup_refresh(JNIEnv *env, ANativeWindow *surface) {')
+        harness = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdatomic.h>
+#include <stddef.h>
+typedef int JNIEnv, ANativeWindow;
+static int g_display = 1, limit, window_hz, surface_hz;
+static _Atomic uint64_t g_phone_max_period_ns;
+static uint64_t fastest;
+static int dm_framegen_target(void) { return limit; }
+static uint64_t phone_max_period(JNIEnv *env, uint64_t current) { return fastest; }
+static void dm_fps_window_mode(int hz) { window_hz = hz; }
+static void dm_perf_window(ANativeWindow *w, double hz) { assert(w); surface_hz = (int)hz; }
+#define LOG(...)
+''' + request + r'''
+int main(void) {
+    ANativeWindow surface;
+    fastest = 6944444;
+    request_startup_refresh(NULL, NULL);
+    assert(window_hz == 144 && !surface_hz && g_phone_max_period_ns == fastest);
+    fastest = 8333333;
+    request_startup_refresh(NULL, &surface);
+    assert(window_hz == 120 && surface_hz == 120 && g_phone_max_period_ns == fastest);
+    window_hz = surface_hz = 0;
+    limit = 90; request_startup_refresh(NULL, &surface);
+    limit = 60; request_startup_refresh(NULL, &surface);
+    limit = 0; fastest = 0; request_startup_refresh(NULL, &surface);
+    assert(!window_hz && !surface_hz);
+}
+'''
+        cc = shutil.which('cc') or shutil.which('clang')
+        if not cc: self.skipTest('a C compiler is required')
+        with tempfile.TemporaryDirectory() as tmp:
+            c, exe = Path(tmp) / 'check.c', Path(tmp) / 'check'
+            c.write_text(harness, encoding='utf-8')
+            subprocess.run([cc, '-std=c11', str(c), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_sgsr_on_alternating_presents(self):
         src = SOURCE.read_text(encoding='utf-8')
         # Use the presenter's actual source selection, SGSR decision, log and shader constants.

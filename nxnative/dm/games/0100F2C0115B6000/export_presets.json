@@ -116,7 +116,9 @@
           "DM_PIN_REPLAY=prime",
           "DM_VK_MT_REPLAY=1"
         ],
-        "vulkan_driver": "turnip"
+        "vulkan_driver": "turnip",
+        "no_limit_fps_hold": "off",
+        "no_limit_startup_refresh": "120"
       },
       "port": {
         "language": "zh-Hans",
@@ -157,7 +159,10 @@
     }
   },
   "compatible_receipts": {
-    "2ea6ac389f46d5851dd3b87219382338812b012eba16911c357dafbea69d2d3e": "e11fa44a0951ca6d0046dc5debec44fbfdc87258f3c44e167dea32868a376b51",
-    "d2291b904a109273c71de2155ccbd53bed25f986281107afef49739fc7c98384": "e11fa44a0951ca6d0046dc5debec44fbfdc87258f3c44e167dea32868a376b51"
+    "2ea6ac389f46d5851dd3b87219382338812b012eba16911c357dafbea69d2d3e": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
+    "d2291b904a109273c71de2155ccbd53bed25f986281107afef49739fc7c98384": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
+    "e11fa44a0951ca6d0046dc5debec44fbfdc87258f3c44e167dea32868a376b51": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
+    "b5eff80ddda890f9c82445fef77953c15001a6a80417ef97ab8d3f408741e5e5": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
+    "b266a669a73f02e73f5506edb5593f351e58b4b325f313cdcbd9a5ec622f3c6e": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb"
   }
 }

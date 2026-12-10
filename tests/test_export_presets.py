@@ -27,6 +27,14 @@ class ExportPresets(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
                     one = exports.materialize(g, recipe, a, name)
                     two = exports.materialize(g, recipe, b, name)
+                    enabled = g.id == '0100F2C0115B6000' and name == 'x9u'
+                    base = android_profile.header(android_profile.AndroidProfile(g))
+                    exported = android_profile.header(android_profile.AndroidProfile(one))
+                    for flag in ('DM_ANDROID_NO_LIMIT_DISABLES_HOLD', 'DM_ANDROID_NO_LIMIT_STARTUP_REFRESH'):
+                        self.assertIn(f'#define {flag} 0\n', base)
+                        self.assertIn(f'#define {flag} {int(enabled)}\n', exported)
+                    self.assertIn('#define DM_ANDROID_NO_LIMIT_PREFERRED_HZ 0\n', base)
+                    self.assertIn(f'#define DM_ANDROID_NO_LIMIT_PREFERRED_HZ {120 if enabled else 0}\n', exported)
                     self.assertEqual(game.header(one), game.header(two))
                     self.assertFalse((one.dir / 'patches.py').exists())
                     manifest = {'version': recipe['version'], 'profile_h': hashlib.sha256(game.header(one).encode()).hexdigest(),

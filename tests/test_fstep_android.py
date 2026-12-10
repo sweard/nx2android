@@ -46,7 +46,7 @@ static uint64_t now_ns(void) { return g_fake_now_ns; }
 static double mtl_gpu_ms(uint64_t f) { (void)f; return g_gpu_ms; }
 static int mtl_link_active(void) { return g_link_active; }
 static int fps_step_cap(void) { return g_cap; }
-static int fstep_hold(void) { return g_hold; }
+static int dm_pacing_hold(const char **src) { *src = "test policy"; return g_hold; }
 static int front_screen_max_fps(void) { return g_screen_hz; }
 static int fstep_cpu_slowed(uint64_t presents) { (void)presents; return 0; }
 static int dm_thermal_now(void) { return 0; }
@@ -150,6 +150,13 @@ int main(int argc, char **argv) {
         init_state(0, 90);
         for (int i = 0; i < 10; ++i) step_frame(&w, 2, 0, 0, 1, 20);
         assert(g_fs.k == 2);
+        // Selecting No limit in a heavy scene releases the existing hold immediately.
+        g_hold = 0;
+        for (int i = 0; i < 10; ++i) {
+            step_frame(&w, 2, 0, 0, 1, 20);
+            assert(atomic_load(&g_fs_k) == 1);
+        }
+        g_hold = 1;
         g_elapsed_hz = 45;
         for (int i = 0; i < 60; ++i) step_frame(&w, 4.0 / 3.0, 0, 0, 1, 15);
         assert(!atomic_load(&g_fs_k) && !*(uint32_t *)(dm_fps_state + 0x20));
@@ -187,7 +194,8 @@ class FstepAndroidTests(unittest.TestCase):
         cls._tmp = tempfile.TemporaryDirectory(prefix='nx2a_fstep_android_')
         tmp = Path(cls._tmp.name)
         c, cls.exe = tmp / 'check.c', tmp / 'check'
-        c.write_text(HARNESS_HEAD + fstep_tick + HARNESS_TAIL, encoding='utf-8')
+        fstep_hold = csrc.function(src, 'static int fstep_hold(', 'hle_nvn.c')
+        c.write_text(HARNESS_HEAD + fstep_hold + fstep_tick + HARNESS_TAIL, encoding='utf-8')
         nvn_dir = csrc.REPO / 'nxnative/dm/gfx/nvn'
         res = subprocess.run(
             [cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', f'-I{nvn_dir}', str(c), '-lm', '-o', str(cls.exe)],

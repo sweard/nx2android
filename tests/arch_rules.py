@@ -57,7 +57,7 @@ notes.append(f'{len(diff)} commits touch the shared core since the subtree')
 
 # 3. Game profiles: data only, android.tsv keys from the documented set
 KEYS = {'status', 'tested', 'package', 'orientation', 'requires', 'sysdata', 'setting', 'env', 'overlay', 'romfs', 'vulkan_driver',
-        'vk_match_depth_extent', 'elapsed_frame_step', 'pacing', 'readme_name', 'readme_image', 'readme_tag'}
+        'vk_match_depth_extent', 'elapsed_frame_step', 'no_limit_fps_hold', 'no_limit_startup_refresh', 'pacing', 'readme_name', 'readme_image', 'readme_tag'}
 STATUS = {'playable', 'wip', 'boots', 'experimental'}
 bad = []
 for f in files:

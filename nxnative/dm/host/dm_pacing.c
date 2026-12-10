@@ -21,8 +21,15 @@ int dm_pacing_target(const char **src) {
 
 int dm_pacing_ceiling(void) { const char *e = getenv("DM_FPS_CEILING"); return e ? atoi(e) : DM_GAME_FPS_CEILING; }
 
+// A front end may disable the profile's hold for its current FPS limit.
+__attribute__((weak)) int dm_menu_disables_frame_hold(void) { return 0; }
+
 int dm_pacing_hold(const char **src) {
     const char *e = getenv("DM_FPS_HOLD");
+    if (!e && dm_menu_disables_frame_hold()) {
+        if (src) *src = "No limit";
+        return 0;
+    }
     if (src) *src = e ? "DM_FPS_HOLD" : "game profile fps_hold";
     return e ? strcmp(e, "off") != 0 : DM_GAME_FPS_HOLD;
 }

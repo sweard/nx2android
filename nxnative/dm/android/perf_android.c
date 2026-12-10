@@ -534,7 +534,15 @@ static int frame_held(void) { return dm_nvn_frame_held() || (adaptive_enabled() 
 // The window's frame rate: the game's rate, so the display can pick a mode it divides (60 / 120 Hz rather than 144 Hz for a 60 fps game).
 void dm_perf_window(ANativeWindow *w, double fps) {
     if (!w || fps <= 0) return;
-    int r = ANativeWindow_setFrameRate(w, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+    int r = -1;
+#if DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
+    extern int dm_framegen_target(void);
+    if (!dm_framegen_target()) {
+        int32_t (*vote)(ANativeWindow *, float, int8_t, int8_t) = dlsym(RTLD_DEFAULT, "ANativeWindow_setFrameRateWithChangeStrategy");
+        if (vote) r = vote(w, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, ANATIVEWINDOW_CHANGE_FRAME_RATE_ALWAYS);
+    }
+#endif
+    if (r) r = ANativeWindow_setFrameRate(w, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
     LOG("[perf] window frame rate %.0f fps%s", fps, r ? " refused" : "");
 }
 

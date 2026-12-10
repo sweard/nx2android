@@ -2033,12 +2033,14 @@ static int fstep_cpu_slowed(uint64_t presents) {
 // by the cap whatever the hold (Age of Calamity): holding frames there only paces the screen, and an iPhone lowers the GPU clock to the longer hold, so frames got slower and
 // the hold never came back (battle GPU 10 → 41 ms at the same draws, 20 fps at thermal state 0); off, each frame is shown as soon as it is ready
 static int fstep_hold(void) {
-    static int h = -1;
-    if (h < 0) {
-        const char *hsrc; h = dm_pacing_hold(&hsrc);   // dm_pacing.c
-        if (!h) LOG("[nvn] frame step: frames are not held longer than the cap's vsyncs (%s)", hsrc);
+    static int previous = -1;
+    const char *source;
+    int hold = dm_pacing_hold(&source);
+    if (hold != previous) {
+        if (!hold || previous >= 0) LOG("[nvn] frame step: automatic hold %s (%s)", hold ? "on" : "off", source);
+        previous = hold;
     }
-    return h;
+    return hold;
 }
 // Once per present, before this frame's period is taken: the time since the previous frame's start (shown) and the frame's cost decide this frame's hold and the next frame's step.
 // Cost = max(CPU: the time between the frames' starts without the pacing wait, GPU: the latest finished frame's GPU time), in vsyncs
