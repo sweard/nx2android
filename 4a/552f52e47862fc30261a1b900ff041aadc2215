@@ -1,0 +1,98 @@
+nxnative/dm/android/framegen.h
+  s_43dd6b0ac24b6c::t_96fcdfa419577b 1-6
+nxnative/dm/android/gfx_vk_core.c
+  s_43dd6b0ac24b6c::t_936147fd433caf 423-428
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 11,252-254
+  s_43dd6b0ac24b6c::t_b232572f06cc71 255
+tests/test_overlay_layout.py
+  s_43dd6b0ac24b6c::t_96fcdfa419577b 145-147
+  s_43dd6b0ac24b6c::t_0973b96e26784a 142,144
+nxnative/dm/android/vela_power.c
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 1-68
+nxnative/dm/android/front_android.c
+  s_43dd6b0ac24b6c::t_0973b96e26784a 97-98,100,196-198,209,211,240-242,255-259,274-275,277-280,282-284,286-288,290,821-822,825,827-828,833,906-918,926-928,930-932,1000-1003,1007,1009,1103,1105,1127-1130
+  s_43dd6b0ac24b6c::t_96fcdfa419577b 99,210,276,281,820,823-824,829,929,1077,1104
+tests/test_vk_vela.py
+  s_43dd6b0ac24b6c::t_936147fd433caf 1,54,58,81-82,84-87,95,102,114-115,120,128-130,144,146,148,150-152,154,156,158,168
+  s_2093076b38bf23::t_f039c7c0576ad2 2-53,55-57,59-80,83,88-94,96-101,103-113,116-119,121-127,131-143,145,147,149,153,155,157,159-167,169
+nxnative/dm/android/vela_framegen.c
+  s_2093076b38bf23::t_f039c7c0576ad2 17,40,127,130,132,138-143
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 2-16,18,21-39,41-45,48-53,62-63,69-75,77-126,135-137,144-185,187,189-192,197-205,208,214-221,224-226
+  s_43dd6b0ac24b6c::t_936147fd433caf 1,19-20,46-47,54-61,64-68,76,128-129,131,133-134,186,188,193-196,206-207,209-213,222-223
+android/app/src/main/AndroidManifest.xml
+  s_43dd6b0ac24b6c::t_3f5821049e09ef 38-40
+nxnative/dm/android/gfx_vk_present.c
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 7,36-41,155,203,1895-1907,1924,1926-1930,1932-1938,1943-1949,1951-1962,1971-1979,2018,2047,2095-2096,2113,2197,2229-2230,2232,2239-2244,2286,2322,2348-2349,2352,2366,2368,2375,2393,2451-2452,2468-2469,2500
+  s_43dd6b0ac24b6c::t_0973b96e26784a 851-853,855
+  s_43dd6b0ac24b6c::t_936147fd433caf 1923,1925,1942,1950,2199,2233,2253
+  s_43dd6b0ac24b6c::t_8f6bab76f43969 886,933-938
+  s_43dd6b0ac24b6c::t_96fcdfa419577b 854,884-885,887,925-932,939-950,975
+nxnative/dm/android/gfx_vk_vela.h
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 1-3,5-8,10-13,15-18,20-23,25-26
+  s_43dd6b0ac24b6c::t_936147fd433caf 4,9,14,19,24
+tests/test_menu_scroll.py
+  s_2093076b38bf23::t_d3a0d2854f4fa3 140-141,162-163,165,167,178,226-228,231-232,237-240,242-244,249,332-337
+  s_43dd6b0ac24b6c::t_96fcdfa419577b 164,166,229-230,233-236,245-248
+  s_43dd6b0ac24b6c::t_0973b96e26784a 252
+  s_43dd6b0ac24b6c::t_b3778e964019c1 241
+  s_43dd6b0ac24b6c::t_2eb52fcd06f7dc 36-40,100-115,126-132
+tests/test_vk_present_timing.py
+  s_43dd6b0ac24b6c::t_b3778e964019c1 87,91,93,102,105,107
+  s_2093076b38bf23::t_f039c7c0576ad2 147,149,151-152,172,204-205
+  s_43dd6b0ac24b6c::t_936147fd433caf 148,150,157,199-203,272
+  s_43dd6b0ac24b6c::t_15cfb5613189b1 18-61,207-209
+nxnative/dm/android/gfx_vk_lsfg.c
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 95,296,423-430,464
+  s_43dd6b0ac24b6c::t_c843edc91820a0 87-94,226-230
+nxnative/dm/android/gfx_vk_lsfg.h
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 4-11
+nxnative/dm/android/overlay_layout.h
+  s_43dd6b0ac24b6c::t_0973b96e26784a 358-361,425-426,428-431,443-444,457-460
+  s_43dd6b0ac24b6c::t_96fcdfa419577b 6,362,427,432-442,446-456
+nxnative/dm/android/build.py
+  s_43dd6b0ac24b6c::t_b3778e964019c1 177-178
+  s_43dd6b0ac24b6c::t_3df3d26e7918ca 179,211,220-223
+android/app/build.gradle.kts
+  s_2093076b38bf23::t_9847821222dc34 1-2,31,34-41,44-51
+  s_43dd6b0ac24b6c::t_3f5821049e09ef 26-30,32-33,42-43,52-55,159-162,311-314
+README.md
+  s_987bddb881cec9::t_f082ae0ff8fd4f 231,312
+README.zh.md
+  s_987bddb881cec9::t_61e7aac57d7246 65,257
+android/NOTICE.md
+  s_987bddb881cec9::t_f4c4df9ca5b5a4 15,38-42
+docs/DEVELOPMENT_GUIDE.md
+  s_987bddb881cec9::t_36a1e80ffe33fe 483-495
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4a552f52e47862fc30261a1b900ff041aadc2215",
+  "prompts": {},
+  "sessions": {
+    "s_2093076b38bf23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_43dd6b0ac24b6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_987bddb881cec9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f39-f375-7723-bc91-ae25200ce42f",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
