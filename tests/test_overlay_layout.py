@@ -145,11 +145,15 @@ int main(void) {
         for (int row = 1; row < OVM_ROWS - 1; row++) {
             if (ov_menu_fg_choice(ov_menu_item(1, row))) {
                 float r[4]; ov_menu_view_rowrect(p, row, r);
-                float end = r[0] + r[2] - r[3] * 0.15f, width = ov_menu_fg_choice_width(r);
-                assert(ov_menu_fg_choice_at(end - 2.5f * width, p, row) == 0);
-                assert(ov_menu_fg_choice_at(end - 1.5f * width, p, row) == 1);
-                assert(ov_menu_fg_choice_at(end - 0.5f * width, p, row) == 2);
-                assert(ov_menu_fg_choice_at(r[0], p, row) == -1);
+                int item = ov_menu_item(1, row), count = ov_menu_choice_count(item);
+                assert(count == (item == OVM_FRAMEGEN ? 4 : 3));
+                for (int k = 0; k < count; ++k) {
+                    float box[4]; ov_menu_choice_rect(r, item, k, box);
+                    assert(ov_menu_fg_choice_at(box[0]+box[2]/2, box[1]+box[3]/2, p, row, item) == k);
+                }
+                assert(ov_menu_fg_choice_at(r[0], r[1] + .7f * r[3], p, row, item) == -1);
+                if (item == OVM_FRAMEGEN)
+                    assert(ov_menu_fg_choice_at(r[0]+r[2]*.25f, r[1]+r[3]*.25f, p, row, item) == -1);
             }
         }
         for (int axis = 0; axis < 2; axis++) for (int i = -10; i <= 110; i++) {

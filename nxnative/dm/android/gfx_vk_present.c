@@ -573,7 +573,7 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                      : ovm_segs(i) ? ovm_segs(i) * (ovm_seg_w(i, is) + sh)
                      : btn ? cv_text_w(btn, is) + 2 * sh
                      : sw + gap + fmaxf(cv_text_w(TR("ON", "开"), is), cv_text_w(TR("OFF", "关"), is));
-            if (ov_menu_fg_choice(i)) cw = OVM_FPS_CHOICES * ov_menu_fg_choice_width(r);
+            if (i == OVM_FG_TARGET) { float box[4]; ov_menu_choice_rect(r, i, 0, box); cw = OVM_FPS_CHOICES * box[2]; }
             need = fmaxf(need, i == OVM_OPACITY ? fmaxf(lw / 0.38f, cv_text_w("80%", is) / 0.14f)
                               : i == OVM_SHARP   ? fmaxf(lw / 0.38f, cv_text_w("100%", is) / 0.14f)
                               : lw + gap + cw + rh * 0.3f);
@@ -631,12 +631,16 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
             continue;
         }
         const char *lbl = ovm_label(it), *btn = ovm_button(it);
+        float label_y = cy;
         int label_size = is;
         if (it == OVM_FRAMEGEN) {
-            float room = rw - rh * .3f - gap - 3 * ov_menu_fg_choice_width(r);
+            float box[4]; ov_menu_choice_rect(r, it, FG_OFF, box);
+            label_y = box[1] + box[3] / 2;
+            float room = box[0] - r[0] - rh * .25f;
             while (label_size > 1 && cv_text_w(lbl, label_size) > room) label_size--;
+            if (cv_text_w(lbl, label_size) > room) lbl = TR("Frame gen.", "帧生成");
         }
-        cv_text(target, r[0] + rh * 0.15f, cy, lbl, label_size, row == sel ? C_WHITE : C_DIM);
+        cv_text(target, r[0] + rh * 0.15f, label_y, lbl, label_size, row == sel ? C_WHITE : C_DIM);
         if (it == OVM_OPACITY || it == OVM_SHARP) {   // a slider: its track, filled to the value, the knob and the percent
             int val = it == OVM_OPACITY ? op : (st >> 10 & 7) * 25;
             float span = it == OVM_OPACITY ? (float)(OV_OPACITY_MAX - OV_OPACITY_MIN) : 100.0f, lvl = it == OVM_OPACITY ? (float)(op - OV_OPACITY_MIN) : (float)val;
@@ -667,20 +671,24 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
         } else if (ov_menu_fg_choice(it)) {
             static const uint8_t disabled_text[] = {159, 159, 172, 255};
             const char *fps_labels[] = {"60 FPS", "90 FPS", TR("No limit", "不限")};
-            const char *backends[] = {TR("Off", "关"), "LSFG 2×", "NPU 2×"};
+            const char *backends[] = {TR("Off", "关"), "LSFG 2×", fg_rife_name(FG_RIFE_ULTRA_FAST), fg_rife_name(FG_RIFE_QUALITY)};
             const char **seg = it == OVM_FRAMEGEN ? backends : fps_labels;
             int available = it == OVM_FRAMEGEN ? 1 | ((st >> OVM_LSFG_AVAILABLE_BIT & 1) << FG_LSFG) |
-                                                     ((st >> OVM_NPU_AVAILABLE_BIT & 1) << FG_NPU) : 7;
+                                                     ((st >> OVM_RIFE_FAST_AVAILABLE_BIT & 1) << FG_RIFE_ULTRA_FAST) |
+                                                     ((st >> OVM_RIFE_QUALITY_AVAILABLE_BIT & 1) << FG_RIFE_QUALITY) : 7;
             int cur = it == OVM_FRAMEGEN ? (st >> OVM_FG_MODE_SHIFT & 3) : st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
-            float hh = rh * 0.46f;
-            float segw = ov_menu_fg_choice_width(r);
-            float x0 = x1 - OVM_FPS_CHOICES * segw;
-            cv_rrect(target, x0, cy - hh / 2, x1, cy + hh / 2, hh / 2, C_OFF);
-            cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
-            int ts = is;
-            while (ts > 1 && fmaxf(fmaxf(cv_text_w(seg[0], ts), cv_text_w(seg[1], ts)), cv_text_w(seg[2], ts)) > segw - sh) ts--;
-            for (int k = 0; k < OVM_FPS_CHOICES; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(seg[k], ts)) / 2, cy, seg[k], ts,
-                                               k == cur ? C_WHITE : available & (1 << k) ? C_DIM : disabled_text);
+            int count = ov_menu_choice_count(it);
+            for (int k = 0; k < count; k++) {
+                float box[4]; ov_menu_choice_rect(r, it, k, box);
+                float x = box[0], y = box[1], w = box[2], h = box[3];
+                if (!k || (it == OVM_FRAMEGEN && k == FG_RIFE_ULTRA_FAST))
+                    cv_rrect(target, x, y, x1, y + h, h / 2, C_OFF);
+                if (k == cur) cv_rrect(target, x, y, x + w, y + h, h / 2, C_ACCENT);
+                int ts = is;
+                while (ts > 1 && cv_text_w(seg[k], ts) > w - 2) ts--;
+                cv_text(target, x + (w - cv_text_w(seg[k], ts)) / 2, y + h / 2, seg[k], ts,
+                        k == cur ? C_WHITE : available & (1 << k) ? C_DIM : disabled_text);
+            }
         } else {   // a switch
             int bit = it == OVM_OVERLAY ? 0 : it == OVM_RUMBLE ? 1 : it == OVM_SR ? 9 : 3;
             int on = it == OVM_TOUCH ? dm_touch_passthrough() : it >= OVM_ROW_FPS && it <= OVM_ROW_GRAPH ? fpso_rows(fo) >> (it - OVM_ROW_FPS) & 1 : (st >> bit & 1);
@@ -1789,9 +1797,9 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     lp_take(k);
     VkFormat want = im->fmt == VK_FORMAT_R8G8B8A8_SRGB || im->fmt == VK_FORMAT_B8G8R8A8_SRGB || im->fmt == VK_FORMAT_A8B8G8R8_SRGB_PACK32 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     if (want != g_want) { g_want = want; swap_destroy(); if (!swap_make()) return 0; }
-    // MLFI reads the game window and writes private storage. Start its pack and HTP
+    // RIFE reads the game window and writes private storage. Start its pack and HTP
     // execution while the compositor still owns the next FIFO buffer.
-    int defer_slot = present_backend == FG_NPU && mode == PRESENT_CAPTURE;
+    int defer_slot = fg_is_npu(present_backend) && mode == PRESENT_CAPTURE;
     int rebuilt = 0;
     uint32_t idx;
     VkResult r;
@@ -1809,7 +1817,7 @@ prepare_picture:;
     if (vk_window_bottom_up()) { offsets[0].y = cy + ch; offsets[1].y = cy; }   // the window image is stored bottom-up (gfx_vk_exec.c)
     int queued_history = mode == PRESENT_QUEUED_HISTORY;
     int wants_history = mode == PRESENT_CAPTURE || mode == PRESENT_HISTORY || mode == PRESENT_EARLY || queued_history;
-    int npu = present_backend == FG_NPU;
+    int npu = fg_is_npu(present_backend);
     int previous = npu && vk_vela_has_history(ticket, window_format, offsets);
     int capture = wants_history && (npu ? (!queued_history || previous) :
         vk_lsfg_prepare((VkExtent2D){(uint32_t)cw, (uint32_t)ch}, offsets, !queued_history));
@@ -1820,7 +1828,7 @@ prepare_picture:;
     VkImage midpoint = VK_NULL_HANDLE;
     VkImageView midpoint_view = VK_NULL_HANDLE;
     if (capture && npu) {
-        capture = vk_vela_frame(im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
+        capture = vk_vela_frame(present_backend, im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
         if (!midpoint) { generated = 0; early_slot = 0; }
     }
     if (defer_slot) {
@@ -2044,7 +2052,7 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
         double seconds = (now - g_fg_sample_ns) / 1e9;
         VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, %s)",
               real / seconds, (real + generated) / seconds, measured ? "on display" : "submitted (no display feedback)",
-              (unsigned long long)generated, seconds, present_backend == FG_NPU ? "Vela NPU" : "Lossless Scaling");
+              (unsigned long long)generated, seconds, fg_is_npu(present_backend) ? fg_rife_name(present_backend) : "Lossless Scaling");
         VKLOG("[fg] refresh %.2f Hz, input %.2f ms, pairs %u, generated submitted %llu, late presents %llu, pair wall avg/max %.2f/%.2f ms; "
               "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u; early pairs=%u, double_short=%u short_resets=%u",
               refresh_ns ? 1e9 / refresh_ns : 0, g_fg_cadence.interval_ns / 1e6, count[FG_PAIR],
@@ -2072,7 +2080,7 @@ static int poll_framegen(uint64_t now_ns) {
     static int requested_hz;
     int changed = vk_lsfg_poll(now_ns);
     int backend = dm_framegen_backend();
-    if (backend != FG_NPU || dm_game_held()) vk_vela_power(0);
+    if (!fg_is_npu(backend) || dm_game_held()) vk_vela_power(0);
     if (backend != present_backend) {
         framegen_forget();
         g_fg_cadence = (framegen_cadence){0};
@@ -2107,7 +2115,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     int enabled = present_backend != FG_OFF, goal = dm_framegen_target();
     int held = dm_game_held() || dm_menu_state() >= 0;
     int wants_fg = ready_ns && g_pace_on && enabled && !movie && !held &&
-                   (present_backend != FG_NPU || vk_vela_accepts(im, window_format));
+                   (!fg_is_npu(present_backend) || vk_vela_accepts(im, window_format));
     int external = dm_external_active();
     int driver_clock = framegen_display_clock();
     uint64_t platform_ns = !goal || external || (wants_fg && !driver_clock) ? dm_display_refresh_ns() : 0;
@@ -2134,7 +2142,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     }
     int retry_pending = present_backend == FG_LSFG && vk_lsfg_retry_pending(poll_ns);
     int eligible = wants_fg && refresh_ns && ticket >= retry_at && !retry_pending;
-    if (!eligible && present_backend == FG_NPU) vk_vela_power(0);
+    if (!eligible && fg_is_npu(present_backend)) vk_vela_power(0);
     dm_perf_framegen_rate(eligible ? output_fps : 0);
     uint64_t sample = eligible && docked == was_docked ? ready_ns : 0;
     double preceding_interval = g_fg_cadence.interval_ns;

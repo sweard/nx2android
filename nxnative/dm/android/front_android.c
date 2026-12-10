@@ -225,7 +225,7 @@ static void settings_load(const char *checkpoint) {
     while (f && fgets(line, sizeof line, f)) { int v; if (sscanf(line, "overlay=%d", &v) == 1) { atomic_store(&g_set_overlay, v != 0); seen_overlay = 1; } else if (sscanf(line, "rumble=%d", &v) == 1) atomic_store(&g_set_rumble, v != 0);
         else if (sscanf(line, "touch=%d", &v) == 1) { atomic_store(&g_set_touch, v != 0); seen_touch = 1; }
         else if (sscanf(line, "fps=%d", &v) == 1) atomic_store(&g_set_fps, v != 0);
-        else if (sscanf(line, "framegen_mode=%d", &v) == 1 && v >= FG_OFF && v <= FG_NPU) framegen_mode = v;
+        else if (sscanf(line, "framegen_mode=%d", &v) == 1 && v >= FG_OFF && v < FG_MODE_COUNT) framegen_mode = v;
         else if (sscanf(line, "framegen_backend=%d", &v) == 1 && v >= 0 && v <= 2) legacy_backend = v;
         else if (sscanf(line, "framegen=%d", &v) == 1) atomic_store(&g_set_framegen, v != 0);
         else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 90 ? v : 60);
@@ -288,9 +288,9 @@ __attribute__((weak)) void dm_overlay_redraw(void) {}   // the backend presents 
 enum { MENU_CLOSED, MENU_LEGACY, MENU_DRAWER };
 static _Atomic int g_running, g_bg, g_menu;
 __attribute__((weak)) int vk_lsfg_available(void) { return 0; }   // the null renderer has no LSFG
-__attribute__((weak)) int vk_vela_available(void) { return 0; }
+__attribute__((weak)) int vk_vela_modes(void) { return 0; }
 int dm_framegen_modes(void) {
-    return 1 | (!!vk_lsfg_available() << FG_LSFG) | (!!vk_vela_available() << FG_NPU);
+    return 1 | (!!vk_lsfg_available() << FG_LSFG) | vk_vela_modes();
 }
 int dm_framegen_backend(void) {
     int selected = atomic_load(&g_set_framegen);
@@ -868,9 +868,10 @@ int dm_menu_state(void) {
     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
     if (mode == MENU_DRAWER) return -1;   // the Android dialog draws the main drawer
     int modes = dm_framegen_modes(), tab = atomic_load(&g_menu_tab);
-    return atomic_load(&g_set_overlay) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
+    int quality_or_rumble = tab == OV_TAB_GAME ? !!(modes & (1 << FG_RIFE_QUALITY)) : atomic_load(&g_set_rumble);
+    return atomic_load(&g_set_overlay) | quality_or_rumble << OVM_RIFE_QUALITY_AVAILABLE_BIT | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
            (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
-           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | (tab == OV_TAB_GAME ? !!(modes & (1 << FG_NPU)) : pad_labels()) << 28 |
+           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | (tab == OV_TAB_GAME ? !!(modes & (1 << FG_RIFE_ULTRA_FAST)) : pad_labels()) << OVM_RIFE_FAST_AVAILABLE_BIT |
            (tab == OV_TAB_GAME && (modes & (1 << FG_LSFG))) << OVM_LSFG_AVAILABLE_BIT | dm_framegen_backend() << OVM_FG_MODE_SHIFT |
            ov_fps_choice_bits(dm_framegen_target(), tab);
 }
@@ -951,14 +952,14 @@ static void menu_display(int v) {   // Display: the next present places the pict
 }
 static void menu_tab(int t) { t = (t % OVM_TABS + OVM_TABS) % OVM_TABS; if (atomic_exchange(&g_menu_tab, t) != t) { atomic_store(&g_menu_scroll, 0); dm_haptics_android_tap(); } dm_overlay_redraw(); }
 static void menu_set_backend(int mode) {
-    if (mode < FG_OFF || mode > FG_NPU || !(dm_framegen_modes() & (1 << mode))) return;
+    if (mode < FG_OFF || mode >= FG_MODE_COUNT || !(dm_framegen_modes() & (1 << mode))) return;
     if (atomic_exchange(&g_set_framegen, mode) != mode) { settings_save(); dm_haptics_android_tap(); }
     dm_overlay_redraw();
 }
 static void menu_next_backend(int direction) {
     int current = dm_framegen_backend(), modes = dm_framegen_modes();
-    for (int i = 1; i < 3; i++) {
-        int next = (current + 3 + direction * i) % 3;
+    for (int i = 1; i < FG_MODE_COUNT; i++) {
+        int next = (current + FG_MODE_COUNT + direction * i) % FG_MODE_COUNT;
         if (modes & (1 << next)) { menu_set_backend(next); return; }
     }
 }
@@ -1042,7 +1043,7 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
         g_menu_ptr = id; g_menu_row = row;
         g_menu_down_y = y; g_menu_down_scroll = atomic_load(&g_menu_scroll); g_menu_scrolled = 0;
         g_menu_can_scroll = row > 0 && row < OVM_ROWS - 1 && item != OVM_OPACITY && item != OVM_SHARP && ov_menu_scroll_limit(tab) > 0;
-        g_menu_choice = ov_menu_fg_choice(item) ? ov_menu_fg_choice_at(x, p, slot) : -1;
+        g_menu_choice = ov_menu_fg_choice(item) ? ov_menu_fg_choice_at(x, y, p, slot, item) : -1;
         if (row == OVM_ROWS - 1) g_menu_choice = item;
         atomic_store(&g_menu_checkpoint_focus, item == OVM_CHECKPOINT);
         if (item == OVM_TAB) menu_tab(ov_menu_tab_at(x, p));   // a tab opens as the finger touches it
@@ -1072,7 +1073,7 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
         if (g_menu_scrolled) { atomic_store(&g_menu_scroll, ov_menu_scroll_drag(tab, g_menu_down_scroll, (g_menu_down_y - y) / vr[3])); dm_overlay_redraw(); return; }   // no snapping or activation on release
         if (down >= 0 && (ov_menu_item(tab, down) == OVM_OPACITY || ov_menu_item(tab, down) == OVM_SHARP)) { settings_save(); dm_overlay_redraw(); }
         else if (row == down && ov_menu_fg_choice(item)) {
-            int choice = ov_menu_fg_choice_at(x, p, slot);
+            int choice = ov_menu_fg_choice_at(x, y, p, slot, item);
             if (choice == g_menu_choice) {
                 if (item == OVM_FRAMEGEN) menu_set_backend(choice);
                 else menu_set_fg_choice(choice);

@@ -96,11 +96,11 @@ static void dm_perf_display_period(uint64_t ns) { display_period = ns; }
 static double window_vote, real_period;
 static int g_pace_on = 1, held, menu = -1, captures, followups, histories, forgets, goal, usable_rate, fail_setup;
 static _Atomic int g_set_framegen = 1;
-enum { FG_OFF, FG_LSFG, FG_NPU };
+#include "framegen.h"
 static int present_backend, available, npu_available, window_format, npu_window = 1;
 static void vk_vela_power(int on) { (void)on; }
 static int vk_vela_accepts(vkimg_t *im, int fmt) { (void)im; (void)fmt; return npu_window; }
-static int vk_vela_available(void) { return npu_available; }
+static int vk_vela_modes(void) { return npu_available; }
 static int vk_lsfg_available(void) { return available; }
 uint8_t *dm_fps_state;
 ''' + csrc.between(front, 'int dm_framegen_modes(void)', 'int dm_framegen_target(void)') + csrc.between(src, 'enum { PRESENT_REAL, PRESENT_CAPTURE', 'static enum present_result present_window(') + cadence + r'''
@@ -188,8 +188,11 @@ int main(void) {
     menu = -1; setenv("DM_VK_PACE", "0", 1); run_frames(); assert(captures == 0);
     assert(refresh_queries > 0);  // No limit still tracks the output while interpolation is off
     unsetenv("DM_VK_PACE"); run_frames(); assert(captures > 0 && refresh_queries > 0);
-    g_set_framegen = FG_NPU; npu_available = 1; available = 0; retry_pending = 1;
+    g_set_framegen = FG_RIFE_ULTRA_FAST; npu_available = (1 << FG_RIFE_ULTRA_FAST) | (1 << FG_RIFE_QUALITY); available = 0; retry_pending = 1;
     run_frames(); assert(captures > 0 && usable_rate > 0); // independent of the LSFG DLL and retry timer
+    g_set_framegen = FG_RIFE_QUALITY;
+    int before_switch = forgets;
+    run_frames(); assert(captures > 0 && usable_rate > 0 && forgets > before_switch);
     npu_window = 0; run_frames(); assert(!captures && !usable_rate);
     npu_available = 0; npu_window = 1; g_set_framegen = FG_LSFG; available = 1;
     retry_pending = 1; run_frames(); assert(captures == 0 && real_period == 1.0/30 && usable_rate == 0);
@@ -287,7 +290,7 @@ int main(void) {
         with tempfile.TemporaryDirectory(prefix='nx2a_fg_no_timing_') as tmp:
             c, exe = Path(tmp) / 'check.c', Path(tmp) / 'check'
             c.write_text(harness, encoding='utf-8')
-            result = subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', str(c), '-lm', '-o', str(exe)], capture_output=True, text=True)
+            result = subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-I', str(SOURCE.parent), str(c), '-lm', '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

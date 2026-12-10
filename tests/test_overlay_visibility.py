@@ -57,7 +57,7 @@ static _Atomic int g_set_fg_target = 60;
 static int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
 static int layout, saves, lossless_available;
 static int npu_available;
-static int vk_vela_available(void) { return npu_available; }
+static int vk_vela_modes(void) { return npu_available; }
 static int vk_lsfg_available(void) { return lossless_available; }
 int dm_menu_driver_available(void) { return 0; }
 int dm_menu_audio_available(void) { return 0; }
@@ -741,11 +741,12 @@ int main(int argc, char **argv) {
             int before = dll_imports;
             menu_do(OVM_FG_IMPORT);
             assert(dll_imports == before + 1 && saves == 4);
-            npu_available = 1;
-            menu_do(OVM_FRAMEGEN); assert(dm_framegen_backend() == FG_NPU); // no DLL
+            npu_available = (1 << FG_RIFE_ULTRA_FAST) | (1 << FG_RIFE_QUALITY);
+            menu_do(OVM_FRAMEGEN); assert(dm_framegen_backend() == FG_RIFE_ULTRA_FAST); // no DLL
             lossless_available = 1;
             menu_set_backend(FG_LSFG); assert(dm_framegen_backend() == FG_LSFG);
-            menu_next_backend(1); assert(dm_framegen_backend() == FG_NPU);
+            menu_next_backend(1); assert(dm_framegen_backend() == FG_RIFE_ULTRA_FAST);
+            menu_next_backend(1); assert(dm_framegen_backend() == FG_RIFE_QUALITY);
             menu_next_backend(1); assert(!dm_framegen_enabled());
             npu_available = lossless_available = 0;
             menu_do(OVM_DISPLAY); assert(atomic_load(&g_set_display) == OV_FILL); menu_do(OVM_DISPLAY); menu_do(OVM_DISPLAY);   // a press steps Fit, Fill, Stretch and round

@@ -1,4 +1,4 @@
-"""Exercise the native frame handoff with an in-memory MLFI bridge and no device."""
+"""Exercise the native frame handoff with an in-memory RIFE bridge and no device."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,10 +15,11 @@ class VelaFrame(unittest.TestCase):
         src = (ANDROID / 'gfx_vk_present.c').read_text()
         code = r'''
 #include <assert.h>
+#include "framegen.h"
 #include <stdint.h>
 #include <string.h>
 typedef int VkResult;
-enum { FG_NPU=2, VK_NULL_HANDLE=0, VK_SUCCESS=0, VK_TIMEOUT=2, VK_NOT_READY=1, VK_ERROR_OUT_OF_DATE_KHR=-1 };
+enum { VK_NULL_HANDLE=0, VK_SUCCESS=0, VK_TIMEOUT=2, VK_NOT_READY=1, VK_ERROR_OUT_OF_DATE_KHR=-1 };
 static struct { int dev; } V;
 static int g_swap, g_acq[1], present_backend, replies[2], pos, resize, lost;
 static char events[12];
@@ -41,12 +42,13 @@ static int run(int mode, int backend, int first, int second, int rebuild) {
     return PRESENT_SUBMITTED;
 }
 int main(void) {
-    assert(run(PRESENT_CAPTURE,FG_NPU,0,0,1)==PRESENT_SUBMITTED && !strcmp(events,"MA"));
+    assert(run(PRESENT_CAPTURE,FG_RIFE_ULTRA_FAST,0,0,1)==PRESENT_SUBMITTED && !strcmp(events,"MA"));
+    assert(run(PRESENT_CAPTURE,FG_RIFE_QUALITY,0,0,1)==PRESENT_SUBMITTED && !strcmp(events,"MA"));
     assert(run(PRESENT_CAPTURE,1,0,0,1)==PRESENT_SUBMITTED && !strcmp(events,"AM"));
-    assert(run(PRESENT_EARLY,FG_NPU,0,0,1)==PRESENT_SUBMITTED && !strcmp(events,"AR"));
-    assert(run(PRESENT_CAPTURE,FG_NPU,VK_ERROR_OUT_OF_DATE_KHR,0,1)==PRESENT_SUBMITTED && !strcmp(events,"MADSAR"));
-    assert(run(PRESENT_CAPTURE,FG_NPU,VK_ERROR_OUT_OF_DATE_KHR,0,0)==PRESENT_FAILED && lost && !strcmp(events,"MADS"));
-    assert(run(PRESENT_CAPTURE,FG_NPU,VK_TIMEOUT,0,1)==PRESENT_FAILED && lost && !strcmp(events,"MA"));
+    assert(run(PRESENT_EARLY,FG_RIFE_ULTRA_FAST,0,0,1)==PRESENT_SUBMITTED && !strcmp(events,"AR"));
+    assert(run(PRESENT_CAPTURE,FG_RIFE_ULTRA_FAST,VK_ERROR_OUT_OF_DATE_KHR,0,1)==PRESENT_SUBMITTED && !strcmp(events,"MADSAR"));
+    assert(run(PRESENT_CAPTURE,FG_RIFE_ULTRA_FAST,VK_ERROR_OUT_OF_DATE_KHR,0,0)==PRESENT_FAILED && lost && !strcmp(events,"MADS"));
+    assert(run(PRESENT_CAPTURE,FG_RIFE_ULTRA_FAST,VK_TIMEOUT,0,1)==PRESENT_FAILED && lost && !strcmp(events,"MA"));
 }
 '''
         with tempfile.TemporaryDirectory() as directory:
@@ -54,13 +56,14 @@ int main(void) {
             c.write_text(code)
             cc = shutil.which('cc') or shutil.which('clang')
             if not cc: self.skipTest('a C compiler is required')
-            subprocess.run([cc, '-std=gnu11', str(c), '-o', str(c.with_suffix(''))], check=True)
+            subprocess.run([cc, '-std=gnu11', '-I', str(ANDROID), str(c), '-o', str(c.with_suffix(''))], check=True)
             subprocess.run([str(c.with_suffix(''))], check=True)
 
     def test_source_format_crop_and_history(self):
         src = (ANDROID / 'gfx_vk_vela.c').read_text()
         code = r'''
 #include <assert.h>
+#include "framegen.h"
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -72,13 +75,13 @@ enum { VK_FORMAT_UNDEFINED, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB, V
 enum { VK_IMAGE_LAYOUT_GENERAL=1, VK_IMAGE_ASPECT_COLOR_BIT=1, VK_IMAGE_USAGE_TRANSFER_SRC_BIT=1 };
 typedef struct { VkImage img; VkFormat fmt; int layout,samples,layers,d,aspect,usage; unsigned w,h; } vkimg_t;
 #define VKLOG(...) ((void)0)
-''' + csrc.between(src, 'typedef struct {', 'static _Atomic int available;') + r'''
-static _Atomic int available=1;
+''' + csrc.between(src, 'enum { VELA_RIFE_QUALITY', 'static _Atomic int available;') + r'''
+static _Atomic int available=(1<<FG_RIFE_ULTRA_FAST)|(1<<FG_RIFE_QUALITY);
 static uint64_t history_ticket;
 static VkOffset3D history_crop[2];
 static VkFormat history_fmt;
 static struct { VkImage image; VkImageView view; } midpoint={7,8};
-static int calls, pair, fail;
+static int calls, pair, fail, mode=FG_RIFE_ULTRA_FAST;
 static double fence_ms;
 static int power_on_calls, power_off_calls;
 static void vk_vela_power(int on) { if (on) ++power_on_calls; else ++power_off_calls; }
@@ -86,14 +89,15 @@ static double clock_ms(void) { return 0; }
 static void profile_frame(const vela_fg_output *out, double elapsed) { (void)out; (void)elapsed; }
 static VkFormat expected;
 static VkResult submit(VkCommandBuffer cb,VkFence fence) { (void)cb;(void)fence;return 0; }
-static int infer(const vela_fg_input *in,VkFormat fmt,VkResult (*submission)(VkCommandBuffer,VkFence),vela_fg_output *out) {
+static int infer(int id,const vela_fg_input *in,VkFormat fmt,VkResult (*submission)(VkCommandBuffer,VkFence),vela_fg_output *out) {
+    assert(id==(mode==FG_RIFE_QUALITY ? 2 : 4));
     assert(submission==submit && fmt==expected && in->source==3 && in->concurrent==0);
     assert(in->crop[0].y==5 && in->crop[1].y==55 && in->target.width==90 && in->target.height==50);
     calls++; pair=in->interpolate;
     if (pair) { out->image=in->midpoint; out->view=in->midpoint_view; }
     return !fail;
 }
-static __typeof__(&infer) interpolate_format=infer;
+static __typeof__(&infer) interpolate_model=infer;
 static int open_bridge(void) { assert(0); return 0; }
 static int output_size(VkExtent2D extent) { (void)extent;return 1; }
 ''' + csrc.between(src, 'void vk_vela_forget(', 'static int unpack(') + src[src.index('static int color32('):] + r'''
@@ -101,21 +105,21 @@ int main(void) {
     vkimg_t im={3,VK_FORMAT_A2B10G10R10_UNORM_PACK32,1,1,1,1,1,1,128,64};
     VkOffset3D crop[2]={{1,55,0},{91,5,1}};
     VkImage image=0; VkImageView view=0; expected=VK_FORMAT_R8G8B8A8_UNORM;
-    assert(vk_vela_frame(&im,expected,crop,1,1,&image,&view) && !pair && !image);
+    assert(vk_vela_frame(mode,&im,expected,crop,1,1,&image,&view) && !pair && !image);
     assert(power_on_calls == 0);
-    assert(vk_vela_frame(&im,expected,crop,2,1,&image,&view) && pair && image==7 && view==8);
+    assert(vk_vela_frame(mode,&im,expected,crop,2,1,&image,&view) && pair && image==7 && view==8);
     assert(power_on_calls == 1);
-    assert(vk_vela_frame(&im,expected,crop,4,1,&image,&view) && !pair && !image);
+    assert(vk_vela_frame(mode,&im,expected,crop,4,1,&image,&view) && !pair && !image);
     crop[0].x++; crop[1].x++;
-    assert(vk_vela_frame(&im,expected,crop,5,1,&image,&view) && !pair);
-    vk_vela_forget();
-    assert(vk_vela_frame(&im,expected,crop,6,1,&image,&view) && !pair);
+    assert(vk_vela_frame(mode,&im,expected,crop,5,1,&image,&view) && !pair);
+    vk_vela_forget(); mode=FG_RIFE_QUALITY;
+    assert(vk_vela_frame(mode,&im,expected,crop,6,1,&image,&view) && !pair);
     expected=VK_FORMAT_UNDEFINED;
-    assert(vk_vela_frame(&im,im.fmt,crop,7,1,&image,&view) && !pair);
+    assert(vk_vela_frame(mode,&im,im.fmt,crop,7,1,&image,&view) && !pair);
     im.usage=0;
-    assert(!vk_vela_frame(&im,im.fmt,crop,8,1,&image,&view) && calls==6 && !history_ticket);
+    assert(!vk_vela_frame(mode,&im,im.fmt,crop,8,1,&image,&view) && calls==6 && !history_ticket);
     im.usage=1; fail=1;
-    assert(!vk_vela_frame(&im,im.fmt,crop,9,1,&image,&view) && !available && !history_ticket);
+    assert(!vk_vela_frame(mode,&im,im.fmt,crop,9,1,&image,&view) && available==(1<<FG_RIFE_ULTRA_FAST) && !history_ticket);
     assert(power_off_calls == 1);
 }
 '''
@@ -125,5 +129,5 @@ int main(void) {
             c.write_text(code)
             cc = shutil.which('cc') or shutil.which('clang')
             if not cc: self.skipTest('a C compiler is required')
-            subprocess.run([cc, '-std=gnu11', str(c), '-o', str(out)], check=True)
+            subprocess.run([cc, '-std=gnu11', '-I', str(ANDROID), str(c), '-o', str(out)], check=True)
             subprocess.run([str(out)], check=True)

@@ -437,7 +437,12 @@ void vk_init(void) {
     }
     { void vk_dq_init(void); vk_dq_init(); }   // DM_VK_MT_REPLAY: the vkCmd* calls through the recorder thread (gfx_vk_dq.c)
     vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
-    if (vela && f12.bufferDeviceAddress && en.shaderStorageImageExtendedFormats) vk_vela_configure(p_vkGetInstanceProcAddr);
+    const VkSubgroupFeatureFlags rife_ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
+                                            VK_SUBGROUP_FEATURE_QUAD_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
+    if (vela && f12.bufferDeviceAddress && f12.shaderFloat16 && en.shaderInt16 &&
+        en.shaderStorageImageExtendedFormats && en.shaderStorageImageWriteWithoutFormat &&
+        (V.sg_stages & VK_SHADER_STAGE_COMPUTE_BIT) && (V.sg_ops & rife_ops) == rife_ops)
+        vk_vela_configure(p_vkGetInstanceProcAddr);
     size_t dn = pcache_load(); free(ex);
     VKLOG("%s, Vulkan %u.%u, driver %#x; timeline semaphores %s, BC %s, ASTC %s, geometry shaders %s, nullDescriptor %s, custom border colours %s, depth clip control %s, transform feedback %s; pipeline cache %zu bytes",
           V.props.deviceName, VK_API_VERSION_MAJOR(V.props.apiVersion), VK_API_VERSION_MINOR(V.props.apiVersion), V.props.driverVersion, V.has_timeline ? "yes" : "no (fences)",

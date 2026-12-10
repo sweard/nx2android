@@ -61,6 +61,11 @@ int main(int argc,char **argv) {
         int state=(1<<8)|(3<<10)|(DM_CHECKPOINT_IDLE<<OVM_CHECKPOINT_SHIFT);
         ov_canvas cv={pixels,w,0,0,w,h};ov_menu_panel(&cv,state,0,0);
         float r[4];ov_menu_view_rowrect((float[4]){0,0,w,h},1,r);
+        float fast[4], quality[4];
+        ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_RIFE_ULTRA_FAST,fast);
+        ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_RIFE_QUALITY,quality);
+        assert(cv_text_w(fg_rife_name(FG_RIFE_ULTRA_FAST),1)<=fast[2]);
+        assert(cv_text_w(fg_rife_name(FG_RIFE_QUALITY),1)<=quality[2]);
         // Compare the actual body label to a reference drawn at the intended scale in this language.
         uint8_t *expected=calloc((size_t)w*h,4);assert(expected);
         ov_canvas reference={expected,w,0,0,w,h};
@@ -163,7 +168,7 @@ static _Atomic int g_edit, g_sp_on, g_set_sharp, g_set_opacity = 60, g_set_fg_ta
 static void menu_display(int v) { atomic_store(&g_set_display, v); }
 static _Atomic int g_set_framegen;
 int dm_framegen_backend(void) { return atomic_load(&g_set_framegen); }
-int dm_framegen_modes(void) { return 7; }
+int dm_framegen_modes(void) { return (1 << FG_MODE_COUNT) - 1; }
 static int actions, last_action = -1;
 static void dm_overlay_redraw(void) {}
 static void dm_haptics_android_tap(void) {}
@@ -230,9 +235,18 @@ int main(void) {
         touch(AMOTION_EVENT_ACTION_MOVE,x,y-6.3f*rh,W,H);
         touch(AMOTION_EVENT_ACTION_UP,x,y-6.3f*rh,W,H);
         assert(atomic_load(&g_menu_scroll)==5*OVM_SCROLL_UNITS && actions==0); // no accidental export on swipe
+        int fg_row = ov_menu_body_row(1, 7);
+        assert(ov_menu_item(1,fg_row)==OVM_FRAMEGEN && ov_menu_scroll_rowrect(p,1,5,fg_row,r));
+        for (int choice=FG_RIFE_ULTRA_FAST; choice<=FG_RIFE_QUALITY; choice++) {
+            float box[4]; ov_menu_choice_rect(r,OVM_FRAMEGEN,choice,box);
+            x=box[0]+box[2]/2; y=box[1]+box[3]/2;
+            touch(AMOTION_EVENT_ACTION_DOWN,x,y,W,H); touch(AMOTION_EVENT_ACTION_UP,x,y,W,H);
+            assert(dm_framegen_backend()==choice);
+        }
         int goal_row = ov_menu_body_row(1, 8);
         assert(ov_menu_item(1,goal_row)==OVM_FG_TARGET && ov_menu_scroll_rowrect(p,1,5,goal_row,r));
-        x=r[0]+r[2]-r[3]*.15f-ov_menu_fg_choice_width(r)*.5f; y=r[1]+r[3]/2;
+        float goal_box[4]; ov_menu_choice_rect(r,OVM_FG_TARGET,2,goal_box);
+        x=goal_box[0]+goal_box[2]/2; y=goal_box[1]+goal_box[3]/2;
         touch(AMOTION_EVENT_ACTION_DOWN,x,y,W,H); touch(AMOTION_EVENT_ACTION_UP,x,y,W,H);
         assert(atomic_load(&g_set_fg_target)==0 && actions==0);
         atomic_store(&g_menu_hi,goal_row); menu_key(DM_BTN_LEFT);

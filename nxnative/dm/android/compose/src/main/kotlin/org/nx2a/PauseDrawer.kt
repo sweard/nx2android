@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -268,8 +269,9 @@ private fun SettingRow(
         MenuItem.FRAMEGEN -> {
             Column(Modifier.fillMaxWidth()) {
                 Text(label, style = MaterialTheme.typography.bodyLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(GameUi.tr("Off", "关闭"), "LSFG 2×", "NPU 2×").forEachIndexed { mode, text ->
+                val npuModes = if (value and (1 shl 6) != 0) listOf("RIFE Ultra Fast", "RIFE Quality") else listOf("NPU 2×")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf(GameUi.tr("Off", "关闭"), "LSFG 2×") + npuModes).forEachIndexed { mode, text ->
                         val selected = (value and 3) == mode
                         FilterChip(selected = selected, enabled = enabled && (value and (4 shl mode)) != 0,
                             onClick = { if (!selected) act(item, mode + 1) }, label = { Text(text) })

@@ -31,14 +31,19 @@ if ARGS.vela_stage:
         assets = stage / 'assets/debug/mergeDebugAssets/vela/fg'
     libraries = [libs / ('lib' + name + '.so') for name in
                  ('banana_vela', 'QnnHtp', 'QnnSystem', 'QnnHtpV81', 'QnnHtpV81Stub', 'QnnHtpV81Skel', 'QairtHtpV81Skel')]
-    models = [assets / name for name in ('mlfi_fused.bin', 'pack_mlfi_fused.spv', 'decode_mlfi_s1.spv',
-                                         'decode_mlfi_s3.spv', 'warp_mlfi.spv')]
+    graphs = {'rife415_lite_224x128_pyr_gs16_b23.bin': 'af7ba127bdb99ad3cd2c2ef9e8f3d7c4c5aa25534ff78838422f96dce12cb002',
+              'rife415_lite_288x160_pyr_gs16_b23.bin': '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'}
+    models = [assets / 'rife' / name for name in (*graphs, 'pack_rife.spv', 'decode_rife.spv', 'pack_mlfi_qrgb.spv',
+                                                  'decode_mlfi_s1.spv', 'warp_mlfi.spv')]
     for p in libraries + models:
         if not p.is_file() or not p.stat().st_size: _p.error(f'incomplete Vela stage: {p}')
-    if b'vela_interpolate_format\0' not in libraries[0].read_bytes():
-        _p.error('the Vela bridge must export vela_interpolate_format (window-format input)')
+    if b'vela_interpolate_model\0' not in libraries[0].read_bytes():
+        _p.error('the Vela bridge must export vela_interpolate_model for Package 40 RIFE')
+    for name, digest in graphs.items():
+        if hashlib.sha256((assets / 'rife' / name).read_bytes()).hexdigest() != digest:
+            _p.error(f'unexpected Vela Package 40 v81 graph: {name}')
     ARGS.extra_so.extend(map(str, libraries))
-    ARGS.asset.extend(f'vela/fg/{p.name}={p}' for p in models)
+    ARGS.asset.extend(f'vela/fg/rife/{p.name}={p}' for p in models)
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label
 if ARGS.activity != 'android.app.NativeActivity' and not (ARGS.dex or ARGS.compose_dir): _p.error('--activity requires --dex or --compose-dir')
 if ARGS.compose_dir and (ARGS.dex or not ARGS.compose_sdk or ARGS.activity not in ('org.nx2a.GameActivity', 'org.nx2a.ExternalActivity', 'org.nx2a.KeyboardExternalActivity')):

@@ -1,4 +1,4 @@
-// Vela MLFI 2x. The optional Android bridge owns its QNN context and inference buffers for one game process.
+// Vela Package 40 RIFE 2x. The optional Android bridge owns the selected graph and its inference buffers.
 #include "gfx_vk_vela.h"
 #include "gfx_vk_lsfg.h"
 #include <android/asset_manager.h>
@@ -16,7 +16,8 @@ extern pthread_mutex_t g_vk_queue_mu;
 extern AAssetManager *dm_front_assets(void);
 extern const char *dm_front_private_dir(void) __attribute__((weak));
 
-// BananaNative vela.h C ABI, limited to its format-aware interpolation entry point.
+// BananaNative vela.h C ABI. These model IDs are independent of our saved menu values.
+enum { VELA_RIFE_QUALITY = 2, VELA_RIFE_ULTRA_FAST = 4 };
 typedef struct {
     VkImage source;
     VkOffset3D crop[2];
@@ -36,27 +37,35 @@ typedef struct {
 
 static _Atomic int available;
 static PFN_vkGetInstanceProcAddr get_instance;
-static int (*interpolate_format)(const vela_fg_input *, VkFormat, VkResult (*)(VkCommandBuffer, VkFence), vela_fg_output *);
+static int (*interpolate_model)(int, const vela_fg_input *, VkFormat, VkResult (*)(VkCommandBuffer, VkFence), vela_fg_output *);
 static frame_image midpoint;
 static VkExtent2D size;
 static uint64_t history_ticket;
 static VkOffset3D history_crop[2];
 static VkFormat history_fmt;
-static const char *const files[] = {"mlfi_fused.bin", "pack_mlfi_fused.spv", "decode_mlfi_s1.spv",
-                                    "decode_mlfi_s3.spv", "warp_mlfi.spv"};
+static const char *const files[] = {"rife415_lite_224x128_pyr_gs16_b23.bin", "rife415_lite_288x160_pyr_gs16_b23.bin",
+                                    "pack_mlfi_qrgb.spv", "pack_rife.spv", "decode_mlfi_s1.spv", "decode_rife.spv", "warp_mlfi.spv"};
 
 int vk_vela_packaged(void) {
     char soc[PROP_VALUE_MAX] = "";
     __system_property_get("ro.soc.model", soc);
     if (strcasecmp(soc, "SM8850")) return 0;
     AAssetManager *manager = dm_front_assets();
-    AAsset *model = manager ? AAssetManager_open(manager, "vela/fg/mlfi_fused.bin", AASSET_MODE_UNKNOWN) : NULL;
-    if (!model) return 0;
-    AAsset_close(model);
+    if (!manager) return 0;
+    for (unsigned i = 0; i < sizeof files / sizeof *files; i++) {
+        char key[96];
+        snprintf(key, sizeof key, "vela/fg/rife/%s", files[i]);
+        AAsset *asset = AAssetManager_open(manager, key, AASSET_MODE_UNKNOWN);
+        if (!asset) return 0;
+        AAsset_close(asset);
+    }
     return 1;
 }
-void vk_vela_configure(PFN_vkGetInstanceProcAddr loader) { get_instance = loader; atomic_store(&available, 1); }
-int vk_vela_available(void) { return atomic_load(&available); }
+void vk_vela_configure(PFN_vkGetInstanceProcAddr loader) {
+    get_instance = loader;
+    atomic_store(&available, (1 << FG_RIFE_ULTRA_FAST) | (1 << FG_RIFE_QUALITY));
+}
+int vk_vela_modes(void) { return atomic_load(&available); }
 void vk_vela_forget(void) { history_ticket = 0; }
 int vk_vela_has_history(uint64_t ticket, VkFormat fmt, const VkOffset3D crop[2]) {
     return history_ticket && ticket == history_ticket + 1 && fmt == history_fmt && !memcmp(crop, history_crop, sizeof history_crop);
@@ -64,7 +73,7 @@ int vk_vela_has_history(uint64_t ticket, VkFormat fmt, const VkOffset3D crop[2])
 
 static int unpack(const char *dir, const char *name) {
     char key[96], path[PATH_MAX];
-    snprintf(key, sizeof key, "vela/fg/%s", name);
+    snprintf(key, sizeof key, "vela/fg/rife/%s", name);
     if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path) return 0;
     AAsset *asset = AAssetManager_open(dm_front_assets(), key, AASSET_MODE_STREAMING);
     if (!asset) return 0;
@@ -116,17 +125,22 @@ static int open_bridge(void) {
     typedef int (*init_fn)(VkInstance, VkPhysicalDevice, VkDevice, uint32_t, PFN_vkGetInstanceProcAddr,
                            PFN_vkGetDeviceProcAddr, const char *);
     const char *base = dm_front_private_dir ? dm_front_private_dir() : NULL;
-    char root[PATH_MAX], fg[PATH_MAX];
-    if (!base || snprintf(root, sizeof root, "%s/vela-mlfi", base) >= (int)sizeof root ||
-        snprintf(fg, sizeof fg, "%s/fg", root) >= (int)sizeof fg) return 0;
-    if ((mkdir(root, 0700) && errno != EEXIST) || (mkdir(fg, 0700) && errno != EEXIST)) return 0;
-    for (unsigned i = 0; i < sizeof files / sizeof *files; i++) if (!unpack(fg, files[i])) return 0;
+    char root[PATH_MAX], fg[PATH_MAX], rife[PATH_MAX];
+    if (!base || snprintf(root, sizeof root, "%s/vela", base) >= (int)sizeof root ||
+        snprintf(fg, sizeof fg, "%s/fg", root) >= (int)sizeof fg ||
+        snprintf(rife, sizeof rife, "%s/rife", fg) >= (int)sizeof rife) return 0;
+    if ((mkdir(root, 0700) && errno != EEXIST) || (mkdir(fg, 0700) && errno != EEXIST) ||
+        (mkdir(rife, 0700) && errno != EEXIST)) return 0;
+    for (unsigned i = 0; i < sizeof files / sizeof *files; i++) if (!unpack(rife, files[i])) return 0;
     void *lib = dlopen("libbanana_vela.so", RTLD_NOW | RTLD_LOCAL);
     if (!lib) { VKLOG("[RED] Vela bridge: %s", dlerror()); return 0; }
     init_fn init = (init_fn)dlsym(lib, "vela_init");
-    typeof(interpolate_format) interpolate = dlsym(lib, "vela_interpolate_format");
-    if (!interpolate || !init || !init(V.inst, V.pd, V.dev, V.qf, get_instance, bridge_proc, root)) return 0;
-    interpolate_format = interpolate;
+    typeof(interpolate_model) interpolate = dlsym(lib, "vela_interpolate_model");
+    if (!interpolate || !init || !init(V.inst, V.pd, V.dev, V.qf, get_instance, bridge_proc, root)) {
+        dlclose(lib);
+        return 0;
+    }
+    interpolate_model = interpolate;
     return 1;
 }
 
@@ -169,14 +183,17 @@ int vk_vela_accepts(const vkimg_t *im, VkFormat fmt) {
            im->samples == 1 && im->layers == 1 && im->d == 1 && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT &&
            (im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 }
-int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t ticket,
+int vk_vela_frame(int mode, vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t ticket,
                   int interpolate, VkImage *image, VkImageView *view) {
-    // Only NVN color windows are offered to MLFI. GL imports may lack transfer usage.
+    // Only NVN color windows are offered to RIFE. GL imports may lack transfer usage.
     int x = crop[0].x, x1 = crop[1].x, y = crop[0].y, y1 = crop[1].y;
     if (y > y1) { int tmp = y; y = y1; y1 = tmp; }
     if (!ticket || !vk_vela_accepts(im, fmt) || x < 0 || y < 0 || x1 <= x || y1 <= y ||
         (uint32_t)x1 > im->w || (uint32_t)y1 > im->h) { vk_vela_forget(); return 0; }
-    if (!interpolate_format && !open_bridge()) goto fail;
+    if (!interpolate_model && !open_bridge()) {
+        atomic_store(&available, 0);
+        goto fail;
+    }
     VkExtent2D extent = {(uint32_t)(x1 - x), (uint32_t)(y1 - y)};
     if (!output_size(extent)) goto fail;
     vela_fg_input input = {.source = im->img, .crop = {{x, y, 0}, {x1, y1, 1}}, .ticket = ticket,
@@ -186,13 +203,14 @@ int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t 
     if (input.interpolate) vk_vela_power(1);
     double begin = clock_ms();
     fence_ms = 0;
-    if (!interpolate_format(&input, fmt != im->fmt ? fmt : VK_FORMAT_UNDEFINED, submit, &out)) goto fail;
+    int model = mode == FG_RIFE_QUALITY ? VELA_RIFE_QUALITY : VELA_RIFE_ULTRA_FAST;
+    if (!interpolate_model(model, &input, fmt != im->fmt ? fmt : VK_FORMAT_UNDEFINED, submit, &out)) goto fail;
     profile_frame(&out, clock_ms() - begin);
-    static int reported;
-    if (out.image && !reported) {
-        VKLOG("[fg] Vela first midpoint %ux%u: pack %.2f ms, HTP queue %.2f ms, inference %.2f ms",
-              extent.width, extent.height, out.pack_ms, out.htp_queue_ms, out.htp_ms);
-        reported = 1;
+    static int reported_mode;
+    if (out.image && reported_mode != mode) {
+        VKLOG("[fg] Vela %s first midpoint %ux%u: pack %.2f ms, HTP queue %.2f ms, inference %.2f ms",
+              fg_rife_name(mode), extent.width, extent.height, out.pack_ms, out.htp_queue_ms, out.htp_ms);
+        reported_mode = mode;
     }
     history_ticket = ticket;
     history_fmt = fmt;
@@ -201,8 +219,8 @@ int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t 
     return 1;
 fail:
     vk_vela_power(0);
-    VKLOG("[RED] Vela MLFI could not prepare or submit a frame; resuming real frames");
-    atomic_store(&available, 0);
+    VKLOG("[RED] Vela %s could not prepare or submit a frame; resuming real frames", fg_rife_name(mode));
+    atomic_fetch_and(&available, ~(1 << mode));
     vk_vela_forget();
     return 0;
 }

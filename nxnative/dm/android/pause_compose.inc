@@ -109,7 +109,8 @@ JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readStateV2(JNIEnv *env, job
 // Kept separate from readState so installed drawers still see their original LSFG switch.
 JNIEXPORT jint JNICALL Java_org_nx2a_PauseMenu_framegenOptions(JNIEnv *env, jobject self) {
     (void)env; (void)self;
-    return (dm_framegen_modes() << 2) | dm_framegen_backend();
+    // Bit 6 identifies the two RIFE choices even when neither model is available.
+    return (1 << 6) | (dm_framegen_modes() << 2) | dm_framegen_backend();
 }
 
 JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_exportName(JNIEnv *env, jobject self) {
@@ -169,7 +170,7 @@ static void pause_apply(int index, int value) {
     const int tab = atomic_load(&g_drawer_tab);
     for (int row = 1; row < OVM_ROWS - 1; row++) {
         if (item != ov_menu_item(tab, row)) continue;
-        if (item == OVM_FRAMEGEN && value >= 1 && value <= 3) { menu_set_backend(value - 1); return; }
+        if (item == OVM_FRAMEGEN && value >= 1 && value <= FG_MODE_COUNT) { menu_set_backend(value - 1); return; }
         if (pause_value(item) < 0) continue;
         switch (item) {
         case OVM_FRAMEGEN: menu_set_backend(dm_framegen_backend() == FG_LSFG ? FG_OFF : FG_LSFG); break;

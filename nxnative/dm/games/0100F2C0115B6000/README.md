@@ -41,11 +41,12 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 |---|---|---|---|---|---|
 | Lenovo Legion Y700 TB322FC (Snapdragon 8 Elite, Adreno 830, Android 16) | Adreno 830 | Turnip | 1.4.3 (v720896) | `v0.3.0` | experimental |
 | OPPO Find X9 Ultra (SM8850, Android 17) | Adreno 840 | Turnip Mesa 27.0.0-devel `2648b2059f` | 1.4.3 (v720896) | Local Vela prototype on `c939a66f` | Emergency Shelter, docked, 60 FPS limit. Over 60 seconds per backend in the same view, optimized Vela averaged 29.4 real / 58.9 total FPS on display. LSFG averaged 29.4 real / 58.9 total FPS. |
+| OPPO Find X9 Ultra (SM8850, Android 17) | Adreno 840 | Turnip Mesa 26.3.0-devel `9c7e022677` | 1.4.3 (v720896) | Local Vela v0.25.1 (Package 40) build on `31799d58` | In-place update of the release APK. In the same fixed Emergency Shelter view at 90 Hz (docked, SGSR, 50% sharpness), Ultra Fast averaged 43.6 real / 87.0 total FPS on display and Quality averaged 44.2 / 88.0 over 30 seconds each. Mean QNN graph execution per generated frame was 2.79 ms and 4.07 ms, respectively. |
 
 ## Options
 
 - Smoothest with a Turnip Vulkan driver.
-- The Game tab offers Super resolution and Sharpness. LSFG frame generation requires a compatible Lossless.dll. X9U builds packaged with the optional Vela provider also offer NPU 2×. In the docked Emergency Shelter test both backends generated 1920×1080 frames, which SGSR scaled to 2560×1440 at 50% sharpness.
+- The Game tab offers Super resolution and Sharpness. LSFG frame generation requires a compatible Lossless.dll. X9U builds packaged with the optional Vela provider offer **RIFE Ultra Fast** and **RIFE Quality** for NPU 2×. In the earlier docked Emergency Shelter test, MLFI and LSFG both generated 1920×1080 frames, which SGSR scaled to 2560×1440 at 50% sharpness.
 
 ## Quirks and known issues
 
