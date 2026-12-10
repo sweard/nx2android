@@ -1,0 +1,37 @@
+README.md
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 48-85
+docs/PORT_CHECKLIST.md
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 78
+nxnative/dm/games/0100B04011742000/android.tsv
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 8-15
+nxnative/dm/games/0100E7A019246000/android.tsv
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 3-15,19-20
+nxnative/dm/games/0100E7A019246000/game.tsv
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 25-33
+nxnative/dm/games/0100E7A019246000/patches.py
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 1-15
+nxnative/dm/android/gfx_vk_core.c
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 2168-2171
+nxnative/dm/games/0100B04011742000/README.md
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 23,29,38-39
+nxnative/dm/games/0100E7A019246000/README.md
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 1-37
+nxnative/dm/settings.tsv
+  s_2d1fd9f7ce4f0a::t_801bc0698f8480 315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "53712555a04c29f79589316d5643776ed29adeef",
+  "prompts": {},
+  "sessions": {
+    "s_2d1fd9f7ce4f0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25eef-b4df-7450-ad37-75c12a82acb2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
