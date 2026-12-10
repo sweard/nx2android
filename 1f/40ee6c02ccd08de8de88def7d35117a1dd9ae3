@@ -1,0 +1,75 @@
+README.md
+  s_2d1fd9f7ce4f0a::t_950efb2b05aeff 14,115
+  s_2d1fd9f7ce4f0a::t_9d64ca37d595d0 13
+nxnative/dm/android/pause_compose.inc
+  s_2d1fd9f7ce4f0a::t_89ff1c4c7f137b 112-113,173
+nxnative/dm/android/gfx_vk_vela.c
+  s_2d1fd9f7ce4f0a::t_8b32787f67be18 1,19-20,40,46-47,54-61,64-68,76,128-134,138-143,186,188,193-196,206-207,209-213,222-223
+nxnative/dm/android/gfx_vk_present.c
+  s_2d1fd9f7ce4f0a::t_2910ca26a66077 1800
+  s_2af222bbf096d8::t_57bdfc4421939f 674,677-678,680,1802,1820,1831,2055,2083,2118,2145
+  s_2af222bbf096d8::t_195a9799dc8a8c 576,634,637-639,641,643,681-691
+nxnative/dm/games/0100F2C0115B6000/README.md
+  s_2d1fd9f7ce4f0a::t_c325a0167731ed 44
+  s_2d1fd9f7ce4f0a::t_9d64ca37d595d0 49
+nxnative/dm/android/gfx_vk_vela.h
+  s_2d1fd9f7ce4f0a::t_76eb54a0e0dbaf 4,8,13
+tests/test_overlay_layout.py
+  s_2d1fd9f7ce4f0a::t_2910ca26a66077 154-155
+  s_2af222bbf096d8::t_dd3149e20d0de9 148-149
+  s_2af222bbf096d8::t_7e57bd4068ae4f 150-153,156
+tests/test_overlay_visibility.py
+  s_2af222bbf096d8::t_dd3149e20d0de9 60,744-745,748-749
+nxnative/dm/android/framegen.h
+  s_2d1fd9f7ce4f0a::t_76eb54a0e0dbaf 1-6
+tests/test_menu_scroll.py
+  s_2d1fd9f7ce4f0a::t_c39608f4b5dfc2 171,238-240,243-245
+  s_2af222bbf096d8::t_eb94a304ca1f22 64-68,241-242,248-249
+tests/test_vk_vela.py
+  s_2af222bbf096d8::t_dd3149e20d0de9 1,18,22,45-46,48-51,59,66,78-79,84,92-93,100,108,110,112,114-116,118,120,122,132
+nxnative/dm/android/front_android.c
+  s_2af222bbf096d8::t_57bdfc4421939f 228,291,293,871,874,955,961-962
+  s_2d1fd9f7ce4f0a::t_2910ca26a66077 872,1046,1076
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_2d1fd9f7ce4f0a::t_89ff1c4c7f137b 13,272-274
+nxnative/dm/android/gfx_vk_core.c
+  s_2d1fd9f7ce4f0a::t_985cdc4d91312f 440-445
+porter/cli.py
+  s_2d1fd9f7ce4f0a::t_985cdc4d91312f 29
+docs/DEVELOPMENT_GUIDE.md
+  s_2d1fd9f7ce4f0a::t_9d64ca37d595d0 452,456
+tests/test_vk_present_timing.py
+  s_2af222bbf096d8::t_dd3149e20d0de9 99,103,191,193-195,293
+nxnative/dm/android/apk/mkapk.py
+  s_2d1fd9f7ce4f0a::t_985cdc4d91312f 34-37,40-44,46
+docs/ARCHITECTURE.md
+  s_2d1fd9f7ce4f0a::t_9d64ca37d595d0 543
+nxnative/dm/android/overlay_layout.h
+  s_2d1fd9f7ce4f0a::t_76eb54a0e0dbaf 7,342,348-349,424,440
+  s_2d1fd9f7ce4f0a::t_2910ca26a66077 441
+  s_2af222bbf096d8::t_5b287954773c69 425-439,442-448
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1f40ee6c02ccd08de8de88def7d35117a1dd9ae3",
+  "prompts": {},
+  "sessions": {
+    "s_2af222bbf096d8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25eef-b4df-7450-ad37-75c12a82acb2",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_2d1fd9f7ce4f0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25eef-b4df-7450-ad37-75c12a82acb2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
