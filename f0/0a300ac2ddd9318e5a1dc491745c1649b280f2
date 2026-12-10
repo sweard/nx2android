@@ -1,0 +1,60 @@
+tests/test_build_edge_config.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 37,51,103,110-111,164
+tests/test_launcher_settings.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 90
+tests/test_launcher_launch.py
+  s_43dd6b0ac24b6c::t_f5cf4ca5a10cc4 37
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 35-36,38-39,121,147,157,192,194,225,234,254,265,284
+tests/test_config_write.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 31
+tests/test_launcher_ui.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 1163
+packaging/arm-linux/build_appimage.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 287
+tests/test_launcher_steam.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 110-111
+tests/test_launcher_library.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 104
+tests/test_launcher_configs.py
+  s_2093076b38bf23::t_d1dae48228e63c 417
+launcher/saves.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 164-165
+tests/cc_cache.py
+  s_2093076b38bf23::t_d1dae48228e63c 51-53
+tests/test_menu_settings.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 30
+tests/test_launcher_packaging.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 439
+tests/test_launcher_saves.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 89-92
+tests/test_launcher_runner.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 36-38,144,224
+tests/test_overlay_visibility.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 40-43
+tests/test_pack_profile.py
+  s_43dd6b0ac24b6c::t_981c5a891cbb12 122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f00a300ac2ddd9318e5a1dc491745c1649b280f2",
+  "prompts": {},
+  "sessions": {
+    "s_2093076b38bf23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_43dd6b0ac24b6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
