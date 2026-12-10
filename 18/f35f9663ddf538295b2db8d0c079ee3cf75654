@@ -1,0 +1,31 @@
+tests/test_vk_vela.py
+  s_2093076b38bf23::t_ca791ac5bfded7 15,46,51,92,99,165
+tests/cc_cache.py
+  s_43dd6b0ac24b6c::t_3155cea35e8e93 51-53
+tests/test_vk_present_timing.py
+  s_2093076b38bf23::t_ca791ac5bfded7 19,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "18f35f9663ddf538295b2db8d0c079ee3cf75654",
+  "prompts": {},
+  "sessions": {
+    "s_2093076b38bf23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_43dd6b0ac24b6c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a25a61-2adf-7843-9d3c-5b0793c462ab",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
