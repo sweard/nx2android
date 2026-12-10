@@ -2027,6 +2027,9 @@ static int romfs_readable(ANativeActivity *act, int sdk) {   // 0: the game cann
 }
 static void start_game(ANativeActivity *act) {
     settings_load(NULL);
+    // ColorOS can choose the window's refresh rate before the first Vulkan present.
+    int hz = dm_framegen_target();
+    if (hz > 0) dm_fps_window_mode(hz);
     dm_haptics_android_start(act, atomic_load(&g_set_rumble)); dm_lan_android_start(act);
     pthread_t t;
     { pthread_t w; if (!pthread_create(&w, NULL, pad_watch, act->vm)) pthread_detach(w); }

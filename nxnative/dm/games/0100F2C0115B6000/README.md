@@ -32,6 +32,7 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 ## Frame rate
 
 - 30 fps, 60 in caves and shrines.
+- On the X9U at 90 Hz, the `x9u` export preset records Vulkan commands on a separate thread. In the Emergency Shelter (1.4.3, docked 1080p, SGSR, fixed camera, 30 seconds per backend), NPU 2× went from 39.45 to 44.99 real frames/s entering the presenter and from 78.88 to 88.31 frames/s on screen. LSFG 2× went from 38.83 to 42.56 real frames/s and from 77.63 to 84.31 frames/s on screen. With the same 45 FPS game step and interpolation bypassed, the original settings delivered 44.74 frames/s on screen.
 - X9U Emergency Shelter, 320×180 Vela graph, 1920×1080 window, SGSR to 2560×1440 and 50% sharpness. Three 60-second samples from in-game display feedback averaged 40.3 FPS with the original NPU path, 50.7 FPS with an adaptive HTP performance request, and 58.9 FPS after also starting inference before swapchain acquisition. QNN graph execution averaged 13.42, 4.92 and 4.94 ms per generated midpoint, respectively. The final GPU fence wait averaged 3.16 ms and includes queued work on the graphics queue.
 
 ## Tested devices
