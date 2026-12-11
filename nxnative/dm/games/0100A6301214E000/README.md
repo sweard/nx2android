@@ -28,6 +28,7 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 | Device | GPU | Vulkan driver | Game version | nx2android | Result |
 |---|---|---|---|---|---|
 | AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13) | Adreno 740 | Turnip | 2.0.0 (v327680) | `v0.4.0` | playable |
+| OPPO Find X9 Ultra (PMA110, Android 17) | Adreno 840 | Turnip Mesa 27.0.0-devel (`2648b2059f`) | 2.0.0 (v327680) | `3acb5a8c` with the RIFE capture fix | Opening sequence, docked with SGSR at 25%. RIFE Ultra Fast and Quality both produced 1920×1080 midpoints with stable brightness. |
 
 Tested on the AYN Thor (Adreno 740) with a Turnip Vulkan driver; Qualcomm's own driver mis-draws Engage Attacks (#122).
 

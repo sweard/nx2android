@@ -4,6 +4,8 @@
 # On Qualcomm's own driver (512.676.53) an Engage Attack scene draws as white/black silhouettes (#122); a Turnip driver draws it right.
 # Tested 2026-11-11 on the AYN Thor with Turnip 27.0.0-R2: the map, menus, battles and an Engage Attack with Marth; 60 fps (a few steps to 40), 0 dropped frames,
 # footprint 1.1-1.4 GB, 0 audio underruns, no red log line.
+# Tested 2026-12-11 on the X9 Ultra with Turnip 2648b2059f in the opening sequence (docked, SGSR 25%).
+# In 17-second recordings the old RIFE Quality host showed 206 dark flashes. With the capture fix, both RIFE modes and the original showed zero.
 status	playable
 tested	v327680 AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13)
 package	org.nx2a.t0100a6301214e000
