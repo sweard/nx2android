@@ -26,8 +26,9 @@ HARNESS = r'''
 #include <string.h>
 #include "nvn_deswizzle.h"
 
-typedef struct { nvn_texdesc d; uint8_t *mem; } tex_t;   // the fields write_region_bl reads
+typedef struct { nvn_texdesc d; uint8_t *mem; nvn_texlayout L; } tex_t;   // the fields write_region_bl reads
 typedef struct { int xoffset, yoffset, zoffset, width, height, depth; } NVNcopyRegion;
+static void dm_guest_write_prepare(void *addr, size_t len) { (void)addr; (void)len; }
 @WRITE_REGION_BL@
 static uint32_t seed;
 static uint32_t rnd(void) { seed = seed * 1664525u + 1013904223u; return seed >> 8; }
@@ -80,7 +81,7 @@ static void geometry(int n) {
         free(lin); free(back);
     }
     if (target == 1 && bw == 1 && bh == 1) {   // This region fixture uses uncompressed 2D texel coordinates.
-        tex_t t = { d, st };
+        tex_t t = { d, st, L };
         for (int k = 0; k < 8; k++) {
             unsigned l = rnd() % d.levels, layer = rnd() % L.layers;
             uint32_t rb, rows, sl, gbpb; uint64_t base; unsigned th, td;
@@ -94,7 +95,7 @@ static void geometry(int n) {
             uint8_t *src = malloc(row * ht); assert(src);
             for (size_t i = 0; i < row * ht; i++) src[i] = (uint8_t)rnd();
             NVNcopyRegion r = { (int)x0, (int)y0, 0, (int)wt, (int)ht, 1 };
-            if (write_region_bl(&t, l, layer, &r, src, row, bw, bh, bpb)) FAIL("geometry %d: write_region_bl refused", n);
+            if (write_region_bl(&t, l, layer, 0, &r, src, row, bw, bh, bpb)) FAIL("geometry %d: write_region_bl refused", n);
             uint32_t lb = nvn_tex_level_gobs(&d, l) * 64; if (lb < rb) lb = rb;
             for (uint32_t y = 0; y < ht; y++) for (uint32_t x = 0; x < wb; x++)
                 want[base + nvn_bl_offset(x0 * (uint32_t)bpb + x, y0 + y, 0, lb, rows, th, td)] = src[(size_t)y * row + x];

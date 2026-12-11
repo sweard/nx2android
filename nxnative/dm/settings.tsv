@@ -183,6 +183,7 @@ DM_NVN_VCONV_CPU	str		debug,ios	?	nvn_mtl.m
 DM_NVN_VCONV_RANGE	bool		debug,ios	?	nvn_mtl.m	
 DM_NVN_VIEWPORT_CALLER	str		debug	live	hle_nvn.c	WxH: the same call chain for nvnCommandBufferSetViewports at that width and height, to find which pass draws at a (dynamically scaled) size; re-read every 4096 calls
 DM_NVN_VLOG	str		debug	?	hle_nvn.c	
+DM_NVN_WT_SUBREGION	bool	1	profile	live	gfx_vk_tex.c	Stage clean block-linear WriteTexels rectangles directly into Vulkan uploads. Set to 0 for the previous upload policy.
 DM_NVN_XV	str		debug,ios	?	nvn_mtl.m	
 DM_NVN_ZBLOCK	str		debug,ios	?	nvn_mtl.m	DM_NVN_ZBLOCK=<folder>: also the raw storage of the first such texture of each format and size (up to 16), zb_<serial>.bin (unmapped pages as 0)
 DM_NVN_ZSKIP	str		debug,ios	?	nvn_mtl.m	

@@ -2983,22 +2983,31 @@ NVN(nvnCommandBufferDownsampleTextureView, void, NVNcommandBuffer *c, const NVNt
 
 // CPU texture write (NVN WriteTexels): texture storage lives in pool memory in Tegra block-linear layout; decode the whole level → patch the region → re-encode.
 // Write protection is lifted and the range marked dirty first, so the replay layer re-uploads it the next time it is used
-// Non-3D textures: only the bytes inside the region are written, by block-linear address, without decoding the whole level. Metroid Dread's minimap (main+0x160e80) calls WriteTexels once per texel (a 1×1 region);
+// Only the bytes inside the region are written, by block-linear address, without decoding the whole level. Metroid Dread's minimap (main+0x160e80) calls WriteTexels once per texel (a 1×1 region);
 // previously every call decoded, patched and re-encoded the whole level, and after a few minutes the main thread spent whole frames there (frames stopped from 175 s). Returns −1 when the region is out of range or the format unsupported, falling back to the whole-level path
-static int write_region_bl(const tex_t *t, unsigned level, unsigned layer, const NVNcopyRegion *r, const uint8_t *src, size_t row, int bw, int bh, int bpb) {
+static int write_region_bl(const tex_t *t, unsigned level, unsigned layer, unsigned slice, const NVNcopyRegion *r, const uint8_t *src, size_t row, int bw, int bh, int bpb) {
     uint32_t row_bytes, rows, slices, gbpb; uint64_t base; unsigned th, td;
     if (nvn_deswizzle_geom(&t->d, level, layer, &row_bytes, &rows, &slices, &base, &th, &td, &gbpb) || (int)gbpb != bpb || r->xoffset < 0 || r->yoffset < 0) return -1;
     uint32_t x0 = (uint32_t)(r->xoffset / bw) * (uint32_t)bpb, y0 = (uint32_t)(r->yoffset / bh);
     size_t wb = (size_t)((r->width + bw - 1) / bw) * (size_t)bpb, hb = (size_t)((r->height + bh - 1) / bh);
-    if (x0 + wb > row_bytes || y0 + hb > rows) return -1;
+    if (!wb || !hb || x0 + wb > row_bytes || y0 + hb > rows || slice >= slices) return -1;
     uint32_t lb = nvn_tex_level_gobs(&t->d, level) * 64; if (lb < row_bytes) lb = row_bytes;   // the row as laid out (padded in a sparse texture's tiled levels)
+    // Within a slice the block-linear address increases along either axis. Prepare only
+    // the enclosing byte span. Tiny atlas writes otherwise dirty an entire mip level.
+    uint64_t first = base + nvn_bl_offset(x0, y0, slice, lb, rows, th, td);
+    uint64_t last = base + nvn_bl_offset(x0 + wb - 1, y0 + hb - 1, slice, lb, rows, th, td);
+    if (last >= t->L.size || first > last) return -1;
+#ifdef __ANDROID__
+    vk_tex_stage_region(t, level, layer, slice, r, src, row, first, last, lb, rows, th, td);
+#endif
+    dm_guest_write_prepare(t->mem + first, last - first + 1);
     static int fast = -1; if (fast < 0) { const char *e = getenv("DM_MOVIE_FAST"); fast = e && !strcmp(e, "1"); }
     if (fast && x0 % 64 == 0 && wb % 64 == 0) {   // whole GOB columns (a movie's 1080p frame): one address per row, the next GOB column one block further on, and a GOB row's four
         // 16-byte runs at 0, 32, 256 and 288 (gob_off, nvn_deswizzle.c). Address by address it took 5 ms per 1080p frame on an Odin 2's mid cores at their Standard-mode clock.
         // Only under DM_MOVIE_FAST=1 (MMBN Legacy Collection Vol. 1's profile)
         size_t blk = (size_t)512 << (th + td);
         for (size_t y = 0; y < hb; y++) {
-            uint8_t *d = t->mem + base + nvn_bl_offset(x0, y0 + (uint32_t)y, 0, lb, rows, th, td); const uint8_t *s = src + y * row;
+            uint8_t *d = t->mem + base + nvn_bl_offset(x0, y0 + (uint32_t)y, slice, lb, rows, th, td); const uint8_t *s = src + y * row;
             for (size_t x = 0; x < wb; x += 64, d += blk, s += 64) { memcpy(d, s, 16); memcpy(d + 32, s + 16, 16); memcpy(d + 256, s + 32, 16); memcpy(d + 288, s + 48, 16); }
         }
         return 0;
@@ -3006,13 +3015,11 @@ static int write_region_bl(const tex_t *t, unsigned level, unsigned layer, const
     for (size_t y = 0; y < hb; y++)
         for (size_t x = 0; x < wb;) {   // 16-byte runs are contiguous within a GOB
             uint32_t bx = x0 + (uint32_t)x; size_t n = 16 - bx % 16; if (n > wb - x) n = wb - x;
-            memcpy(t->mem + base + nvn_bl_offset(bx, y0 + (uint32_t)y, 0, lb, rows, th, td), src + y * row + x, n); x += n;
+            memcpy(t->mem + base + nvn_bl_offset(bx, y0 + (uint32_t)y, slice, lb, rows, th, td), src + y * row + x, n); x += n;
         }
     return 0;
 }
-// Only the level and layers the region writes are made writable and stamped as written, not the whole storage: Vulkan's upload of a written texture takes only
-// the levels and layers whose pages were written since (gfx_vk_tex.c pkg_upload_). NieR:Automata writes regions of 512x512 arrays of 16 and 32 MB about 70
-// times a frame, and every call marked the whole array written: the replay deswizzled and uploaded all of it again, 8 to 33 MB a frame (2.8 to 12.8 ms)
+// The fallback swizzles whole slices and prepares each one it may write.
 static void prepare_region(const tex_t *t, unsigned level, unsigned layer0, int nz) {
     for (int z = 0; z < nz; z++) {
         uint64_t off, len;
@@ -3026,11 +3033,13 @@ static void write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r
     if (!bpb) { ONCE_LOG("[RED] WriteTexels: unknown format %#x", t->d.format); return; }
     unsigned level = v && v->set_levels ? (unsigned)v->base_level : 0, layer0 = v && v->set_layers ? (unsigned)v->min_layer : 0;
     int is3d = t->d.target == NVN_TEXTURE_TARGET_3D, nz = r->depth ? r->depth : 1;
-    if (!is3d) {
+    if (nz > 0 && r->width > 0 && r->height > 0 && r->zoffset >= 0) {
         size_t wb0 = (size_t)((r->width + bw - 1) / bw) * bpb, row0 = row ? row : wb0, img0 = img ? img : row0 * (size_t)((r->height + bh - 1) / bh);
-        prepare_region(t, level, layer0 + (unsigned)r->zoffset, nz);
         int ok = 1;
-        for (int z = 0; z < nz && ok; z++) ok = !write_region_bl(t, level, layer0 + (unsigned)(r->zoffset + z), r, src + (size_t)z * img0, row0, bw, bh, bpb);
+        for (int z = 0; z < nz && ok; z++) {
+            unsigned index = (unsigned)r->zoffset + (unsigned)z;
+            ok = !write_region_bl(t, level, is3d ? 0 : layer0 + index, is3d ? index : 0, r, src + (size_t)z * img0, row0, bw, bh, bpb);
+        }
         if (ok) { mtl_tex_cpu_written(t); return; }
     }
     uint32_t lw = t->d.width >> level ? t->d.width >> level : 1, lh = t->d.height >> level ? t->d.height >> level : 1, lz = is3d ? (t->d.depth >> level ? t->d.depth >> level : 1) : 1;
@@ -3039,7 +3048,7 @@ static void write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r
     if (!row) row = wb;
     if (!img) img = row * hb;
     uint8_t *lin = malloc(lp * lr * lz); if (!lin) die("WriteTexels allocation failed");
-    dm_guest_write_prepare(t->mem, t->L.size);
+    prepare_region(t, level, is3d ? 0 : layer0 + (unsigned)r->zoffset, is3d ? 1 : nz);
     // when the region is exactly the whole level (2D) every texel is overwritten, so the old content need not be decoded first (movies write whole frames; saves one deswizzle per 1080p frame)
     int whole = !is3d && !r->xoffset && !r->yoffset && (uint32_t)r->width == lw && (uint32_t)r->height == lh;
     for (int z = 0; z < nz; z++) {

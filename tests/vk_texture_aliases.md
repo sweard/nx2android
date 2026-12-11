@@ -21,4 +21,13 @@ The script only builds. On an authorized device, copy `texture-aliases` and `sha
 
 `NX2A_ALIAS_PACKAGED=1` separately checks actual `SetPackagedTextureData` without a layout: same-format plain and packaged objects share an image in both creation/lookup orders, while the other packaged format remains separate. Each case uses separate storage and both linear/sRGB format orders run.
 
+`NX2A_WRITE_TEXELS=1` runs two overlapping 8×8 RGBA8 writes on a resident
+512×512 texture. The fixture runs both settings of `DM_NVN_WT_SUBREGION`,
+checks the uploaded bytes (1 MiB and 512 bytes respectively), and compares
+all 262,144 pixels read back from Vulkan against the expected image each time.
+After the staged upload, a second texture over the same storage clears the image
+on the GPU. A dirty mark with identical guest bytes must preserve the clear and
+upload zero bytes. Changing one texel through the alias must restore the full
+guest image. Both steps check every pixel.
+
 Each ordinary invocation checks 4,096 pixels: eight source format pairs, both first-writer orders, four alternating clear/sample phases and 64 pixels per phase. Both directions must preserve the donor's sRGB transfer function and X-format alpha=1 behavior while reusing cached views. A control without family sharing fails the first sample (zero instead of 13). Device runs are separate qualification: the host command tests and a successful build do not establish Android GPU or commercial-game behavior. Current run evidence belongs in the PR discussion. Physical-tablet checks of the sRGB window path and sRGB multisample targets remain required before merge.

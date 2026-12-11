@@ -116,6 +116,8 @@ void mtl_set_origin_lower_left(int on) { (void)on; }
 void mtl_tex_init(const tex_t *t) { (void)t; }
 void mtl_tex_release(tex_t *t) { (void)t; }
 void mtl_tex_cpu_written(const tex_t *t) { (void)t; }
+void vk_tex_stage_region(const tex_t *t, unsigned level, unsigned layer, unsigned slice, const NVNcopyRegion *r,
+                         const uint8_t *src, size_t row, uint64_t first, uint64_t last, uint32_t pitch, uint32_t rows, unsigned th, unsigned td) {}
 void mtl_reg_tex(int tid, const tex_t *t, const view_t *v) { (void)tid; (void)t; (void)v; }
 void mtl_reg_samp(int sid, const samp_par *sp) { (void)sid; (void)sp; }
 void mtl_set_tex_pool_n(int n) { (void)n; }

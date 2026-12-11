@@ -13,10 +13,7 @@
 #include "../gfx/tex/nvn_bc.h"
 #include "nx2a_zstd.h"
 
-int nvn_dirty_since_span(const void *span, const void *addr, size_t len, uint64_t stamp);
-const void *nvn_dirty_span(const void *addr, size_t len);
-void nvn_dirty_protect(const void *addr, size_t len); void nvn_dirty_release(const void *addr, size_t len); uint64_t nvn_dirty_released(void); int nvn_dirty_runs(void);
-uint64_t nvn_dirty_now(void);
+#include "nvn_dirty.h"
 
 // ---------------- formats ----------------
 enum { K_NONE, K_FLOAT, K_INT, K_SINT };
@@ -370,11 +367,17 @@ int nvn_sparse_since(const void *pool, uint64_t a, uint64_t n, uint64_t gen, uin
 static int sparse_tex(const tex_t *t) { return t->pool && nvn_sparse_pool(t->pool); }
 uint64_t g_pkg_n, g_pkg_bytes, g_pkg_ns;   // packaged texture uploads: count, bytes, CPU time (the replay's per-frame line)
 static uint64_t g_pkg_raced;   // uploads during which the game wrote the texture (vk_tex_sweep's line)
+#include "gfx_vk_tex_regions.inc"
+
 static size_t pkg_upload_(vkimg_t *im, const tex_t *t, const vkfmt_t *f, int track_writes, const uint64_t *since);
 // since: only the levels and layers with a page written after that stamp (an upload again of an image that holds every earlier one), or NULL for all of them
 static void pkg_upload(vkimg_t *im, const tex_t *t, const vkfmt_t *f, int track_writes, const uint64_t *since) {
     struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
     size_t n = pkg_upload_(im, t, f, track_writes, since);
+    int eligible = n && track_writes && im->pkg_span && !im->pkg_sparse && !im->gpu_w && !f->dec &&
+                   im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->samples == VK_SAMPLE_COUNT_1_BIT &&
+                   !(t->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET));
+    wt_uploaded(t, im, eligible);
     clock_gettime(CLOCK_MONOTONIC, &b); g_pkg_ns += (uint64_t)((b.tv_sec - a.tv_sec) * 1000000000ll + (b.tv_nsec - a.tv_nsec)); g_pkg_n++; g_pkg_bytes += n;
 }
 // → the bytes of guest storage taken: all of it, or the levels and layers written since
@@ -383,6 +386,14 @@ static size_t pkg_upload_(vkimg_t *im, const tex_t *t, const vkfmt_t *f, int tra
         VKLOG("upload: serial %llu %ux%ux%u nvn format %#x (vk %d) target %d levels %u layers %u flags %#x stride %u size %llu mem %p, tileH*100+pkg_block_h %d%s",
               (unsigned long long)t->serial, t->d.width, t->d.height, t->d.depth, t->d.format, f->vk, t->d.target, im->levels, im->layers, t->d.flags, t->d.stride, (unsigned long long)t->L.size,
               (const void *)t->mem, (int)t->L.tileH * 100 + t->d.pkg_block_h, im->packaged > 1 ? " (again)" : ""); } }
+    uint64_t previous = im->pkg_stamp;
+    if (im->pkg_page_hashes && (im->pkg_mem != t->mem || im->pkg_len != t->L.size)) {
+        free(im->pkg_page_hashes); im->pkg_page_hashes = NULL;
+    }
+    int can_stage = track_writes && im->pkg_span && !im->pkg_released && !im->gpu_w &&
+                    im->pkg_mem == t->mem && im->pkg_len == t->L.size && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT &&
+                    im->samples == VK_SAMPLE_COUNT_1_BIT && !f->dec && !sparse_tex(t) && t->L.layers == im->layers &&
+                    !(t->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET));
     if (track_writes && im->packaged < 100) im->packaged++;
     VkCommandBuffer cb = vk_upload_cmd();
     if (im->layout != VK_IMAGE_LAYOUT_GENERAL) vk_tex_prepare(cb, im);
@@ -412,8 +423,23 @@ static size_t pkg_upload_(vkimg_t *im, const tex_t *t, const vkfmt_t *f, int tra
         nvn_dirty_protect(t->mem, t->L.size);
         im->pkg_stamp = s0; im->pkg_span = nvn_dirty_span(t->mem, t->L.size); im->pkg_seen = im->pkg_stamp;
         im->pkg_mem = t->mem; im->pkg_len = t->L.size; im->pkg_released = 0;
-        // (a hash of all of it would cost about what the partial upload saves; the GPU-written check below uploads an image whose hash is not its storage's)
-        if (part) im->pkg_nohash = 1; else { im->pkg_hash = dm_xxh64(t->mem, t->L.size); im->pkg_nohash = 0; }
+        size_t took = 0;
+        // A partial mip upload has no complete equality baseline. Preserve that policy only
+        // while partial mip uploads are requested; otherwise rebuild a complete baseline.
+        if (can_stage && (im->pkg_nohash ? part : im->pkg_page_hashes != NULL) &&
+            wt_upload(cb, im, t, previous, &took)) return took;
+        im->pkg_nohash = part;
+        if (!part) {
+            if (!im->pkg_page_hashes && im->pkg_span && !im->gpu_w && !linear && !f->dec &&
+                im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->samples == VK_SAMPLE_COUNT_1_BIT && t->L.size) {
+                uintptr_t first = (uintptr_t)t->mem, last = first + t->L.size - 1;
+                size_t page = getpagesize();
+                im->pkg_page_hashes = calloc(last / page - first / page + 1, sizeof(uint64_t));
+            }
+            if (im->pkg_page_hashes)
+                pkg_hash_pages(im->pkg_page_hashes, (uintptr_t)t->mem, t->mem, t->L.size, 0);
+            else im->pkg_hash = dm_xxh64(t->mem, t->L.size);
+        }
     }
     size_t took = 0;
     unsigned bw = f->bw ? f->bw : 1, bh = f->bh ? f->bh : 1, bpb = f->bpb;
@@ -474,6 +500,7 @@ extern uint64_t g_tex_frame;   // presents so far, for the packaged textures' la
 enum { EVICT_KEEP = 60 };
 static uint64_t g_img_n, g_img_bytes, g_img_evicted;   // live images and their bytes, images evicted so far (vk_tex_sweep's line)
 static void img_drop(vkimg_t *im) { if (im->bc_draw) { vkimg_t *d = im->bc_draw; vk_lrz_forget(d); vk_tex_view_drop_all(d); if (d->sub) vk_defer_free_image_sub(d->img, d->sub); else vk_defer_free_image(d->img, d->mem); free(d); }
+    free(im->pkg_page_hashes);
     if (im->fb_twin) { vkimg_t *d = im->fb_twin; vk_tex_view_drop_all(d); if (d->sub) vk_defer_free_image_sub(d->img, d->sub); else vk_defer_free_image(d->img, d->mem); free(d); }
     vk_lrz_forget(im); if (im->lin_mem) nvn_dirty_release(im->lin_mem, im->lin_len); if (im->packaged && !im->pkg_released && im->pkg_mem) nvn_dirty_release(im->pkg_mem, im->pkg_len); g_img_n--; g_img_bytes -= im->size > 0 ? (uint64_t)im->size : 0; alias_unlink(im); vk_tex_view_drop_all(im); if (im->full) vk_defer_free_view(im->full); if (im->sub) vk_defer_free_image_sub(im->img, im->sub); else vk_defer_free_image(im->img, im->mem); free(im); }
 static void evict_overlaps(uint64_t pool, int64_t off, int64_t size) {
@@ -536,7 +563,7 @@ static vkimg_t *vk_tex_(const tex_t *t) {
                 // it on shared pages, and an upload would put the CPU's bytes over the GPU's. Monster Hunter Rise's spot light profiles (512x1x64 R16F, written by a compute
                 // shader into memory the game had zeroed) were uploaded again as zeros at presents 60 and 1079: every spot light's profile read 0 and the faces lit only by
                 // those lights (the character maker, cutscenes) came out black. A sparse texture has no memory at t->mem to hash (it takes the branch above)
-                if (im->gpu_w && !im->pkg_nohash && dm_xxh64(t->mem, t->L.size) == im->pkg_hash) { uint64_t s0 = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size); im->pkg_stamp = s0; im->pkg_released = 0;
+                if (im->gpu_w && pkg_bytes_match(im, t)) { uint64_t s0 = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size); im->pkg_stamp = s0; im->pkg_released = 0;
                     static int nl; if (nl++ < 16) VKLOG("texture %ux%u nvn format %#x at %p: its pages were written, its bytes are as uploaded and the GPU wrote it: kept", t->d.width, t->d.height, t->d.format, (const void *)t->mem); }
                 else {   // DM_VK_PKG_PART=1 (profile env row; live, default 0): only the levels and layers written since; a GPU-written image whole (the GPU's levels and layers are not the storage's)
                     const char *pe = getenv("DM_VK_PKG_PART"); uint64_t old = im->pkg_stamp;
@@ -596,6 +623,7 @@ void vk_tex_sweep(void) {
 // under the lock the replay's texture lookups take, for each of the pools Pokémon Scarlet drops while a capture loads
 static void forget_pool_bindings(const void *pool);
 void vk_tex_drop_pool(const void *pool) {   // the pool is finalized: its textures' images go once the GPU is done with them
+    wt_drop_pool(pool);
     forget_pool_bindings(pool);
     pthread_mutex_lock(&g_img_mu);
     for (int n = 64; n == 64;) {

@@ -64,6 +64,19 @@ the transfer; device loss reported by image creation or binding remains fatal. F
 when a view supplies one: sRGB clears encode RGB before clearing UNORM backing;
 alpha remains linear. Unsupported resolve format mismatches are diagnosed and skipped.
 
+NVN `WriteTexels` updates guest pool storage immediately. For a resident,
+write-tracked Vulkan colour texture, the Android backend also stages the linear
+source rectangles. Before upload it checks the expected bytes on touched pages
+and the dirty generations of the remaining pages. Unaccounted writes, an upload
+through an alias, or a staging limit fall back to the ordinary texture upload.
+For eligible textures, a full upload records a 64-bit guest-content hash per host
+page. A verified rectangle upload refreshes only its touched hashes from the
+validated staging snapshot. The shared image owns these hashes. After a GPU
+write, a dirty notification with identical guest bytes preserves the GPU image.
+Changed guest bytes take the full upload path.
+Overlapping rectangles are copied in write order. Set `DM_NVN_WT_SUBREGION=0`
+to disable rectangle uploads.
+
 The Vulkan pipeline cache is a writable driver product under `DM_ROOT`, separate
 from portable shader assets. Its envelope validates renderer ABI, device/driver
 identity, length and digest before driver creation. Legacy raw files retain the

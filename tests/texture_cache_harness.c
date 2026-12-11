@@ -15,6 +15,7 @@ typedef int pthread_mutex_t;
 typedef struct { int depth,stencil,vk; } vkfmt_t;
 typedef struct vkimg {
     uint64_t pool,used,pkg_used,pkg_vgen,pkg_stamp,pkg_seen,pkg_hash;
+    uint64_t *pkg_page_hashes;
     int64_t off,size; int flags,looked,packaged,pkg_sparse,pkg_released,pkg_nohash,gpu_w;
     const void *pkg_span,*pkg_mem,*lin_mem;size_t pkg_len,lin_len;
     void *img,*mem,*sub,*full;
@@ -62,11 +63,13 @@ static int nvn_sparse_since(const void *pool,uint64_t addr,size_t size,uint64_t 
 static int nvn_dirty_since_span(const void *span,const void *mem,size_t size,uint64_t stamp) {(void)span;(void)mem;(void)size;return stamp<dirty_stamp;}
 static void nvn_dirty_protect(const void *mem,size_t size) {(void)mem;(void)size;}
 /* CACHE KEYS */
+/* GPU WRITE BASELINE */
 /* CACHE LIFETIME */
 #define getenv fixture_getenv
 /* LOOKUP */
 #undef getenv
 /* TEXTURE BINDINGS */
+static void wt_drop_pool(const void *pool) {(void)pool;}
 /* DROP POOL */
 static uint8_t storage[4096]={0x83};
 static pool_t pool={.mem=storage};
