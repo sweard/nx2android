@@ -1,0 +1,32 @@
+nxnative/dm/android/gfx_vk.h
+  s_2d1fd9f7ce4f0a::t_31ba28547d2b02 120
+nxnative/dm/games/0100A6301214E000/README.md
+  s_2d1fd9f7ce4f0a::t_a1c789d24cb0b4 31
+nxnative/dm/games/0100A6301214E000/android.tsv
+  s_2d1fd9f7ce4f0a::t_6117c3c78b67df 8
+  s_2d1fd9f7ce4f0a::t_8fd89a28ff089b 7
+tests/test_vk_vela.py
+  s_2d1fd9f7ce4f0a::t_fe59ff35af2fb9 74-75,104-105,126-130,132-140
+  s_2d1fd9f7ce4f0a::t_121fcb93c35562 131
+nxnative/dm/android/gfx_vk_tex.c
+  s_2d1fd9f7ce4f0a::t_31ba28547d2b02 215-220
+nxnative/dm/android/gfx_vk_present.c
+  s_2d1fd9f7ce4f0a::t_6117c3c78b67df 32
+  s_2d1fd9f7ce4f0a::t_31ba28547d2b02 2432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bb19399e36fe5d997e4e878da86239130903df59",
+  "prompts": {},
+  "sessions": {
+    "s_2d1fd9f7ce4f0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25eef-b4df-7450-ad37-75c12a82acb2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
