@@ -1,0 +1,19 @@
+docs/VULKAN_REVIEW_TODO.md
+  s_765e602986c749::t_36bdaacc876635 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c9c5b3b586cc0ba3cbe998a75cfbeb56adda3ef6",
+  "prompts": {},
+  "sessions": {
+    "s_765e602986c749": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26494-2c5b-7dc3-afba-9723706b3f36",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
