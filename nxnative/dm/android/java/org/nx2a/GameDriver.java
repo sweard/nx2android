@@ -41,6 +41,8 @@ final class GameDriver {
 
     GameDriver(Activity activity) { this.activity = activity; }
 
+    private static native String packageDriverLabel();
+
     private SharedPreferences prefs() { return activity.getSharedPreferences("vulkan_driver", 0); }
     private VulkanDriverStore store() {
         return new VulkanDriverStore(activity.getDir("gpu_drivers", Activity.MODE_PRIVATE));
@@ -94,12 +96,14 @@ final class GameDriver {
         drivers.sort((a, b) -> order.compare(a.getValue(), b.getValue()));
         int selectedMode = prefs().getInt("mode", DEFAULT);
         File selected = store.selected(preferences);
+        String version = packageDriverLabel();
+        String defaultLabel = tr("Package default", "安装包默认驱动") + (version.isEmpty() ? "" : " (" + version + ")");
         list.removeAllViews();
         for (int i = 0; i < 2 + drivers.size(); i++) {
             int mode = i < 2 ? i : IMPORTED;
             File file = mode == IMPORTED ? drivers.get(i - 2).getKey() : null;
             String name = mode == IMPORTED ? drivers.get(i - 2).getValue()
-                    : mode == SYSTEM ? tr("System driver", "系统驱动") : tr("Package default", "安装包默认驱动");
+                    : mode == SYSTEM ? tr("System driver", "系统驱动") : defaultLabel;
             LinearLayout row = new LinearLayout(list.getContext());
             row.setGravity(Gravity.CENTER_VERTICAL);
             RadioButton choice = new RadioButton(list.getContext());

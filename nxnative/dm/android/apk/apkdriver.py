@@ -5,7 +5,8 @@
 # overlay's font, which an APK ported before it came lacks).
 # The driver is loaded through libadrenotools and its hook libraries, also carried by Java-activity ports with in-game driver import. A custom driver needs these hooks.
 # Usage: apkdriver.py <in.apk> <out.apk> <key.json> [--driver <lib.so> | --system] [--host <libdmhost.so>] [--asset NAME=FILE ...]   → prints the driver library's name in the APK ('' with --system)
-import argparse, json, os, sys, zipfile
+import argparse, json, os, re, sys, zipfile
+from pathlib import Path
 
 from apksign import build_zip, sign_v2
 
@@ -20,6 +21,44 @@ def lib_name(path):   # the package manager extracts only lib*.so from lib/<abi>
 
 
 KEEP = object()   # rebuild(driver=KEEP): the driver library the APK has stays
+LABEL_DIR = 'assets/vulkan-driver/'
+
+
+def driver_label(path, data):
+    # Mesa reports e.g. "27.0.0-devel". The distributor's R number often lives only in the unpacked ZIP's metadata or name.
+    sources = [path.stem]
+    if re.search(r'(?i)turnip|freedreno|(?:^|[-_ ])v?\d+\.\d+\.\d+[-_ ]r\d+', path.parent.name):
+        sources.append(path.parent.name)
+    try:
+        with path.with_name('meta.json').open('rb') as f:
+            meta = json.loads(f.read(65536))
+        if isinstance(meta, dict) and meta.get('libraryName') == path.name:
+            sources[:0] = [s for s in (meta.get('name'), meta.get('driverVersion')) if isinstance(s, str)]
+    except (OSError, ValueError, RecursionError):
+        pass
+    mesa = re.search(rb'\bMesa (\d+\.\d+\.\d+)(?:-([Rr]\d+))?', data)
+    version = mesa[1].decode() if mesa else ''
+    revision = mesa[2].decode().upper() if mesa and mesa[2] else ''
+    for source in sources:
+        match = re.search(r'(?<![0-9])([0-9]+\.[0-9]+\.[0-9]+)(?![0-9])', source)
+        if match:
+            if version and match[1] != version: continue
+            version = match[1]
+        if not revision:
+            rev = re.search(r'(?i)(?:^|[-_ (])r(?:ev(?:ision)?[. _-]*)?([0-9]+)(?![a-z0-9])', source)
+            if rev: revision = 'R' + rev[1]
+    if not version: return ''
+    turnip = mesa or any('turnip' in s.lower() or 'freedreno' in s.lower() for s in sources)
+    return ('TURNIP ' if turnip else '') + version + ('-' + revision if revision else '')
+
+
+def driver_entries(driver):
+    path = Path(driver)
+    name, data = lib_name(path), path.read_bytes()
+    entries = [(ABI + name, data, 16384)]
+    label = driver_label(path, data)
+    if label: entries.append((LABEL_DIR + name + '.txt', label.encode('ascii'), 4))
+    return entries
 
 
 def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
@@ -42,6 +81,7 @@ def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
     assets = dict(assets or {}); entries, dropped, kept = [], [], ''
     for i in z.infolist():
         base = os.path.basename(i.filename)
+        if driver is not KEEP and i.filename.startswith(LABEL_DIR): continue
         if i.filename.startswith(ABI) and base in candidates:
             if driver is KEEP: kept = base
             else: dropped.append(base); continue
@@ -61,7 +101,7 @@ def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
         added = lib_name(driver)
         if added in OWN or added in libs - candidates: raise SystemExit(f'{driver}: name conflicts with a packaged library')
         at = next(n for n, (e, _, _) in enumerate(entries) if e == ABI + 'libdmhost.so') + 1
-        entries.insert(at, (ABI + added, open(driver, 'rb').read(), 16384))
+        entries[at:at] = driver_entries(driver)
     return entries, dropped, added
 
 

@@ -10,6 +10,7 @@ _p = _ap.ArgumentParser(); _p.add_argument('so'); _p.add_argument('out'); _p.add
 _p.add_argument('--label', default='NX2A Probe'); _p.add_argument('--lib', default='probe'); _p.add_argument('--landscape', action='store_true')
 _p.add_argument('--vela-stage', type=Path, help='local Vela v81 Android stage (or BananaNative Gradle debug intermediates)')
 _p.add_argument('--extra-so', action='append', default=[], help='another arm64 library packed beside the main one (a Vulkan validation layer)')
+_p.add_argument('--driver', help='the original Vulkan library, alongside its optional meta.json')
 _p.add_argument('--icon', help='launcher icon (a PNG, used at its own size: nodpi)')
 _p.add_argument('--icon-fg', help='with --icon-bg: an adaptive icon\'s foreground layer (a PNG of the 108 dp layer, the launcher\'s mask shows the middle 72 dp); --icon stays for older launchers')
 _p.add_argument('--icon-bg', help='the adaptive icon\'s background layer (a PNG, like --icon-fg)')
@@ -205,6 +206,9 @@ def main():
         with open(license_path, 'rb') as f:
             entries.append(('META-INF/lsfg-vk-LICENSE.txt', f.read(), 4))
     if ARGS.dex: entries.append(('classes.dex', open(ARGS.dex, 'rb').read(), 4))
+    if ARGS.driver:
+        from apkdriver import driver_entries
+        entries += driver_entries(ARGS.driver)
     entries += [(f'lib/arm64-v8a/{os.path.basename(x)}', open(x, 'rb').read(), 16384) for x in ARGS.extra_so]
     entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, _, f in (x.partition('=') for x in ARGS.asset)]
     drawables = []

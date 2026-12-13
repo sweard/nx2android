@@ -1271,10 +1271,9 @@ class Port:
         if self.o.vercode_offset: say(f'versionCode {code} ({self.pkg_ver} + 1 + offset {self.o.vercode_offset})')
         activity = self.activity_args()
         driver = self.o.vulkan_driver
-        if driver and driver.name != driver_lib_name(driver):   # packed under a lib*.so name (driver_lib_name), copied beside the host library
-            driver = self.so.parent / driver_lib_name(driver); shutil.copyfile(self.o.vulkan_driver, driver)
-            say(f'--vulkan-driver: {self.o.vulkan_driver.name} is packed as {driver.name} (Android extracts only lib*.so libraries)')
-        extra_libs = [driver] if driver else []
+        if driver and driver.name != driver_lib_name(driver):
+            say(f'--vulkan-driver: {driver.name} is packed as {driver_lib_name(driver)} (Android extracts only lib*.so libraries)')
+        extra_libs = []
         if driver or activity:
             extra_libs.extend(self.so.parent / name for name in ADRENOTOOLS_LIBS)
         nsp.run([PY, DM / 'android/apk/mkapk.py', self.so, self.apk_path, paths.signing_key(), '--package', self.package, '--label', self.app_name, '--lib', 'dmhost',
@@ -1282,6 +1281,7 @@ class Port:
                  + (['--landscape'] if self.ap.landscape else []) + icon + self.theme() + self.ui_font() + activity + ([] if self.o.debug else ['--release'])
                 + (['--game-mode-performance'] if getattr(self, 'gl', None) is False else [])   # only NVN implements the mode's pacing policy; GL keeps OEM interventions
                 + (['--vela-stage', str(self.o.vela_stage.resolve())] if self.o.vela_stage else [])
+                + (['--driver', str(driver)] if driver else [])
                 + [a for f in extra_libs for a in ('--extra-so', str(f))],
                 self.logs / 'android_apk.log', env=self.env)
         self.result['apk'] = str(self.apk_path)

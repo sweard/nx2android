@@ -49,8 +49,8 @@ class DriverTest(unittest.TestCase):
         self.t = Path(tempfile.mkdtemp(prefix='nx2a_driver_test_'))
         self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
 
-    def apk(self, with_driver=True, extra_libs=()):   # a port's APK as porter makes it: the host, the old driver (Mr Purple's T30) and adrenotools' libraries
-        extra = []
+    def apk(self, with_driver=True, extra_libs=(), library=None):   # a port's APK as porter makes it: the host, the old driver (Mr Purple's T30) and adrenotools' libraries
+        extra = ['--driver', str(library)] if library else []
         for n in (('libvulkan.purple.so',) + HOOKS if with_driver else ()) + extra_libs:
             (self.t / n).write_bytes(n.encode() * 50); extra += ['--extra-so', str(self.t / n)]
         so = self.t / 'libdmhost.so'; so.write_bytes(b'\x7fELF' + b'\0' * 60)
@@ -82,6 +82,42 @@ class DriverTest(unittest.TestCase):
         new = self.t / 'libvulkan_freedreno.so'; new.write_bytes(b'x')
         r = self.tool(self.apk(with_driver=False), self.t / 'b.apk', paths.signing_key(), '--driver', new)
         self.assertNotEqual(r.returncode, 0); self.assertIn('--vulkan-driver', r.stderr); self.assertFalse((self.t / 'b.apk').exists())
+
+    def test_package_driver_label(self):
+        library = self.t / 'vulkan.freedreno.so'
+        library.write_bytes(b'\0Mesa 27.0.0-devel (git-123456)\0')
+        meta = self.t / 'meta.json'
+        meta.write_text(json.dumps({'libraryName': library.name, 'name': 'Mesa Turnip v27.0.0 - Revision 3'}))
+        src = self.apk(with_driver=False, extra_libs=HOOKS, library=library)
+        def labels(apk):
+            with zipfile.ZipFile(apk) as z:
+                return {name: z.read(name) for name in z.namelist() if name.startswith('assets/vulkan-driver/')}
+        tag = 'assets/vulkan-driver/libvulkan.freedreno.so.txt'
+        self.assertEqual(labels(src), {tag: b'TURNIP 27.0.0-R3'})
+        self.assertEqual(libs(src)['libvulkan.freedreno.so'], library.read_bytes())
+        host = self.t / 'host.apk'
+        r = self.tool(src, host, paths.signing_key(), '--host', self.t / 'libdmhost.so')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(labels(host), labels(src))
+
+        for name, metadata, label in [
+            ('vulkan.freedreno.so', '{', b'TURNIP 27.0.0'),
+            ('vulkan.freedreno.so', '{"libraryName":"another.so","name":"27.0.0-R4"}', b'TURNIP 27.0.0'),
+            ('vulkan.freedreno.so', '{"libraryName":"vulkan.freedreno.so","name":"26.2.0-R5"}', b'TURNIP 27.0.0'),
+            ('turnip_v27.0.0-r6.so', '{}', b'TURNIP 27.0.0-R6'),
+            ('Turnip_27.0.0-R7/libvulkan.so', '{}', b'TURNIP 27.0.0-R7'),
+        ]:
+            new = self.t / name
+            new.parent.mkdir(exist_ok=True)
+            new.write_bytes(library.read_bytes())
+            meta.write_text(metadata)
+            out = self.t / 'new.apk'
+            r = self.tool(host, out, paths.signing_key(), '--driver', new)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(list(labels(out).values()), [label])
+        r = self.tool(out, self.t / 'system.apk', paths.signing_key(), '--system')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(labels(self.t / 'system.apk'), {})
 
     def test_porter_driver(self):   # porter driver on a made-up device: the APK reinstalled with the library, env.txt naming it
         new = self.t / 'libvulkan_freedreno.so'; new.write_bytes(b'turnip')

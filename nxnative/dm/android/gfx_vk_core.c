@@ -11,7 +11,9 @@
 #include "gfx_vk_vela.h"
 #include "nvn_hmap.h"
 #include "nvn_dirty.h"
+#include <android/asset_manager.h>
 #include <android/hardware_buffer.h>
+#include <jni.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -176,6 +178,32 @@ static void driver_row(void) {
     else snprintf(g_vk_driver, sizeof g_vk_driver, "ID %04X %u.%u.%u", vid & 0xffff, d >> 22, d >> 12 & 0x3ff, d & 0xfff);
 }
 
+// The menu describes the package default even when an imported driver is running.
+static _Atomic(const char *) package_driver_label;
+extern AAssetManager *dm_front_assets(void);
+static void publish_package_driver(const char *name, int loaded_default) {
+    static char label[64];
+    AAssetManager *manager = dm_front_assets();
+    if (manager && name && *name) {
+        char key[PATH_MAX];
+        snprintf(key, sizeof key, "vulkan-driver/%s.txt", name);
+        AAsset *asset = AAssetManager_open(manager, key, AASSET_MODE_BUFFER);
+        if (asset) {
+            off_t size = AAsset_getLength(asset);
+            if (size > 0 && size < (off_t)sizeof label && AAsset_read(asset, label, size) == size)
+                atomic_store(&package_driver_label, label);
+            AAsset_close(asset);
+        }
+    }
+    if (!atomic_load(&package_driver_label) && loaded_default) atomic_store(&package_driver_label, g_vk_driver);
+}
+
+JNIEXPORT jstring JNICALL Java_org_nx2a_GameDriver_packageDriverLabel(JNIEnv *env, jclass cls) {
+    (void)cls;
+    const char *label = atomic_load(&package_driver_label);
+    return (*env)->NewStringUTF(env, label ? label : "");
+}
+
 // A marker spans the first real present. An interrupted imported-driver boot selects
 // the system driver on the next cold start (GameDriver.forLaunch).
 static char driver_pending[PATH_MAX];
@@ -190,7 +218,7 @@ void vk_init(void) {
     // making the surface and the swapchain, which Turnip on Android has none of (the platform loader makes them over VK_ANDROID_native_buffer). TOTKDroid, a port of Tears
     // of the Kingdom 1.4.3 that also replays NVN on Vulkan, measured its Great Sky Island forest at GPU 16-17 ms a frame on Turnip on an Adreno 830 (docs/FPS-2026-10-31.md),
     // against 22-27 ms here on Qualcomm's driver. A driver that does not load, or offers no Vulkan 1.3 GPU, leaves the system's
-    const char *drv = getenv("DM_VK_DRIVER"); void *lib = NULL;
+    const char *packaged = getenv("DM_VK_DRIVER"), *drv = packaged; void *lib = NULL;
     const char *choice = dm_app_driver_choice();
     char imported_dir[PATH_MAX];
     int imported = choice[0] == '/';
@@ -218,6 +246,7 @@ void vk_init(void) {
             VKLOG("[RED] DM_VK_DRIVER %s: no Vulkan 1.3 GPU through it; the system's driver instead", drv); lib = NULL; }   // (left loaded: a driver does not always unload cleanly)
         else VKLOG("Vulkan driver %s through adrenotools (%s)", drv, driver_dir);
     }
+    int loaded_default = packaged && *packaged ? lib && !imported : !lib;
     if (!lib) {
         *driver_pending = 0;   // keep the marker on disk when the trial fell back
         if (!(lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL))) die("[vk] libvulkan.so: %s", dlerror());
@@ -251,6 +280,7 @@ void vk_init(void) {
             VK_API_VERSION_MINOR(V.props.apiVersion), VK_API_VERSION_PATCH(V.props.apiVersion), d >> 22, d >> 12 & 0x3ff, d & 0xfff, d); }
     vk_quirks_init(V.pd, &V.props);   // the driver and its quirk table (gfx_vk_quirks.c), before anything that depends on them
     driver_row();
+    publish_package_driver(packaged, loaded_default);
     uint32_t qn = 0; vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &qn, NULL);
     VkQueueFamilyProperties qp[16]; if (qn > 16) qn = 16; vkGetPhysicalDeviceQueueFamilyProperties(V.pd, &qn, qp);
     V.qf = 0; while (V.qf < qn && (qp[V.qf].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) != (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) V.qf++;
