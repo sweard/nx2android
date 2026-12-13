@@ -15,6 +15,7 @@
 #include <math.h>
 #include <time.h>
 #include "overlay_layout.h"
+#include "render_1440.h"
 #include "pixel_font.h"
 #include "overlay_vert.spv.h"
 #include "overlay_frag.spv.h"
@@ -541,13 +542,13 @@ static const char *ovm_button(int it) {
     default: return NULL;
     }
 }
-static const char *ovm_mode(int i) { return i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
+static const char *ovm_mode(int i) { return i == 2 ? "1440p" : i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
 static const char *ovm_pad(int i) { return i ? TR("Label", "标签") : TR("Position", "位置"); }   // a controller's face buttons (front_android.c pad_labels)
 static const char *ovm_zone(int i) { return i ? TR("Half", "半屏") : TR("Circle", "圆圈"); }   // the sticks' touch area (dm_overlay_stick_zone); "Half screen" was the widest row, and the widest row sets every label's size (ov_menu_panel)
 static const char *ovm_display(int i) { return i == OV_STRETCH ? TR("Stretch", "拉伸") : i == OV_FILL ? TR("Fill", "填充") : TR("Fit", "适应"); }   // (overlay_layout.h ov_fit)
 static const char *ovm_menu_btn(int i) { return i ? TR("Auto-hide", "自动隐藏") : TR("Shown", "显示"); }   // the on-screen menu button in play (front_android.c dm_menu_btn_autohide)
 static const char *ovm_seg(int it, int i) { return it == OVM_DISPLAY ? ovm_display(i) : it == OVM_MODE ? ovm_mode(i) : it == OVM_PAD ? ovm_pad(i) : it == OVM_ZONE ? ovm_zone(i) : ovm_menu_btn(i); }   // a segmented row's names
-static int ovm_segs(int it) { return it == OVM_DISPLAY ? OV_DISPLAY_N : it == OVM_MODE || it == OVM_PAD || it == OVM_ZONE || it == OVM_MENU_BTN ? 2 : 0; }   // its segments (0: not a segmented row)
+static int ovm_segs(int it) { return it == OVM_DISPLAY ? OV_DISPLAY_N : it == OVM_MODE ? dm_render_modes() : it == OVM_PAD || it == OVM_ZONE || it == OVM_MENU_BTN ? 2 : 0; }   // its segments (0: not a segmented row)
 static float ovm_seg_w(int it, int is) { float w = 0; for (int k = 0; k < ovm_segs(it); k++) w = fmaxf(w, cv_text_w(ovm_seg(it, k), is)); return w; }   // the widest one's text
 static int ov_val_n(int it) { return it == OVM_POS ? FPSO_POS_N : it == OVM_COLOUR ? FPSO_COLOUR_N : it == OVM_OUTLINE ? FPSO_OUTLINE_N : it == OVM_SIZE ? FPSO_SIZE_N : 0; }   // the choice rows' values
 static const char *ov_val_name(int it, int v) {
@@ -581,7 +582,7 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
     for (; is > 1; is--) {   // the widest row: its label, a gap and its control
         float need = 0;
         for (int i = 0; i < OVM_N; i++) {
-            if ((i >= OVM_RESUME && i != OVM_ZONE) || i == OVM_FRAMEGEN) continue;
+            if ((i >= OVM_RESUME && i != OVM_ZONE) || i == OVM_FRAMEGEN || (i == OVM_MODE && dm_render_modes() == 3)) continue;
             float lw = cv_text_w(ovm_label(i), is); const char *btn = ovm_button(i);
             float cw = ov_val_n(i) ? ov_val_w(i, is) + 2 * sh
                      : ovm_segs(i) ? ovm_segs(i) * (ovm_seg_w(i, is) + sh)
@@ -677,11 +678,16 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
         } else if (btn) {   // a button
             float bw = cv_text_w(btn, is) + 2 * sh, b[4] = {x1 - bw, cy - rh * 0.30f, bw, rh * 0.60f}; cv_button(target, b, btn, 0, 0);
         } else if (ovm_segs(it)) {   // segments, the current one filled: handheld (performance) | docked (resolution); by position | by label; circle | half screen; fit | fill | stretch; shown | auto-hide
-            int n = ovm_segs(it), cur = it == OVM_DISPLAY ? dm_overlay_display() % OV_DISPLAY_N : it == OVM_MODE ? st >> 2 & 1 : it == OVM_PAD ? st >> 28 & 1 : it == OVM_ZONE ? dm_overlay_stick_zone() != 0 : dm_menu_btn_autohide() != 0;
-            float hh = rh * 0.46f, segw = ovm_seg_w(it, is) + sh, x0 = x1 - n * segw;
+            int n = ovm_segs(it), cur = it == OVM_DISPLAY ? dm_overlay_display() % OV_DISPLAY_N : it == OVM_MODE ? dm_render_mode() : it == OVM_PAD ? st >> 28 & 1 : it == OVM_ZONE ? dm_overlay_stick_zone() != 0 : dm_menu_btn_autohide() != 0;
+            int ts = is;
+            if (it == OVM_MODE && n == 3) {   // fit the extra choice locally without shrinking the entire menu
+                float room = rw - rh * .30f - gap - cv_text_w(lbl, label_size);
+                while (ts > 1 && n * (ovm_seg_w(it, ts) + sh) > room) ts--;
+            }
+            float hh = rh * 0.46f, segw = ovm_seg_w(it, ts) + sh, x0 = x1 - n * segw;
             cv_rrect(target, x0, cy - hh / 2, x1, cy + hh / 2, hh / 2, C_OFF);
             cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
-            for (int k = 0; k < n; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(ovm_seg(it, k), is)) / 2, cy, ovm_seg(it, k), is, k == cur ? C_WHITE : C_DIM);
+            for (int k = 0; k < n; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(ovm_seg(it, k), ts)) / 2, cy, ovm_seg(it, k), ts, k == cur ? C_WHITE : C_DIM);
         } else if (ov_menu_fg_choice(it)) {
             static const uint8_t disabled_text[] = {159, 159, 172, 255};
             const char *fps_labels[] = {"60 FPS", "90 FPS", TR("No limit", "不限")};

@@ -75,7 +75,8 @@ class Options:
     mt_replay: bool = False            # multithread replay: DM_VK_MT_REPLAY=1 in env.txt (dm/android/gfx_vk_dq.c), after the profile's env rows
     touch: bool = False                # a game played by touch: the on-screen gamepad starts hidden (TOUCH_SETTINGS), so it takes none of the game's touches
     no_menu_button: bool = False       # no on-screen menu button: DM_MENU_BUTTON=0 in env.txt (dm/android/front_android.c g_menu_btn); Back opens the menu (issue #397)
-    vela_stage: Path = None            # optional local SM8850 frame-generation payload
+    vela_stage: Path = None            # override automatic NVN stage discovery
+    no_vela_stage: bool = False
     native_keyboard: bool = True       # Unicode Android IME by default (requires SDK/JDK); --no-native-keyboard keeps the controller keyboard
     field_checkpoint: bool | None = None   # auto for NVN/Vulkan ports using the system keyboard
     external_display: bool = True      # use the phone as a gamepad when an external screen connects
@@ -1280,12 +1281,28 @@ class Port:
                  '--version-code', str(code), '--version-name', self.display]
                  + (['--landscape'] if self.ap.landscape else []) + icon + self.theme() + self.ui_font() + activity + ([] if self.o.debug else ['--release'])
                 + (['--game-mode-performance'] if getattr(self, 'gl', None) is False else [])   # only NVN implements the mode's pacing policy; GL keeps OEM interventions
-                + (['--vela-stage', str(self.o.vela_stage.resolve())] if self.o.vela_stage else [])
+                + self.vela_args()
                 + (['--driver', str(driver)] if driver else [])
                 + [a for f in extra_libs for a in ('--extra-so', str(f))],
                 self.logs / 'android_apk.log', env=self.env)
         self.result['apk'] = str(self.apk_path)
         PROG.end(f'{self.apk_path.name}, {self.apk_path.stat().st_size / 2**20:.1f} MB')
+
+    def vela_args(self):
+        if self.o.no_vela_stage:
+            return ['--no-vela-stage']
+        stage = self.o.vela_stage
+        if stage is None:
+            if getattr(self, 'gl', None) is not False:
+                return []
+            stage = paths.LOCAL_TOOLS / 'vela-stage'
+            if not stage.exists():
+                stage = paths.player_tools() / 'vela-stage'
+            if not stage.exists():
+                say('Vela stage not found. Building without NPU frame generation. Install tools/vela-stage or pass --vela-stage PATH.')
+                return ['--no-vela-stage']
+        say(f'Bundling Vela RIFE 2x from {stage}')
+        return ['--vela-stage', str(stage.resolve())]
 
     def activity_args(self):
         if self.o.external_display:

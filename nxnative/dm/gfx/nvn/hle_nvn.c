@@ -9,6 +9,9 @@
 // Every implementation gets a compile-time signature check against the prototypes in nvn_protos.h (NVNboolean parameters are received as uint32_t, only the low 8 bits are looked at).
 // Environment switches: DM_NVN_FRAMES=N prints the call table per frame for the first N frames (default 3); DM_NVN_TSV=path writes the per-frame call table and timing to a TSV (DM_NVN_TSV_CALLS=0 writes timing only); DM_SLOWFRAME=1 writes only the per-frame breakdown of dropped frames to the log; DM_NVN_LOG=1 logs object creation.
 #include "../../host/hle.h"
+#ifdef DM_ANDROID
+#include "../../android/render_1440.h"
+#endif
 #if defined(__ANDROID__) && defined(DM_MANUAL_CHECKPOINT)
 #include "../../android/checkpoint_memory.h"
 #include "../../android/checkpoint_descriptor_pools.h"
@@ -2201,6 +2204,9 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     checkpoint_reset_window_pace(o);
 #endif
     dm_fps_lock_tick();
+#ifdef DM_ANDROID
+    dm_render_1440_tick();
+#endif
     if (dm_fps_state) { static int was; int c = fps_step_cap(); if (c != was) { LOG("[nvn] frame step cap %d → %d fps at present %llu%s", was, c, (unsigned long long)o->presents, c == 30 && was == 60 ? " (prerendered movie)" : ""); was = c; } }
     if (dm_fps_state) dyn_scale_tick(o->presents);
     else engine_dyn_tick(o->presents);

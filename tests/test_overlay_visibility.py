@@ -31,7 +31,7 @@ class OverlayVisibility(unittest.TestCase):
         hit = csrc.between(front, 'static int ctl_at(', '// dragging the menu button:')
         menu = (csrc.between(front, 'int dm_framegen_modes(void)', 'int dm_framegen_target(void)')
                 + csrc.between(front, 'static void menu_set_backend(', 'static void menu_set_fg_choice(') + csrc.function(front, 'static void menu_set_fg_choice(')
-                + csrc.function(front, 'static void menu_do('))
+                + csrc.function(front, 'static void menu_mode(') + csrc.function(front, 'static void menu_do('))
         zone = csrc.function(front, 'static int zone_stick(')
         swipe = csrc.function(front, 'static void menu_open(') + drawer[drawer.index('static void pause_open_drawer('):]
         custom = csrc.function(front, 'int dm_overlay_custom(')
@@ -72,8 +72,11 @@ int dm_overlay_dpi(void) { return 0; }
 static void settings_save(void) { saves++; }
 static void dm_haptics_android_set(int on) { (void)on; }
 static void dm_haptics_android_tap(void) {}
-static int dm_opmode(void) { return 0; }
-static void dm_set_opmode(int mode) { (void)mode; }
+static int docked, qhd, modes = 2;
+static void dm_set_opmode(int mode) { assert(mode == 0 || mode == 1); docked = mode; }
+static void dm_render_1440_select(int selected) { qhd = selected; }
+static int dm_render_mode(void) { return docked + qhd; }
+static int dm_render_modes(void) { return modes; }
 static int pad_labels(void) { return 0; }
 static void menu_tab(int tab) { (void)tab; }
 static void menu_display(int v) { atomic_store(&g_set_display, v); }
@@ -751,6 +754,14 @@ int main(int argc, char **argv) {
             npu_available = lossless_available = 0;
             menu_do(OVM_DISPLAY); assert(atomic_load(&g_set_display) == OV_FILL); menu_do(OVM_DISPLAY); menu_do(OVM_DISPLAY);   // a press steps Fit, Fill, Stretch and round
             assert(atomic_load(&g_set_display) == OV_FIT);
+            menu_do(OVM_MODE); assert(docked && !qhd);
+            menu_do(OVM_MODE); assert(!docked && !qhd);
+            menu_mode(2); assert(!docked && !qhd);
+            modes = 3;
+            menu_do(OVM_MODE); assert(docked && !qhd);
+            menu_do(OVM_MODE); assert(docked && qhd);
+            menu_do(OVM_MODE); assert(!docked && !qhd);
+            modes = 2;
         }
     }
     return 0;

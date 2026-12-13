@@ -8,7 +8,9 @@ from pathlib import Path
 import argparse as _ap
 _p = _ap.ArgumentParser(); _p.add_argument('so'); _p.add_argument('out'); _p.add_argument('key', nargs='?'); _p.add_argument('--package', default='org.nx2a.probe')
 _p.add_argument('--label', default='NX2A Probe'); _p.add_argument('--lib', default='probe'); _p.add_argument('--landscape', action='store_true')
-_p.add_argument('--vela-stage', type=Path, help='local Vela v81 Android stage (or BananaNative Gradle debug intermediates)')
+_vela = _p.add_mutually_exclusive_group()
+_vela.add_argument('--vela-stage', type=Path, help='override tools/vela-stage for an NVN game (or use BananaNative Gradle debug intermediates)')
+_vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and RIFE models')
 _p.add_argument('--extra-so', action='append', default=[], help='another arm64 library packed beside the main one (a Vulkan validation layer)')
 _p.add_argument('--driver', help='the original Vulkan library, alongside its optional meta.json')
 _p.add_argument('--icon', help='launcher icon (a PNG, used at its own size: nodpi)')
@@ -23,6 +25,13 @@ _p.add_argument('--release', action='store_true', help='not debuggable')
 _p.add_argument('--game-mode-performance', action='store_true', help='declare Performance Game Mode (requires the native NVN pacing policy)')
 _p.add_argument('--version-code', type=int, default=1, help='versionCode: a later port of the game must have a higher one to install over it')
 _p.add_argument('--version-name', default='1.0', help='versionName: the version the player sees (the game\'s display version)'); ARGS = _p.parse_args()
+# Direct NVN builds also use the local stage when Porter did not supply a path.
+if ARGS.lib == 'dmhost' and ARGS.game_mode_performance and not ARGS.no_vela_stage and ARGS.vela_stage is None:
+    local_stage = Path(__file__).resolve().parents[4] / 'tools/vela-stage'
+    if local_stage.exists():
+        ARGS.vela_stage = local_stage
+    else:
+        print('Vela stage missing. Building without NPU frame generation.', file=sys.stderr)
 if ARGS.vela_stage:
     stage = ARGS.vela_stage
     libs = stage / 'jniLibs/arm64-v8a'

@@ -157,6 +157,28 @@ class GameMode(unittest.TestCase):
                 if p.o.vela_stage:
                     self.assertEqual(calls[0][calls[0].index('--vela-stage') + 1], str(p.o.vela_stage.resolve()))
 
+    def test_vela_stage_defaults_and_overrides(self):
+        from porter import cli, pipeline
+        parse = cli._parser().parse_args
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            local, player = root / 'tools', root / 'toolchains'
+            def args(*flags, gl=False):
+                p = object.__new__(pipeline.Port)
+                p.o = pipeline.Options.from_args(parse(['port', temp, *flags]))
+                p.gl = gl
+                return p.vela_args()
+            with patch.object(pipeline.paths, 'LOCAL_TOOLS', local), patch.object(pipeline.paths, 'player_tools', return_value=player), patch.object(pipeline, 'say') as log:
+                self.assertEqual(args(), ['--no-vela-stage'])
+                self.assertIn('without NPU', log.call_args.args[0])
+                for location in (player, local):
+                    stage = location / 'vela-stage'
+                    stage.mkdir(parents=True)
+                    self.assertEqual(args(), ['--vela-stage', str(stage.resolve())])
+                self.assertEqual(args(gl=True), [])
+                self.assertEqual(args('--no-vela-stage'), ['--no-vela-stage'])
+                self.assertEqual(args('--vela-stage', temp), ['--vela-stage', str(root.resolve())])
+
     def test_native_policy_and_explicit_overrides(self):
         source = (ANDROID/'perf_android.c').read_text(encoding='utf-8')
         self.assertTrue('void dm_perf_game_mode(' in source, 'missing Game Mode policy')

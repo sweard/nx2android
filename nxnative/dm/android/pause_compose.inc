@@ -106,6 +106,12 @@ JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readStateV2(JNIEnv *env, job
     return pause_read_state(env, PAUSE_ITEM_COUNT);
 }
 
+// Old drawers keep seeing a boolean Docked value. New drawers can query all three modes.
+JNIEXPORT jint JNICALL Java_org_nx2a_PauseMenu_sceneMode(JNIEnv *env, jobject self) {
+    (void)env; (void)self;
+    return dm_render_modes() == 3 ? dm_render_mode() : -1;
+}
+
 // Kept separate from readState so installed drawers still see their original LSFG switch.
 JNIEXPORT jint JNICALL Java_org_nx2a_PauseMenu_framegenOptions(JNIEnv *env, jobject self) {
     (void)env; (void)self;
@@ -176,6 +182,7 @@ static void pause_apply(int index, int value) {
         case OVM_FRAMEGEN: menu_set_backend(dm_framegen_backend() == FG_LSFG ? FG_OFF : FG_LSFG); break;
         case OVM_OPACITY: menu_opacity(value); settings_save(); break;
         case OVM_SHARP: menu_sharp(value); settings_save(); break;
+        case OVM_MODE: menu_mode(value); break;
         case OVM_DISPLAY: menu_display(value); break;
         case OVM_FG_TARGET: menu_set_fg_choice(value); break;
         default: menu_do(item); break;
