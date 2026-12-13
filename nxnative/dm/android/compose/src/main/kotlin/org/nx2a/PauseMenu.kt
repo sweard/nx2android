@@ -110,7 +110,7 @@ internal class PauseMenu(private val activity: PauseActivity) {
             } else -1
             if (mode >= 0) state[4 + MenuItem.MODE.nativeId] = mode
             model = MenuSnapshot(
-                supports1440p = mode >= 0,
+                supports1080p = mode >= 0,
                 section = MenuSection.entries.getOrElse(state[1]) { MenuSection.GAME },
                 checkpoint = state[2],
                 export = state[3],

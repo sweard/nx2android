@@ -25,7 +25,7 @@ static ssize_t transfer(const struct iovec *dst, const struct iovec *src) {
 }
 #define process_vm_readv(pid, l, nl, r, nr, flags) transfer(l, r)
 #define process_vm_writev(pid, l, nl, r, nr, flags) transfer(r, l)
-#include "render_1440.c"
+#include "render_1080.c"
 
 module_t g_mod[MAX_MOD];
 int g_nmod = 1;
@@ -50,9 +50,9 @@ int main(void) {
     g_mod[0].size = 0xa000000;
     g_mod[0].base = calloc(1, g_mod[0].size);
     assert(g_mod[0].base);
-    dm_render_1440_select(1);
-    assert(dm_render_1440_requested());  // settings round-trip before first present
-    dm_render_1440_tick();
+    dm_render_1080_select(1);
+    assert(dm_render_1080_requested());  // settings round-trip before first present
+    dm_render_1080_tick();
     assert(!writes && dm_render_modes() == 2 && dm_render_mode() == 1);
     if (!profile.build) { free(g_mod[0].base); return 0; }
     strcpy(g_mod[0].build_id, profile.build);
@@ -61,33 +61,33 @@ int main(void) {
     screen[0] = float_bits(70); screen[1] = float_bits(75);
     dynamic[0] = 2; dynamic[1] = 1;
     objects[1][0]++;
-    dm_render_1440_tick();
+    dm_render_1080_tick();
     assert(!writes && dm_render_modes() == 2);
     objects[1][0]--;
-    docked = 0; dm_render_1440_tick();
+    docked = 0; dm_render_1080_tick();
     assert(!writes && dm_render_modes() == 3 && dm_render_mode() == 0);
-    docked = 1; dm_render_1440_tick();
-    assert(dm_render_mode() == 2 && screen[0] == float_bits(133.33333f) && screen[1] == screen[0]);
+    docked = 1; dm_render_1080_tick();
+    assert(dm_render_mode() == 2 && screen[0] == float_bits(100.f) && screen[1] == screen[0]);
     assert(dynamic[0] == 0 && dynamic[1] == 0);
     if (secondary) assert(secondary[0] == float_bits(100) && secondary[1] == secondary[0]);
-    int n = writes; dm_render_1440_tick(); assert(n == writes);
-    screen[1] = float_bits(80); dm_render_1440_tick();
+    int n = writes; dm_render_1080_tick(); assert(n == writes);
+    screen[1] = float_bits(80); dm_render_1080_tick();
     assert(screen[1] == screen[0]);
-    assert(dm_render_1440_release());  // capture without baking in the override
+    assert(dm_render_1080_release());  // capture without baking in the override
     assert(screen[0] == float_bits(70) && screen[1] == float_bits(80));
     assert(dynamic[0] == 2 && dynamic[1] == 1);
     if (secondary) assert(!secondary[0] && !secondary[1]);
     objects[1][0]++;
-    dm_render_1440_tick();
+    dm_render_1080_tick();
     assert(dm_render_modes() == 2 && screen[0] == float_bits(70));
     objects[1][0]--;
-    dm_render_1440_tick();
+    dm_render_1080_tick();
     uint32_t *replacement = bind_field(0,3);
     screen[0] = 123; replacement[0] = float_bits(90);
-    dm_render_1440_tick();
-    assert(screen[0] == 123 && replacement[0] == float_bits(133.33333f));
+    dm_render_1080_tick();
+    assert(screen[0] == 123 && replacement[0] == float_bits(100.f));
     dynamic[1] = 3;
-    dm_render_1440_select(0); dm_render_1440_tick();
+    dm_render_1080_select(0); dm_render_1080_tick();
     assert(screen[0] == 123 && replacement[0] == float_bits(90));
     assert(dynamic[0] == 2 && dynamic[1] == 3 && dm_render_mode() == 1);
     free(g_mod[0].base);

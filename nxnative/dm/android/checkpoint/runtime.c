@@ -1,6 +1,6 @@
 // Opt-in Android runtime checkpoint capture and startup.
 #include "dm.h"
-#include "render_1440.h"
+#include "render_1080.h"
 #include "checkpoint_memory.h"
 #include "checkpoint_android.h"
 #include "saves_android.h"
@@ -125,7 +125,7 @@ static void *survey_threads(void *unused) {
     }
     // Restore the engine defaults before saving the guest memory. The next
     // present reapplies the player's current choice, including after restore.
-    if (!rc && !dm_render_1440_release()) rc = -EIO;
+    if (!rc && !dm_render_1080_release()) rc = -EIO;
     if (!rc) rc = dm_checkpoint_waits_capture(waits, 256, &n);
     for (unsigned i = 0; !rc && i < n; ++i) {
         rc = dm_checkpoint_wait_cpu_capture(waits[i].thread, &cpus[count]);

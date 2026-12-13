@@ -1,21 +1,21 @@
-// Ask Unreal to rasterize the 3D scene at 2560x1440 before post-processing.
+// Ask Unreal to rasterize the 3D scene at 1920x1080 before post-processing.
 // Its docked 1920x1080 window, HUD, touch coordinates and the presenter stay unchanged.
 #include "hle.h"
-#include "render_1440.h"
+#include "render_1080.h"
 #include <stdatomic.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
 typedef struct { uint32_t wrapper, wrapper_vtable, object_vtable, offset; } cvar_layout;
 static const struct { const char *build; cvar_layout fields[3]; } profile = {
-#include "../games/render_1440.inc"
+#include "../games/render_1080.inc"
 };
 
 static _Atomic int available, requested;
 int dm_render_modes(void) { return available ? 3 : 2; }
 int dm_render_mode(void) { return !dm_opmode() ? 0 : available && requested ? 2 : 1; }
-int dm_render_1440_requested(void) { return requested && dm_opmode(); }
-void dm_render_1440_select(int enabled) { requested = enabled; }
+int dm_render_1080_requested(void) { return requested && dm_opmode(); }
+void dm_render_1080_select(int enabled) { requested = enabled; }
 
 // Resolve each live registration before using it. A game may replace a variable
 // or write new defaults on a mode change. Never restore through a stale pointer.
@@ -60,7 +60,7 @@ static int update(override_t *s, uintptr_t addr, uint32_t value, int release) {
 
 // Called on the guest present path, or with guest threads stopped for capture.
 // A cold restore has no copy of saved[], so checkpoint only the game's values.
-int dm_render_1440_release(void) {
+int dm_render_1080_release(void) {
     int ok = 1;
     for (int i = 0; i < 3; i++)
         if (saved[i].addr && !update(&saved[i], resolve(&profile.fields[i]), 0, 1)) ok = 0;
@@ -68,7 +68,7 @@ int dm_render_1440_release(void) {
 }
 static uint32_t float_bits(float f) { uint32_t bits; memcpy(&bits, &f, sizeof bits); return bits; }
 
-void dm_render_1440_tick(void) {
+void dm_render_1080_tick(void) {
     if (!profile.build) return;
     if (!base) {
         for (int i = 0; i < g_nmod; i++)
@@ -79,29 +79,29 @@ void dm_render_1440_tick(void) {
             }
         if (!base) return;
     }
-    int enable = dm_render_1440_requested();
+    int enable = dm_render_1080_requested();
     if (!enable && available) {
-        if (saved[0].addr || saved[1].addr || saved[2].addr) dm_render_1440_release();
+        if (saved[0].addr || saved[1].addr || saved[2].addr) dm_render_1080_release();
         return;
     }
     int count = profile.fields[2].wrapper ? 3 : 2;
     uintptr_t addr[3];
     for (int i = 0; i < count; i++) {
         addr[i] = resolve(&profile.fields[i]);
-        if (!addr[i]) { available = 0; dm_render_1440_release(); return; }
+        if (!addr[i]) { available = 0; dm_render_1080_release(); return; }
     }
     available = 1;
     if (!enable) return;
     int first = !saved[0].addr;
-    const uint32_t values[] = {float_bits(100.f * 1440 / 1080), 0, float_bits(100.f)};
+    const uint32_t values[] = {float_bits(100.f), 0, float_bits(100.f)};
     for (int i = 0; i < count; i++) {
         if (!update(&saved[i], addr[i], values[i], 0)) {
-            dm_render_1440_release();
+            dm_render_1080_release();
             available = 0;
             requested = 0;
-            LOG("[RED] 1440p scene settings unavailable, returning control to the game");
+            LOG("[RED] 1080p scene settings unavailable, returning control to the game");
             return;
         }
     }
-    if (first) LOG("[render] requested 2560x1440 scene in the docked 1920x1080 window");
+    if (first) LOG("[render] requested 1920x1080 scene at 100%% in docked mode");
 }

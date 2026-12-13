@@ -72,10 +72,10 @@ int dm_overlay_dpi(void) { return 0; }
 static void settings_save(void) { saves++; }
 static void dm_haptics_android_set(int on) { (void)on; }
 static void dm_haptics_android_tap(void) {}
-static int docked, qhd, modes = 2;
+static int docked, full_hd, modes = 2;
 static void dm_set_opmode(int mode) { assert(mode == 0 || mode == 1); docked = mode; }
-static void dm_render_1440_select(int selected) { qhd = selected; }
-static int dm_render_mode(void) { return docked + qhd; }
+static void dm_render_1080_select(int selected) { full_hd = selected; }
+static int dm_render_mode(void) { return docked + full_hd; }
 static int dm_render_modes(void) { return modes; }
 static int pad_labels(void) { return 0; }
 static void menu_tab(int tab) { (void)tab; }
@@ -754,13 +754,13 @@ int main(int argc, char **argv) {
             npu_available = lossless_available = 0;
             menu_do(OVM_DISPLAY); assert(atomic_load(&g_set_display) == OV_FILL); menu_do(OVM_DISPLAY); menu_do(OVM_DISPLAY);   // a press steps Fit, Fill, Stretch and round
             assert(atomic_load(&g_set_display) == OV_FIT);
-            menu_do(OVM_MODE); assert(docked && !qhd);
-            menu_do(OVM_MODE); assert(!docked && !qhd);
-            menu_mode(2); assert(!docked && !qhd);
+            menu_do(OVM_MODE); assert(docked && !full_hd);
+            menu_do(OVM_MODE); assert(!docked && !full_hd);
+            menu_mode(2); assert(!docked && !full_hd);
             modes = 3;
-            menu_do(OVM_MODE); assert(docked && !qhd);
-            menu_do(OVM_MODE); assert(docked && qhd);
-            menu_do(OVM_MODE); assert(!docked && !qhd);
+            menu_do(OVM_MODE); assert(docked && !full_hd);
+            menu_do(OVM_MODE); assert(docked && full_hd);
+            menu_do(OVM_MODE); assert(!docked && !full_hd);
             modes = 2;
         }
     }

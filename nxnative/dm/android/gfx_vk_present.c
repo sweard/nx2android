@@ -15,7 +15,7 @@
 #include <math.h>
 #include <time.h>
 #include "overlay_layout.h"
-#include "render_1440.h"
+#include "render_1080.h"
 #include "pixel_font.h"
 #include "overlay_vert.spv.h"
 #include "overlay_frag.spv.h"
@@ -542,7 +542,7 @@ static const char *ovm_button(int it) {
     default: return NULL;
     }
 }
-static const char *ovm_mode(int i) { return i == 2 ? "1440p" : i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
+static const char *ovm_mode(int i) { return i == 2 ? "1080p" : i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
 static const char *ovm_pad(int i) { return i ? TR("Label", "标签") : TR("Position", "位置"); }   // a controller's face buttons (front_android.c pad_labels)
 static const char *ovm_zone(int i) { return i ? TR("Half", "半屏") : TR("Circle", "圆圈"); }   // the sticks' touch area (dm_overlay_stick_zone); "Half screen" was the widest row, and the widest row sets every label's size (ov_menu_panel)
 static const char *ovm_display(int i) { return i == OV_STRETCH ? TR("Stretch", "拉伸") : i == OV_FILL ? TR("Fill", "填充") : TR("Fit", "适应"); }   // (overlay_layout.h ov_fit)
