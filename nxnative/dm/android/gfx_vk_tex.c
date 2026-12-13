@@ -429,17 +429,8 @@ static size_t pkg_upload_(vkimg_t *im, const tex_t *t, const vkfmt_t *f, int tra
         if (can_stage && (im->pkg_nohash ? part : im->pkg_page_hashes != NULL) &&
             wt_upload(cb, im, t, previous, &took)) return took;
         im->pkg_nohash = part;
-        if (!part) {
-            if (!im->pkg_page_hashes && im->pkg_span && !im->gpu_w && !linear && !f->dec &&
-                im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->samples == VK_SAMPLE_COUNT_1_BIT && t->L.size) {
-                uintptr_t first = (uintptr_t)t->mem, last = first + t->L.size - 1;
-                size_t page = getpagesize();
-                im->pkg_page_hashes = calloc(last / page - first / page + 1, sizeof(uint64_t));
-            }
-            if (im->pkg_page_hashes)
-                pkg_hash_pages(im->pkg_page_hashes, (uintptr_t)t->mem, t->mem, t->L.size, 0);
-            else im->pkg_hash = dm_xxh64(t->mem, t->L.size);
-        }
+        if (!part) pkg_record_hash(im, t, im->pkg_span && !im->gpu_w && !linear && !f->dec &&
+                                   im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->samples == VK_SAMPLE_COUNT_1_BIT && t->L.size);
     }
     size_t took = 0;
     unsigned bw = f->bw ? f->bw : 1, bh = f->bh ? f->bh : 1, bpb = f->bpb;

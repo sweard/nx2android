@@ -116,6 +116,19 @@ static uint64_t g_real_presented, g_generated_presented;   // successful hand-ov
 // decodes and encodes them again. UNORM games keep the UNORM swapchain. The overlay drawn after the blit is encoded too in an sRGB swapchain, so it shows a little lighter there
 static VkFormat g_want = VK_FORMAT_R8G8B8A8_UNORM;
 static VkSemaphore g_acq[8], g_done_sem[8]; static VkFence g_pfence[8]; static VkCommandPool g_ppool; static VkCommandBuffer g_pcb[8]; static uint32_t g_pi;
+static int g_pinflight[8];   // only a successful submit gives this slot a fence to wait for
+
+static void present_check(VkResult r, const char *op) {
+    if (r == VK_ERROR_DEVICE_LOST) die("[RED] [vk] device lost during present %s", op);
+    if (r != VK_SUCCESS) die("[RED] [vk] present %s failed (%d)", op, r);
+}
+static int present_wait(uint32_t n, const VkFence *fences, uint64_t timeout) {
+    if (!n) return 1;
+    VkResult r = vkWaitForFences(V.dev, n, fences, VK_TRUE, timeout);
+    if (r == VK_TIMEOUT) return 0;
+    present_check(r, "fence wait");
+    return 1;
+}
 static ANativeWindow *g_win;
 static int g_window_vote_hz;
 static VkImageView g_sview[8];
@@ -184,7 +197,8 @@ static void rot_drop_image(void) {
 static void swap_destroy(void) {
     pace_reset();
     present_time_reset();
-    if (g_swap) { pthread_mutex_lock(&g_vk_queue_mu); vkQueueWaitIdle(V.q); pthread_mutex_unlock(&g_vk_queue_mu);
+    if (g_swap) { pthread_mutex_lock(&g_vk_queue_mu); VkResult idle = vkQueueWaitIdle(V.q); pthread_mutex_unlock(&g_vk_queue_mu);
+                  present_check(idle, "queue idle");
                   vk_lsfg_destroy(); vk_vela_forget(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
                   for (uint32_t i = 0; i < g_nsimg; i++) { vkDestroySemaphore(V.dev, g_done_sem[i], NULL); g_done_sem[i] = VK_NULL_HANDLE; }
                   vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE; rot_drop_image(); g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR; }
@@ -285,7 +299,7 @@ static int swap_make(void) {
         VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, NULL, g_ppool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 8}; VKCHK(vkAllocateCommandBuffers(V.dev, &ai, g_pcb));
         for (int i = 0; i < 8; i++) {
             VKCHK(vkCreateSemaphore(V.dev, &sem, NULL, &g_acq[i]));
-            VkFenceCreateInfo f = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, NULL, VK_FENCE_CREATE_SIGNALED_BIT}; VKCHK(vkCreateFence(V.dev, &f, NULL, &g_pfence[i]));
+            VkFenceCreateInfo f = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VKCHK(vkCreateFence(V.dev, &f, NULL, &g_pfence[i]));
         }
     }
     if (g_pre != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) VKLOG("swapchain %ux%u format %d, %u images, pre-rotated (transform %#x; the window %ux%u)", g_next.width, g_next.height, g_sfmt, g_nsimg, (unsigned)g_pre, g_sext.width, g_sext.height);
@@ -1158,7 +1172,7 @@ static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {   // mo
 // present's command buffer; its staging buffer goes at a later present, once the copy has run (its slot's fence signalled, or the slot came round again)
 static void ov_theme_upload(VkCommandBuffer cb, uint32_t k, int lay) {
     typeof(g_tt[0]) *T = &g_tt[lay];
-    if (T->up && (k == T->upk || vkWaitForFences(V.dev, 1, &g_pfence[T->upk], 1, 0) == VK_SUCCESS)) { vkDestroyBuffer(V.dev, T->up, NULL); vkFreeMemory(V.dev, T->upm, NULL); T->up = VK_NULL_HANDLE; }
+    if (T->up && (!g_pinflight[T->upk] || present_wait(1, &g_pfence[T->upk], 0))) { vkDestroyBuffer(V.dev, T->up, NULL); vkFreeMemory(V.dev, T->upm, NULL); T->up = VK_NULL_HANDLE; }
     if (T->ready) return;
     const ov_theme *t = dm_overlay_theme(lay); T->ready = -1;
     if (!t || !t->px) return;
@@ -1190,7 +1204,7 @@ static void ov_theme_upload(VkCommandBuffer cb, uint32_t k, int lay) {
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
     T->t = t; T->upk = k; T->ready = 1;
 }
-static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: this present's slot (its fence is not signalled yet)
+static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: this present's idle slot
     uint32_t w = g_sext.width / 2, h = g_sext.height / 2; int lay = dm_overlay_layout();
     if (!g_ov.dsl) {
         VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
@@ -1235,7 +1249,7 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
     if (g_ov.w != w || g_ov.h != h || g_ov.lay != lay || g_ov.fk != ov_fps_key(fo) || (g_tt[lay].ready != 1 && (g_ov.cver != dm_overlay_custom_ver() || g_ov.floating != floating))) {   // (re)rasterize for this window size and layout
         g_ov.floating = floating;
         g_ov.cver = dm_overlay_custom_ver();   // (and, without a theme, the player's own layout: the outlines are in the static layer)
-        vkDeviceWaitIdle(V.dev);
+        present_check(vkDeviceWaitIdle(V.dev), "overlay device idle");
         if (g_ov.view) { vkDestroyImageView(V.dev, g_ov.view, NULL); vkDestroyImage(V.dev, g_ov.img, NULL); vkFreeMemory(V.dev, g_ov.mem, NULL); vkDestroyBuffer(V.dev, g_ov.up, NULL); vkFreeMemory(V.dev, g_ov.upm, NULL); if (g_ov.px && g_ov.px != g_ov.map) free(g_ov.px); g_ov.px = NULL; g_ov.map = NULL; }
         g_ov.lay = lay; uint32_t sh = ov_layout_sprites(w, h); float mr[4]; ov_menu_rect((float)g_sext.width, (float)g_sext.height, mr);
         g_ov.pw = (uint32_t)(mr[2] / 2) + 1; g_ov.ph = (uint32_t)(mr[3] / 2) + 1; if (g_ov.pw > w) g_ov.pw = w;
@@ -1271,8 +1285,8 @@ static int overlay_ready(VkCommandBuffer cb, uint32_t k, int menu) {   // k: thi
     // the panel as it was this frame: the next redraw, 33 ms on, tries again and the change lands then
     int panel_ok = 1;
     if (g_ov.uploaded && menu >= 0 && panel_changed) {   // only the panel, after the last copy out of the buffer has run
-        VkFence f[8]; uint32_t n = 0; for (uint32_t i = 0; i < 8; i++) if (i != k) f[n++] = g_pfence[i];
-        if (vkWaitForFences(V.dev, n, f, 1, 20000000ull) == VK_TIMEOUT) panel_ok = 0;
+        VkFence f[8]; uint32_t n = 0; for (uint32_t i = 0; i < 8; i++) if (g_pinflight[i]) f[n++] = g_pfence[i];
+        if (!present_wait(n, f, 20000000ull)) panel_ok = 0;
         else { y0 = g_ov.h + g_ov.sh; rows = g_ov.ph; g_ov.uploaded = 0; }
     }
     if (panel_ok && menu >= 0 && panel_changed) {
@@ -1768,6 +1782,13 @@ static void lp_take(uint32_t k) {   // the slot's fence has signalled: its copy 
     else VKLOG("[perf] input to screen, probe %llu: no frame stood out of the change before the event (%d pixels a frame)", (unsigned long long)g_lp.ev_n, before);
     g_lp.ev_on = 0; g_lp.ev_base = 0; atomic_store(&g_lp.ev_ns, 0);
 }
+static int retire_present_slot(uint32_t k, uint64_t timeout) {
+    if (!g_pinflight[k]) return 1;
+    if (!present_wait(1, &g_pfence[k], timeout)) return 0;
+    g_pinflight[k] = 0;
+    lp_take(k);
+    return 1;
+}
 static int acquire_present_slot(uint32_t k, uint64_t timeout, uint32_t *idx, uint64_t ticket, int *rebuilt) {
     VkResult r = vkAcquireNextImageKHR(V.dev, g_swap, timeout, g_acq[k], VK_NULL_HANDLE, idx);
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -1777,6 +1798,7 @@ static int acquire_present_slot(uint32_t k, uint64_t timeout, uint32_t *idx, uin
         r = vkAcquireNextImageKHR(V.dev, g_swap, timeout, g_acq[k], VK_NULL_HANDLE, idx);
     }
     if (r == VK_TIMEOUT || r == VK_NOT_READY) return 0;
+    if (r == VK_ERROR_DEVICE_LOST) present_check(r, "image acquire");
     if (r < 0) { framegen_forget(); VKRED_ONCE(90, "vkAcquireNextImageKHR: %d", r); return 0; }
     lat_mark(ticket, 2);
     return 1;
@@ -1793,8 +1815,7 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     // A redraw is not worth a freeze: this device's kgsl or compositor can hold a fence or a buffer for half a second, and waiting it out stalls the whole menu. Wait
     // 30 ms at most and give the frame up; the next redraw, 33 ms on, tries again with the newest state. Game frames still wait without a bound
     uint64_t wt = period < 0 ? 30000000ull : UINT64_MAX;
-    if (vkWaitForFences(V.dev, 1, &g_pfence[k], 1, wt) == VK_TIMEOUT) return PRESENT_FAILED;
-    lp_take(k);
+    if (!retire_present_slot(k, wt)) return PRESENT_FAILED;
     VkFormat want = im->fmt == VK_FORMAT_R8G8B8A8_SRGB || im->fmt == VK_FORMAT_B8G8R8A8_SRGB || im->fmt == VK_FORMAT_A8B8G8R8_SRGB_PACK32 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     if (want != g_want) { g_want = want; swap_destroy(); if (!swap_make()) return 0; }
     // RIFE reads the game window and writes private storage. Start its pack and HTP
@@ -1841,11 +1862,11 @@ prepare_picture:;
             goto prepare_picture;
         }
     }
-    vkResetFences(V.dev, 1, &g_pfence[k]);
     int turned = g_pre != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // composed into g_rot.img, then copied turned into the swapchain image
     VkImage tgt = turned ? g_rot.img : g_simg[idx]; VkImageView tview = turned ? g_rot.view : g_sview[idx];
     VkCommandBuffer cb = g_pcb[k];
-    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}; vkBeginCommandBuffer(cb, &bi);
+    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    present_check(vkBeginCommandBuffer(cb, &bi), "begin recording");
     vk_img_barrier_all(cb);   // after everything submitted before on this queue
     if (im->layout == VK_IMAGE_LAYOUT_UNDEFINED) { barrier(cb, im->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); im->layout = VK_IMAGE_LAYOUT_GENERAL; }   // an imported frame buffer, first shown (gl_android.c)
     VkImage source = im->img;
@@ -1905,13 +1926,16 @@ prepare_picture:;
         lay = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     } else {
         barrier(cb, tgt, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdClearColorImage(cb, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
-        // TRANSFER_WRITE -> TRANSFER_WRITE: Vulkan does not order two transfer writes to the same image;
-        // a driver free to reorder them (observed on Mali-G68) can run the clear after the blit and present black.
-        { VkImageMemoryBarrier cb_waw = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, tgt, rg};
-          vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &cb_waw); }
+        // Compare the final blit rectangle with the full composition target, including any reserved gamepad band.
+        if (dx || dy || dw != (int)g_sext.width || dh != (int)g_sext.height) {
+            VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            vkCmdClearColorImage(cb, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
+            // TRANSFER_WRITE -> TRANSFER_WRITE: Vulkan does not order two transfer writes to the same image;
+            // a driver free to reorder them (observed on Mali-G68) can run the clear after the blit and present black.
+            { VkImageMemoryBarrier cb_waw = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, tgt, rg};
+              vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &cb_waw); }
+        }
         VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {offsets[0], offsets[1]}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{dx, dy, 0}, {dx + dw, dy + dh, 1}}};
         vkCmdBlitImage(cb, source, VK_IMAGE_LAYOUT_GENERAL, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
         lay = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -1951,15 +1975,20 @@ prepare_picture:;
         barrier(cb, g_simg[idx], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     } else barrier(cb, g_simg[idx], lay, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     lp_copy(cb, k, im, cx, cy, cw, ch, period >= 0 ? ticket : 0);
-    vkEndCommandBuffer(cb);
+    present_check(vkEndCommandBuffer(cb), "end recording");
     // Wait at ALL_COMMANDS_BIT so the acquire semaphore gates the UNDEFINED -> dst layout transition
     // (barrier() uses ALL_COMMANDS_BIT) as well as transfer (blit path) and color-attachment output (SR / pre-rotation paths).
     VkPipelineStageFlags ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 1, &g_acq[k], &ws, 1, &cb, 1, &g_done_sem[idx]};
-    extern pthread_mutex_t g_vk_queue_mu;
+    present_check(vkResetFences(V.dev, 1, &g_pfence[k]), "fence reset");
     pthread_mutex_lock(&g_vk_queue_mu);
     r = vkQueueSubmit(V.q, 1, &si, g_pfence[k]);
-    if (r) { pthread_mutex_unlock(&g_vk_queue_mu); framegen_forget(); VKRED_ONCE(91, "present submit failed (%d)", r); return 0; }
+    // OOM leaves the semaphore operations unqueued. Retry the same image and wait once,
+    // without acquiring again or discarding recorded overlay uploads. Never recycle a stranded slot.
+    if (r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        r = vkQueueSubmit(V.q, 1, &si, g_pfence[k]);
+    if (r != VK_SUCCESS) { pthread_mutex_unlock(&g_vk_queue_mu); present_check(r, "submit"); }
+    g_pinflight[k] = 1;
     if (capture && !npu) vk_lsfg_submitted();
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, NULL, 1, &g_done_sem[idx], 1, &g_swap, &idx, NULL};
     uint32_t pid = ++g_pace_id;
@@ -1967,8 +1996,12 @@ prepare_picture:;
     VkPresentTimesInfoGOOGLE pti = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, NULL, 1, &ptm};
     if (V.has_dtiming) pi.pNext = &pti;
     r = vkQueuePresentKHR(V.q, &pi);
+    if (r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        r = vkQueuePresentKHR(V.q, &pi);
     if (V.has_dtiming && r >= 0) present_time_map(ptm.presentID, ticket, generated);
     pthread_mutex_unlock(&g_vk_queue_mu);
+    if (r == VK_ERROR_DEVICE_LOST || r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        present_check(r, "queue present");
     lat_mark(ticket, 3);
     if (r >= 0) {
         static int first_game_frame;

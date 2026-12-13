@@ -1,0 +1,181 @@
+"""Exercise the production presentation queue and plain blit without an Android device."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+import csrc
+
+DM = Path(__file__).resolve().parents[1] / 'nxnative/dm'
+SRC = (DM / 'android/gfx_vk_present.c').read_text(encoding='utf-8')
+
+
+@unittest.skipUnless(shutil.which('cc') and os.name != 'nt', 'requires a POSIX C compiler')
+class PresentCommands(unittest.TestCase):
+    def run_probe(self, source):
+        with tempfile.TemporaryDirectory() as tmp:
+            c, exe = Path(tmp) / 'probe.c', Path(tmp) / 'probe'
+            c.write_text('#define VK_NO_PROTOTYPES\n#include <vulkan/vulkan_core.h>\n#include <assert.h>\n' + source)
+            subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-pthread',
+                            '-I', str(DM / 'third_party/vulkan-headers/include'), str(c), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True, timeout=10)
+
+    def test_slot_recovery(self):
+        harness = r'''
+#include <pthread.h>
+#include <setjmp.h>
+#include <stdio.h>
+#include <string.h>
+static jmp_buf stop;
+static char error[160];
+#define die(...) do { snprintf(error, sizeof error, __VA_ARGS__); longjmp(stop, 1); } while (0)
+static struct { VkDevice dev; VkQueue q; int has_dtiming; } V;
+static pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;
+static VkSwapchainKHR g_swap;
+static uint32_t g_pace_id, slot, image;
+static int pending[8], acquired, done, waits, retires, resets, submits, presents, frames;
+static VkResult wait_error, reset_error, acquire_error, submit_error, present_error;
+static int fail_count;
+static void lp_take(uint32_t k) { assert(k == slot && !pending[k]); retires++; }
+#define VKRED_ONCE(...) ((void)0)
+#define framegen_forget() ((void)0)
+#define swap_destroy() assert(0)
+#define swap_make() 0
+#define lat_mark(...) ((void)0)
+#define pace_desired(...) 0
+#define present_time_map(...) ((void)0)
+#define vk_lsfg_submitted() assert(0)
+''' + csrc.between(SRC, 'static VkSemaphore g_acq[8]', 'static void present_check(') + r'''
+static VkResult vkWaitForFences(VkDevice d, uint32_t n, const VkFence *f, VkBool32 all, uint64_t timeout) {
+    assert(n == 1 && all && *f == g_pfence[slot] && pending[slot] && g_pinflight[slot]);
+    waits++;
+    if (wait_error) return wait_error;
+    pending[slot] = 0;
+    return VK_SUCCESS;
+}
+static VkResult vkResetFences(VkDevice d, uint32_t n, const VkFence *f) {
+    assert(n == 1 && *f == g_pfence[slot] && !pending[slot] && !g_pinflight[slot]);
+    resets++;
+    return reset_error;
+}
+static VkResult vkAcquireNextImageKHR(VkDevice d, VkSwapchainKHR swap, uint64_t t, VkSemaphore s, VkFence f, uint32_t *idx) {
+    assert(!acquired && !done && s == g_acq[slot] && !pending[slot]);
+    if (acquire_error) return acquire_error;
+    acquired = 1; *idx = image = frames % 3;
+    return VK_SUCCESS;
+}
+static VkResult vkQueueSubmit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence f) {
+    assert(acquired && !done && !pending[slot] && !g_pinflight[slot] && f == g_pfence[slot]);
+    assert(n == 1 && si->waitSemaphoreCount == 1 && *si->pWaitSemaphores == g_acq[slot]);
+    assert(si->commandBufferCount == 1 && *si->pCommandBuffers == g_pcb[slot]);
+    assert(si->signalSemaphoreCount == 1 && *si->pSignalSemaphores == g_done_sem[image]);
+    submits++;
+    if (submit_error && fail_count-- > 0) return submit_error;
+    pending[slot] = done = 1; acquired = 0;
+    return VK_SUCCESS;
+}
+static VkResult vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
+    assert(!acquired && done && pending[slot] && g_pinflight[slot]);
+    assert(*pi->pImageIndices == image && *pi->pWaitSemaphores == g_done_sem[image]);
+    presents++;
+    if (present_error && fail_count-- > 0) return present_error;
+    done = 0; frames++;
+    return VK_SUCCESS;
+}
+''' + csrc.function(SRC, 'static void present_check(') + csrc.function(SRC, 'static int present_wait(') + \
+            csrc.function(SRC, 'static int retire_present_slot(') + csrc.function(SRC, 'static int acquire_present_slot(') + r'''
+static void frame(void) {
+    uint32_t k = g_pi++ % 8; slot = k;
+    uint32_t idx; int rebuilt = 0, capture = 0, npu = 0;
+    double period = 0;
+    VkResult r;
+    if (!retire_present_slot(slot, UINT64_MAX)) return;
+    if (!acquire_present_slot(slot, UINT64_MAX, &idx, 1, &rebuilt)) return;
+    VkCommandBuffer cb = g_pcb[slot];
+''' + csrc.between(SRC, '    VkPipelineStageFlags ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;', '    lat_mark(ticket, 3);') + r'''
+}
+static void fatal(const char *why) {
+    if (!setjmp(stop)) { frame(); assert(0); }
+    assert(strstr(error, why));
+    assert(!pthread_mutex_trylock(&g_vk_queue_mu));
+    pthread_mutex_unlock(&g_vk_queue_mu);
+}
+int main(void) {
+    (void)g_ppool;
+    for (uintptr_t i = 0; i < 8; i++) {
+        g_pfence[i] = (VkFence)(i+1); g_acq[i] = (VkSemaphore)(i+11);
+        g_done_sem[i] = (VkSemaphore)(i+21); g_pcb[i] = (VkCommandBuffer)(i+31);
+    }
+    assert(present_wait(0, NULL, 0) && !waits);
+    submit_error = VK_ERROR_OUT_OF_DEVICE_MEMORY; fail_count = 1;
+    for (int i = 0; i < 9; i++) frame();
+    assert(frames == 9 && submits == 10 && resets == 9 && waits == 1 && retires == 1);
+    submit_error = 0; present_error = VK_ERROR_OUT_OF_HOST_MEMORY; fail_count = 1;
+    frame(); assert(frames == 10 && presents == 11 && !done);
+    present_error = 0; wait_error = VK_TIMEOUT; frame();
+    assert(g_pinflight[slot] && pending[slot] && resets == 10);
+    wait_error = VK_ERROR_OUT_OF_HOST_MEMORY; fatal("fence wait");
+    wait_error = VK_ERROR_DEVICE_LOST; fatal("device lost");
+    assert(resets == 10 && frames == 10 && !acquired);
+    wait_error = 0; acquire_error = VK_ERROR_DEVICE_LOST; fatal("device lost");
+    acquire_error = 0; reset_error = VK_ERROR_OUT_OF_HOST_MEMORY; fatal("fence reset");
+    assert(!g_pinflight[slot] && submits == 11);
+    // Each fatal case ends the real process. Start the next injection with no acquired image.
+    acquired = 0; reset_error = 0; submit_error = VK_ERROR_DEVICE_LOST; fail_count = 2;
+    fatal("device lost"); assert(!g_pinflight[slot] && submits == 12);
+    acquired = 0; submit_error = VK_ERROR_OUT_OF_HOST_MEMORY; fail_count = 2;
+    fatal("submit"); assert(!g_pinflight[slot] && submits == 14 && frames == 10);
+    acquired = 0; submit_error = 0; present_error = VK_ERROR_DEVICE_LOST; fail_count = 2;
+    fatal("device lost"); assert(g_pinflight[slot] && presents == 12);
+}
+'''
+        self.run_probe(harness)
+
+    def test_blit_coverage(self):
+        harness = r'''
+#include <string.h>
+static VkExtent2D g_sext = {8, 6};
+static int pixels[6][8], commands;
+#define barrier(cb, tgt, from, to) assert(!commands++ && from == VK_IMAGE_LAYOUT_UNDEFINED && to == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+#define vkCmdClearColorImage(cb, tgt, layout, color, count, range) clear(color)
+#define vkCmdPipelineBarrier(cb, src, dst, flags, nm, m, nb, b, ni, i) order(i)
+#define vkCmdBlitImage(cb, src, sl, dst, dl, count, region, filter) blit(region)
+static void clear(const VkClearColorValue *black) {
+    assert(commands++ == 1 && black->float32[3] == 1);
+    for (int i = 0; i < 3; i++) assert(!black->float32[i]);
+    memset(pixels, 0, sizeof pixels);
+}
+static void order(const VkImageMemoryBarrier *b) {
+    assert(commands++ == 2 && b->srcAccessMask == VK_ACCESS_TRANSFER_WRITE_BIT &&
+           b->dstAccessMask == VK_ACCESS_TRANSFER_WRITE_BIT && b->image == (VkImage)1);
+}
+static void blit(const VkImageBlit *b) {
+    assert(commands == 1 || commands == 3);
+    commands++;
+    for (int y = b->dstOffsets[0].y; y < b->dstOffsets[1].y; y++)
+        for (int x = b->dstOffsets[0].x; x < b->dstOffsets[1].x; x++)
+            pixels[y][x] = 1 + 8*y + x;
+}
+static void check(int dx, int dy, int dw, int dh, int expected) {
+    memset(pixels, 0xff, sizeof pixels); commands = 0;
+    VkImage tgt = (VkImage)1;
+    VkOffset3D offsets[2] = {{0, 0, 0}, {8, 6, 1}};
+''' + csrc.between(SRC, '        barrier(cb, tgt, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);',
+                   '        lay = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;') + r'''
+    assert(commands == expected);
+    for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) {
+        int inside = x >= dx && x < dx + dw && y >= dy && y < dy + dh;
+        assert(pixels[y][x] == (inside ? 1 + 8*y + x : 0));
+    }
+}
+int main(void) {
+    check(0, 0, 8, 6, 2);
+    check(1, 0, 6, 6, 4);
+    check(0, 1, 8, 4, 4);
+    check(0, 0, 8, 4, 4); // bottom gamepad band
+    check(0, 0, 7, 6, 4); // one column left over after rounding
+}
+'''
+        self.run_probe(harness)

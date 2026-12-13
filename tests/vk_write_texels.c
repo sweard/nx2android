@@ -66,13 +66,46 @@ static void record_copy(VkCommandBuffer cb, VkBuffer buffer, VkImage image, VkIm
     (void)cb;
 }
 #define vkCmdCopyBufferToImage record_copy
+static size_t hash_calls, hash_bytes;
+static uint64_t counted_hash(const void *data, size_t size) {
+    hash_calls++; hash_bytes += size;
+    return dm_xxh64(data, size);
+}
+#define dm_xxh64 counted_hash
 #include "gfx_vk_tex_regions.inc"
+#undef dm_xxh64
 #define __ANDROID__ 1
 #define ONCE_LOG(...) assert(0)
 #define LOG(...) assert(0)
 #define die(...) abort()
 void mtl_tex_cpu_written(const tex_t *tex) { assert(tex == &t); }
 /* PRODUCTION WRITERS */
+
+static void check_hash_policy(void) {
+    size_t size = 512 * 512 * 4;
+    uint8_t *bytes;
+    assert(!posix_memalign((void **)&bytes, getpagesize(), size));
+    memset(bytes, 0x32, size);
+    tex_t tex = {.mem = bytes}; tex.L.size = size;
+    vkimg_t image = {.pkg_mem = bytes, .pkg_len = size};
+    for (int i = 0; i < 4; i++) {
+        int enabled = i % 2;
+        setenv("DM_NVN_WT_SUBREGION", enabled ? "1" : "0", 1);
+        hash_calls = hash_bytes = 0;
+        pkg_record_hash(&image, &tex, 1);
+        assert(!!image.pkg_page_hashes == enabled);
+        assert(hash_bytes == size && hash_calls == (enabled ? size / getpagesize() : 1));
+        // A live toggle cannot change the baseline used to protect a GPU-written alias.
+        setenv("DM_NVN_WT_SUBREGION", enabled ? "0" : "1", 1);
+        assert(pkg_bytes_match(&image, &tex));
+        bytes[size - 1] ^= 1;
+        assert(!pkg_bytes_match(&image, &tex));
+    }
+    unsetenv("DM_NVN_WT_SUBREGION");
+    pkg_record_hash(&image, &tex, 0);
+    assert(!image.pkg_page_hashes && pkg_bytes_match(&image, &tex));
+    free(bytes);
+}
 
 static void run_case(nvn_texdesc desc, unsigned lv, unsigned ly, NVNcopyRegion r) {
     static uint64_t serial;
@@ -86,9 +119,7 @@ static void run_case(nvn_texdesc desc, unsigned lv, unsigned ly, NVNcopyRegion r
     memset(changed, 0, sizeof changed); generation = 1;
     im = (vkimg_t){.img = (VkImage)1, .pkg_span = storage, .pkg_stamp = generation};
     im.pkg_mem = storage; im.pkg_len = t.L.size;
-    size_t pages = ((uintptr_t)storage % pg + t.L.size + pg - 1) / pg;
-    im.pkg_page_hashes = calloc(pages, sizeof(uint64_t)); assert(im.pkg_page_hashes);
-    pkg_hash_pages(im.pkg_page_hashes, (uintptr_t)storage, storage, t.L.size, 0);
+    pkg_record_hash(&im, &t, 1); assert(im.pkg_page_hashes);
     wt_uploaded(&t, &im, 1);
     uint32_t pitch, rows, slices, block; uint64_t base; unsigned th, td;
     assert(!nvn_deswizzle_geom(&desc, lv, ly, &pitch, &rows, &slices, &base, &th, &td, &block));
@@ -113,7 +144,9 @@ static void run_case(nvn_texdesc desc, unsigned lv, unsigned ly, NVNcopyRegion r
     assert(!nvn_deswizzle(&desc, lv, ly, storage, reference, pitch));
     assert(!memcmp(expected, reference, len));  // pool bytes are authoritative even before a submission
     memset(src, 0, image * r.depth);
+    hash_calls = hash_bytes = 0;
     assert(wt_upload(0, &im, &t, im.pkg_stamp, &uploaded));
+    assert(hash_calls && hash_bytes < t.L.size);
     assert(uploaded == 2 * w * h * r.depth && regions == 2 * r.depth && calls >= 2 && barriers >= 2);
     assert(!memcmp(gpu, expected, len));
     // A different serial over this image sees the updated equality baseline.
@@ -152,6 +185,7 @@ static void run_case(nvn_texdesc desc, unsigned lv, unsigned ly, NVNcopyRegion r
     free(src); free(gpu); free(expected); free(reference); free(im.pkg_page_hashes); free(allocation);
 }
 int main(void) {
+    check_hash_policy();
     run_case((nvn_texdesc){.target=1,.format=0x25,.width=512,.height=512,.depth=1,.levels=3}, 1, 0, (NVNcopyRegion){37, 19, 0, 9, 7, 1});
     // Non-block-sized extents at the BC1 mip edge; layer 2 of the array.
     run_case((nvn_texdesc){.target=4,.format=0x42,.width=257,.height=129,.depth=4,.levels=2}, 0, 2, (NVNcopyRegion){240, 120, 0, 17, 9, 1});

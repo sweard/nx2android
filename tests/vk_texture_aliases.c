@@ -58,7 +58,8 @@ static void check_rgba8_pixels(NVNtexture *tex, unsigned w, unsigned h, const ui
 }
 // End-to-end upload byte count and GPU readback through the ordinary texture
 // lookup. Use NX2A_WRITE_TEXELS=1 with the existing standalone Android fixture.
-static void check_write_texels(NVNdevice *device, NVNqueue *queue) {
+static void check_write_texels(NVNdevice *device, NVNqueue *queue, int enabled) {
+    setenv("DM_NVN_WT_SUBREGION", enabled ? "1" : "0", 1);
     enum { W = 512, H = 512, BYTES = W * H * 4 };
     static _Alignas(16384) uint8_t storage[BYTES + 0x4000], seed[BYTES], expected[BYTES];
     NVNmemoryPoolBuilder pb; NVNmemoryPool pool;
@@ -71,28 +72,27 @@ static void check_write_texels(NVNdevice *device, NVNqueue *queue) {
     API(nvnTextureBuilderSetFormat)(&tb, NVN_FORMAT_RGBA8); API(nvnTextureBuilderSetStorage)(&tb, &pool, 0);
     memset(seed, 0x32, BYTES); memset(expected, 0x32, BYTES);
     API(nvnTextureBuilderSetPackagedTextureData)(&tb, seed); assert(API(nvnTextureInitialize)(&tex, &tb));
-    mtl_sub_begin(); assert(vk_tex((tex_t *)&tex)); assert(mtl_wait(mtl_sub_commit(), UINT64_MAX));
+    mtl_sub_begin();
+    vkimg_t *resident = vk_tex((tex_t *)&tex);
+    assert(resident && !!resident->pkg_page_hashes == enabled);
+    assert(mtl_wait(mtl_sub_commit(), UINT64_MAX));
     extern uint64_t g_pkg_bytes;
-    for (int enabled = 0; enabled <= 1; enabled++) {
-        setenv("DM_NVN_WT_SUBREGION", enabled ? "1" : "0", 1);
-        uint8_t patch[8 * 8 * 4]; NVNcopyRegion r = {40, 40, 0, 8, 8, 1};
-        for (int pass = 0; pass < 2; pass++) {
-            memset(patch, 50 + enabled * 2 + pass, sizeof patch);
-            API(nvnTextureWriteTexels)(&tex, NULL, &r, patch);
-            for (int y = 0; y < 8; y++) memcpy(expected + ((40 + y) * W + 40) * 4, patch + y * 32, 32);
-        }
-        uint64_t before = g_pkg_bytes;
-        check_rgba8_pixels(&tex, W, H, expected);
-        fprintf(stderr, "WriteTexels enabled=%d: %llu bytes, all %d pixels match\n", enabled, (unsigned long long)(g_pkg_bytes - before), W * H);
-        assert(g_pkg_bytes - before == (enabled ? 2 * sizeof patch : BYTES));
+    uint8_t patch[8 * 8 * 4]; NVNcopyRegion r = {40, 40, 0, 8, 8, 1};
+    for (int pass = 0; pass < 2; pass++) {
+        memset(patch, 50 + enabled * 2 + pass, sizeof patch);
+        API(nvnTextureWriteTexels)(&tex, NULL, &r, patch);
+        for (int y = 0; y < 8; y++) memcpy(expected + ((40 + y) * W + 40) * 4, patch + y * 32, 32);
     }
-    // Write the shared image through a second texture after the last staged hit.
+    uint64_t before = g_pkg_bytes;
+    check_rgba8_pixels(&tex, W, H, expected);
+    fprintf(stderr, "WriteTexels enabled=%d: %llu bytes, all %d pixels match\n", enabled, (unsigned long long)(g_pkg_bytes - before), W * H);
+    assert(g_pkg_bytes - before == (enabled ? 2 * sizeof patch : BYTES));
+    // Write the shared image through a second texture after either upload path.
     NVNtexture alias;
     API(nvnTextureBuilderSetPackagedTextureData)(&tb, NULL);
     assert(API(nvnTextureInitialize)(&alias, &tb));
     mtl_sub_begin();
-    vkimg_t *resident = vk_tex((tex_t *)&tex);
-    assert(resident && vk_tex((tex_t *)&alias) == resident);
+    assert(vk_tex((tex_t *)&tex) == resident && vk_tex((tex_t *)&alias) == resident);
     assert(mtl_wait(mtl_sub_commit(), UINT64_MAX));
     NVNcommandBuffer cb;
     assert(API(nvnCommandBufferInitialize)(&cb, device));
@@ -107,7 +107,7 @@ static void check_write_texels(NVNdevice *device, NVNqueue *queue) {
     assert(resident->gpu_w);
 
     // Mark guest storage dirty without changing its bytes. The GPU clear wins.
-    uint64_t before = g_pkg_bytes;
+    before = g_pkg_bytes;
     dm_guest_write_prepare(storage, 1);
     assert(nvn_dirty_since_span(resident->pkg_span, storage, BYTES, resident->pkg_stamp));
     for (int i = 0; i < BYTES; i += 4) memcpy(seed + i, (uint8_t[]){0, 255, 0, 255}, 4);
@@ -134,7 +134,9 @@ int __wrap_main(void) {
     NVNqueueBuilder qb;NVNqueue queue;
     API(nvnQueueBuilderSetDefaults)(&qb);API(nvnQueueBuilderSetDevice)(&qb,&device);assert(API(nvnQueueInitialize)(&queue,&qb));
     assert(API(nvnProgramInitialize)(&alias_program,&device));((prog_t *)&alias_program)->nstage=2;
-    if(getenv("NX2A_WRITE_TEXELS"))check_write_texels(&device, &queue);
+    if (getenv("NX2A_WRITE_TEXELS")) {
+        for (int enabled = 0; enabled <= 1; enabled++) check_write_texels(&device, &queue, enabled);
+    }
     else if(getenv("NX2A_ALIAS_PACKAGED"))check_packaged_identity(&device);
     else {check_texture_srgb_aliases(&device,&queue);puts("PASS: 4096 pixels across 8 format pairs, both writer orders and cached alternating writes");}
     API(nvnProgramFinalize)(&alias_program);API(nvnQueueFinalize)(&queue);API(nvnDeviceFinalize)(&device);

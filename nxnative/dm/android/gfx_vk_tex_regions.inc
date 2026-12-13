@@ -41,6 +41,22 @@ static int pkg_hash_pages(uint64_t *hashes, uintptr_t addr, const uint8_t *bytes
     return 1;
 }
 
+// Change hash formats only at a full upload. An existing baseline must still
+// protect GPU writes if the live switch changes before the next dirty check.
+static void pkg_record_hash(vkimg_t *im, const tex_t *t, int eligible) {
+    if (!eligible || !wt_enabled()) {
+        free(im->pkg_page_hashes);
+        im->pkg_page_hashes = NULL;
+    } else if (!im->pkg_page_hashes) {
+        uintptr_t first = (uintptr_t)t->mem, last = first + t->L.size - 1;
+        size_t page = getpagesize();
+        im->pkg_page_hashes = calloc(last / page - first / page + 1, sizeof(uint64_t));
+    }
+    if (im->pkg_page_hashes)
+        pkg_hash_pages(im->pkg_page_hashes, (uintptr_t)t->mem, t->mem, t->L.size, 0);
+    else im->pkg_hash = dm_xxh64(t->mem, t->L.size);
+}
+
 static int pkg_bytes_match(const vkimg_t *im, const tex_t *t) {
     if (im->pkg_nohash || im->pkg_len != t->L.size) return 0;
     if (im->pkg_page_hashes)

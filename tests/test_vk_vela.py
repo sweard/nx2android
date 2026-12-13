@@ -19,7 +19,8 @@ class VelaFrame(unittest.TestCase):
 #include <stdint.h>
 #include <string.h>
 typedef int VkResult;
-enum { VK_NULL_HANDLE=0, VK_SUCCESS=0, VK_TIMEOUT=2, VK_NOT_READY=1, VK_ERROR_OUT_OF_DATE_KHR=-1 };
+enum { VK_NULL_HANDLE=0, VK_SUCCESS=0, VK_TIMEOUT=2, VK_NOT_READY=1, VK_ERROR_OUT_OF_DATE_KHR=-1, VK_ERROR_DEVICE_LOST=-4 };
+#define present_check(r, op) assert((r) == VK_SUCCESS)
 static struct { int dev; } V;
 static int g_swap, g_acq[1], present_backend, replies[2], pos, resize, lost;
 static char events[12];
@@ -38,7 +39,7 @@ static int run(int mode, int backend, int first, int second, int rebuild) {
     present_backend=backend; replies[0]=first; replies[1]=second;
 ''' + csrc.between(src, '    int defer_slot = ', '    int cx = crop ?') + r'''
     note(mode==PRESENT_CAPTURE ? 'M' : 'R');
-''' + csrc.between(src, '    if (defer_slot) {', '    vkResetFences(V.dev, 1, &g_pfence[k]);') + r'''
+''' + csrc.between(src, '    if (defer_slot) {', '    int turned = g_pre') + r'''
     return PRESENT_SUBMITTED;
 }
 int main(void) {

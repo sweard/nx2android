@@ -16,7 +16,8 @@ class TextureFormatAliases(unittest.TestCase):
         code=code.replace('/* LOOKUP */',part('static vkimg_t *vk_tex_(const tex_t *t) {', '// Packaged textures give up'))
         from csrc import function
         regions=(W/'nxnative/dm/android/gfx_vk_tex_regions.inc').read_text()
-        code=code.replace('/* GPU WRITE BASELINE */', '#include <unistd.h>\n' +
+        # Strict C11 hides getpagesize on glibc. Enabling all extensions conflicts with the harness mutex stub.
+        code=code.replace('/* GPU WRITE BASELINE */', 'extern int getpagesize(void);\n' +
                           function(regions, 'static int pkg_hash_pages(') + '\n' +
                           function(regions, 'static int pkg_bytes_match('))
         bindings = part('enum { TREG_OLD', 'uint64_t g_samp_gen')

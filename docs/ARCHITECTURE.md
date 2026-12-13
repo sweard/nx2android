@@ -69,13 +69,16 @@ write-tracked Vulkan colour texture, the Android backend also stages the linear
 source rectangles. Before upload it checks the expected bytes on touched pages
 and the dirty generations of the remaining pages. Unaccounted writes, an upload
 through an alias, or a staging limit fall back to the ordinary texture upload.
-For eligible textures, a full upload records a 64-bit guest-content hash per host
-page. A verified rectangle upload refreshes only its touched hashes from the
+With rectangle uploads enabled, a full upload records a 64-bit guest-content
+hash per host page for eligible textures. A verified rectangle upload refreshes only its touched hashes from the
 validated staging snapshot. The shared image owns these hashes. After a GPU
 write, a dirty notification with identical guest bytes preserves the GPU image.
 Changed guest bytes take the full upload path.
 Overlapping rectangles are copied in write order. Set `DM_NVN_WT_SUBREGION=0`
-to disable rectangle uploads.
+to disable rectangle uploads and use one whole-texture hash on full uploads.
+A live switch keeps the previous baseline for equality checks until a full
+upload replaces it. Re-enabling staging needs a paged baseline for a tracked
+texture with content hashes.
 
 The Vulkan pipeline cache is a writable driver product under `DM_ROOT`, separate
 from portable shader assets. Its envelope validates renderer ABI, device/driver
@@ -270,6 +273,13 @@ the device fetches, pipelines are built exactly as before.
 How a game's frames are paced is decided in one module, `nxnative/dm/host/dm_pacing.c`: the frame-rate target (`game.tsv` `fps_target`, `DM_FPS_TARGET`), the 30 fps ceiling (`fps_ceiling`, `DM_FPS_CEILING`), the frame step's hold (`fps_hold`, `DM_FPS_HOLD`), presents on the display's ticks (`present_interval`, `DM_PRESENT_INTERVAL`), the Android governor (`DM_ADAPTIVE_FPS`, `DM_FPS_PIN`, `DM_ADAPT_UP_PCT`), the legacy window-rate setting (`DM_VK_WINDOW_GAME_RATE`, superseded on Android by the player's FPS limit) and GPU turbo (`DM_GPU_TURBO`). The mechanisms stay where they run (the frame step in `loader.c` and `nvn_fstep.h`, the 60 fps writes in `hle_fpslock.c`, the present interval in `hle_nvn.c`, presents and the rate vote in `gfx_vk_present.c`, the governor in `perf_android.c`) and ask it. At start-up the log has the whole policy in one line (`pacing: target 60 fps (game profile fps_target), ceiling 0, hold on ...`). The governor judges no frame in the first 4 s after launch (as after any step), and a game that flips its own present interval six times in a second under one of its steps (the game's own 60/30 controller, Link's Awakening's) takes it back to the top step for good: the log says `adaptive frame rate: 60 fps for good`. A profile chooses its policy with one `android.tsv` row, `pacing <preset>` (below). Test harnesses that cut the governor out of `perf_android.c` compile the real `dm_pacing.c` with it (`tests/csrc.py` `pacing_files`).
 
 The presenter bounds GPU-work lead by the swapchain depth and resets an ordinary-frame target that is already too far ahead after an outlying GPU sample. Display-latency statistics keep the time the presenter first took a real frame across its LSFG midpoint and real-frame follow-up; the follow-up updates the acquire and present timestamps without replacing that original dequeue time.
+
+Only a successful queue submission makes a presentation slot's fence eligible
+for waiting. On an out-of-memory result the presenter retries the failed submit
+or present once with the same image and semaphores. Persistent allocation failure
+or device loss ends the run. The ordinary blit skips the black clear and its
+write barrier only when the final rectangle covers the entire composition target,
+including any area reserved for the gamepad.
 
 ## Descriptor cache hashing
 
