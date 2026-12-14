@@ -179,6 +179,7 @@ typedef struct { VkBuffer b; VkDeviceSize off; VkBuffer cb; VkDeviceSize coff; u
 // this result until that drain. Neither producer waits with the queue locked.
 extern pthread_mutex_t g_vk_queue_mu;
 int vk_dq_async_parts;
+int vk_dq_record_tid;   // published during vk_init, recorder_main never exits
 void vk_dq_before_queue(void) { if (vk_dq_async_parts) drain_at(DQ_SUBMIT); }
 typedef struct { VkQueue q; VkCommandBuffer up, next; } dq_part;
 static struct { uint64_t n, lock, peak, submit; int drop; } parts;
@@ -472,6 +473,7 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
     pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&t, &at, recorder_main, NULL)) die("[vk] recorder thread");
 #ifdef __ANDROID__
+    vk_dq_record_tid = pthread_gettid_np(t);
     if (vk_perf_detail) have_recorder_clock = !pthread_getcpuclockid(t, &recorder_clock);
 #endif
     pthread_attr_destroy(&at);

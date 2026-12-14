@@ -416,6 +416,12 @@ choose the same first source for the shader map (issue #461).
 
 RomFS in the data pack is hard-linked to the extraction when the volume allows it, so it takes no extra space.
 
+The optional `DM_PIN_RECORD` diagnostic changes only the Vulkan command
+recorder's CPU affinity. The queue publishes its worker ID at initialization.
+The presenting thread handles live transitions, keeps the initial mask for
+restoration and leaves replay placement, performance hints and frame pacing
+unchanged. The diagnostic is off by default.
+
 Generated NVN APKs declare Android Performance Game Mode through `android.game_mode_config`
 and the Android 12 metadata fallback (`mkapk.py --game-mode-performance`, selected
 by the porter's existing graphics classification). GL ports and standalone APK

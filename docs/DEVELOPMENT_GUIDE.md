@@ -295,6 +295,16 @@ transform-feedback work. The exclusion counts overlap. `pair_final_ms` totals
 the first final-submit cost of each adjacent small pair within a frame. NVN
 job fences and resource dependencies can still make those boundaries mandatory.
 
+For an in-scene CPU scheduling comparison with `DM_VK_MT_REPLAY=1`, leave
+`DM_PIN_REPLAY` unchanged. In a debug build, append `env DM_PIN_RECORD=prime`
+to the control file. The Vulkan recorder is restricted to the highest-rated
+CPUs within its original affinity. Append `env DM_PIN_RECORD=0` to restore
+that mask. The default is off. Verify the thread ID and transition in the
+log, discard settling frames and compare equal windows in both orders.
+Sample the recorder and replay CPU IDs with their frequency policies.
+A rated maximum does not predict the active frequency or thermal limits.
+Do not count a refused change as a successful toggle.
+
 Use `DM_VK_PASS_TIMES=1` and set `DM_VK_LIST_AT=now#2` once in the scene.
 Join pass timings by fence and query index. A GPU frequency of -1 means
 unavailable. `DM_VK_BARRIER_STATS=1` with FPS logging reports conservative

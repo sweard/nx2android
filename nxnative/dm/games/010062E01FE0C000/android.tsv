@@ -1,4 +1,7 @@
 # Digimon Story: Time Stranger on Android (Unreal Engine 4 on SDK 20.5.21, update 1.2.2 with its 14 DLC; keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-14 PMA110, Android 17, Adreno 840, Turnip 2648b2059f, 1385b867 + recorder diagnostic, docked, 1080p60 virtual display.
+# Underground tracks, 1.2.2. With replay on CPUs 6 and 7, restricting the recorder to the same cores reduced mean recorder
+# CPU time from 19.32 to 15.71 ms over two diagnostic runs (ABBA and BAAB). No change to the profile defaults.
 # 2026-12-14 PMA110, Android 17, Adreno 840, Turnip 2648b2059f, 17f48e38 + diagnostics, docked, 1080p60 virtual display.
 # Underground tracks, 1.2.2. About 104 logical submissions per frame even at different frame rates. No merging.
 # 2026-12-14 PMA110, Android 17, Adreno 840, Turnip 2648b2059f, c070e242 + diagnostic changes, docked, 1080p60 virtual display.

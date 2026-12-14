@@ -196,6 +196,7 @@ DM_OVERLAY_SPLIT	bool	0	debug	start	overlay_layout.h	1 = on a window narrower th
 DM_PAD_LABEL	bool		debug	start	front_android.c	a physical controller's face buttons go to the game by their label (an Xbox controller's A is the game's A) instead of by their position (the Switch's: the bottom button is B, the right one A). The game's prompts name the button (A to confirm, B to go back), which an Xbox controller's labels match a
 DM_PAD_MERGE	bool		debug	?	front_android.c front_mac.m	
 DM_PAD_XBOX	bool		debug	start	front_android.c	a physical controller's face buttons go to the game by their label (an Xbox controller's A is the game's A) instead of by their position (the Switch's: the bottom button is B, the right one A). The game's prompts name the button (A to confirm, B to go back), which an Xbox controller's labels match a
+DM_PIN_RECORD	str	0	debug	live	perf_android.c	prime restricts only the Vulkan recorder to its allowed highest-rated CPUs with DM_VK_MT_REPLAY=1. 0 restores its previous affinity. Does not change DM_PIN_REPLAY
 DM_PIN_REPLAY	str	0	profile	?	perf_android.c	pin the replay thread to fast cores: 0 = no, "prime" = the fastest core, "need" = the fastest core only while the replay is slow, other values = the big cores
 DM_PREEMPT	int		debug	?	hle_thread.c	
 DM_PRELOAD	str		debug	?	main.c	Exercise the early-start path on Mac (on iOS it is called from the App's main())

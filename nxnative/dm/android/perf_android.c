@@ -218,9 +218,9 @@ static void hint_threads_scan(int32_t self) {
 // start of 3 of about 30 runs of Breath of the Wild, and those runs stayed slower; all eight cores were online and allowed to the app when read during a run,
 // so the refusal seems to come while the app is still being moved into its foreground core group (a guess, not seen directly). So a refusal is tried again,
 // every 120 presents for up to 60 tries, and the log says which try held
-// The cores of the highest maximum clock (which 1), every core above the lowest maximum clock (2), or every core (0) for the calling thread: 0, or -1 with
+// The cores of the highest maximum clock (which 1), every core above the lowest maximum clock (2), or every core (0). Return 0, or -1 with
 // errno from sched_setaffinity, or -2 when the cores' clocks are unknown or all alike. l: the cores, for logs; *hi: the highest maximum clock in MHz
-static int pin_set(int which, char *l, size_t ln, long *hi) {
+static int pin_apply(int tid, const cpu_set_t *allowed, int which, char *l, size_t ln, long *hi) {
     long n = sysconf(_SC_NPROCESSORS_CONF); if (n > 32) n = 32;
     long mhz[32] = {0}, top = 0, lo = 0;
     for (long c = 0; c < n; c++) { char p[96]; snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%ld/cpufreq/cpuinfo_max_freq", c); FILE *f = fopen(p, "r");
@@ -228,8 +228,48 @@ static int pin_set(int which, char *l, size_t ln, long *hi) {
     *hi = top; l[0] = 0;
     if (which && (!top || top == lo)) return -2;
     cpu_set_t set; CPU_ZERO(&set); size_t o = 0;
-    for (long c = 0; c < n; c++) if (!which || (which == 1 ? mhz[c] == top : mhz[c] > lo)) { CPU_SET(c, &set); if (o < ln) o += (size_t)snprintf(l + o, ln - o, " %ld", c); }
-    return sched_setaffinity(0, sizeof set, &set) ? -1 : 0;
+    for (long c = 0; c < n; c++) {
+        if (allowed && !CPU_ISSET(c, allowed)) continue;
+        if (which && !(which == 1 ? mhz[c] == top : mhz[c] > lo)) continue;
+        CPU_SET(c, &set);
+        if (o < ln) o += (size_t)snprintf(l + o, ln - o, " %ld", c);
+    }
+    if (allowed && !o) return -2;
+    return sched_setaffinity(tid, sizeof set, &set) ? -1 : 0;
+}
+static int pin_set(int which, char *l, size_t ln, long *hi) {
+    return pin_apply(0, NULL, which, l, ln, hi);
+}
+
+// On one 1,991-draw scene the recorder spent 15 vs 26 ms of CPU per frame
+// while replay was pinned in both windows. Change only the recorder, without
+// restarting the game. This worker lives until process exit. The presenting
+// thread owns this state and never changes the caller's or a driver's mask.
+void dm_perf_record_frame(int tid, uint64_t frame) {
+    static cpu_set_t saved;
+    static int pinned, requested;
+    static uint64_t retry;
+    if (tid <= 0) return;
+    const char *e = getenv("DM_PIN_RECORD");
+    int want = e && !strcmp(e, "prime");
+    if (want != requested) { requested = want; retry = 0; }
+    if (want == pinned || frame < retry) return;
+    char list[160]; long hi;
+    int rc;
+    if (want) {
+        rc = sched_getaffinity(tid, sizeof saved, &saved);
+        if (!rc) rc = pin_apply(tid, &saved, 1, list, sizeof list, &hi);
+    } else rc = sched_setaffinity(tid, sizeof saved, &saved);
+    if (rc) {
+        int err = errno;
+        if (!retry) LOG("[RED] [perf] DM_PIN_RECORD %s failed for tid %d: %s", want ? "prime" : "restore", tid,
+                        rc == -2 ? "no distinct allowed prime CPUs" : strerror(err));
+        retry = rc == -2 ? UINT64_MAX : frame + 120;
+        return;
+    }
+    pinned = want;
+    if (want) LOG("[perf] DM_PIN_RECORD frame=%llu tid=%d prime CPUs%s (up to %ld MHz)", (unsigned long long)frame, tid, list, hi);
+    else LOG("[perf] DM_PIN_RECORD frame=%llu tid=%d restored original affinity", (unsigned long long)frame, tid);
 }
 // DM_PIN_REPLAY=need: the replay thread starts on every core and goes to the prime cores only while its mean time a frame (dm_perf_frame_cost) is over
 // PIN_ON_NS, and back to every core once it has stayed under PIN_OFF_NS for 20 s. Pinned for good (prime), a fast device pays for cores it does not need: an

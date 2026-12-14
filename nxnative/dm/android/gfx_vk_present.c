@@ -2422,6 +2422,7 @@ static uint64_t present_enqueue(vkimg_t *im, VkFormat format, const int crop[4],
     pthread_mutex_unlock(&g_pq_mu);
     return n;
 }
+void dm_perf_record_frame(int tid, uint64_t frame);
 void dm_perf_frame(double period); void dm_perf_frame_cost(int64_t replay_ns, int64_t gpu_ns);   // perf_android.c
 uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
     vk_init();
@@ -2431,6 +2432,7 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
     dm_perf_frame(period);   // paced to the game's frame period, and its work time reported to ADPF
     uint64_t n = ++g_presents;
     uint64_t ready_ns = mono_ns();
+    if (vk_dq_record_tid > 0) dm_perf_record_frame(vk_dq_record_tid, n);
     lp_env(n);
     // without display times (no VK_GOOGLE_display_timing, no window, or none came back) the hand-over time stands in, as before: the governor's late check needs readings
     { int disp = V.has_dtiming && dm_front_window() && (n <= 240 || g_pres_recorded);

@@ -21,7 +21,7 @@
 // replay thread updates these counters. The presenter has its own window.
 extern int vk_perf_detail;
 void vk_dq_replay_scope(int replay, int split);
-extern int vk_dq_async_parts;
+extern int vk_dq_async_parts, vk_dq_record_tid;
 void vk_dq_before_queue(void);   // before locking g_vk_queue_mu, never while holding it
 void vk_dq_part(VkQueue q, VkCommandBuffer main, VkCommandBuffer upload, VkCommandBuffer next);
 int vk_dq_finish_parts(void);   // after vkEndCommandBuffer has drained the recorder

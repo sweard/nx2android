@@ -111,7 +111,8 @@ int main(void) {
     def test_pin_set_picks_the_cores(self):
         """pin_set itself on this machine: every core always works; prime and big say when the clocks are unknown or alike"""
         src = csrc.read('nxnative/dm/android/perf_android.c')
-        pin_set = csrc.function(src, 'static int pin_set(int which, char *l, size_t ln, long *hi) {', 'perf_android.c')
+        pin_set = (csrc.function(src, 'static int pin_apply(')
+                   + csrc.function(src, 'static int pin_set('))
         harness = r'''
 #define _GNU_SOURCE
 #include <assert.h>
@@ -137,6 +138,77 @@ int main(void) {
             self.assertEqual(r.returncode, 0, r.stderr)
             r = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+@unittest.skipUnless(shutil.which('cc') and sys.platform != 'win32', 'POSIX C compiler required')
+class RecorderAffinity(unittest.TestCase):
+    def test_live_pin_and_restore_only_the_recorder(self):
+        src = csrc.read('nxnative/dm/android/perf_android.c')
+        code = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#define cpu_set_t unsigned
+#define CPU_ZERO(s) (*(s)=0)
+#define CPU_SET(n,s) (*(s)|=1u<<(n))
+#define CPU_ISSET(n,s) (*(s)&(1u<<(n)))
+#define sysconf(n) 4
+#define LOG(...) do { if (0) printf(__VA_ARGS__); } while(0)
+static unsigned mask=11, reads, writes, clocks=1, fail_get, fail_set, cpu;
+static FILE *core_file(const char *p) {
+    assert(sscanf(p,"/sys/devices/system/cpu/cpu%u/cpufreq/cpuinfo_max_freq",&cpu)==1);
+    return clocks ? stdin : NULL;
+}
+#define fopen(p,m) core_file(p)
+#define fscanf(f,fmt,out) (*(out)=cpu<2 ? 1000000 : 2000000, 1)
+#define fclose(f) ((void)(f))
+static int sched_getaffinity(int tid, size_t n, unsigned *set) {
+    assert(tid==42 && n==sizeof *set); reads++;
+    if (fail_get) { errno=EINVAL; return -1; }
+    *set=mask; return 0;
+}
+static int sched_setaffinity(int tid, size_t n, const unsigned *set) {
+    assert(tid==42 && n==sizeof *set); writes++;
+    if (fail_set) { errno=EINVAL; return -1; }
+    mask=*set; return 0;
+}
+''' + csrc.function(src, 'static int pin_apply(') + csrc.function(src, 'void dm_perf_record_frame(') + r'''
+int main(void) {
+    unsetenv("DM_PIN_RECORD");
+    dm_perf_record_frame(42,1);
+    setenv("DM_PIN_RECORD","invalid",1); dm_perf_record_frame(42,2);
+    setenv("DM_PIN_RECORD","prime",1); dm_perf_record_frame(0,3);
+    assert(!reads && !writes);
+    fail_get=1; dm_perf_record_frame(42,4);
+    fail_get=0; dm_perf_record_frame(42,123);
+    assert(reads==1 && !writes);
+    dm_perf_record_frame(42,124); dm_perf_record_frame(42,125);
+    assert(mask==8 && writes==1 && reads==2); // CPU 2 also prime, but outside original mask
+    fail_set=1; setenv("DM_PIN_RECORD","0",1); dm_perf_record_frame(42,126);
+    assert(mask==8 && writes==2);
+    fail_set=0; dm_perf_record_frame(42,246); assert(mask==11 && writes==3);
+    mask=3; setenv("DM_PIN_RECORD","prime",1); dm_perf_record_frame(42,247);
+    dm_perf_record_frame(42,400); assert(mask==3 && writes==3);
+    unsetenv("DM_PIN_RECORD"); dm_perf_record_frame(42,401);
+    mask=15; clocks=0; setenv("DM_PIN_RECORD","prime",1); dm_perf_record_frame(42,402);
+    assert(mask==15 && writes==3);
+    unsetenv("DM_PIN_RECORD"); dm_perf_record_frame(42,403);
+    clocks=1; fail_set=1; setenv("DM_PIN_RECORD","prime",1); dm_perf_record_frame(42,404);
+    assert(mask==15 && writes==4);
+    fail_set=0; dm_perf_record_frame(42,524); assert(mask==12 && writes==5);
+    unsetenv("DM_PIN_RECORD"); dm_perf_record_frame(42,525);
+    assert(mask==15 && writes==6);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            c, exe = Path(tmp) / 'record.c', Path(tmp) / 'record'
+            c.write_text(code, encoding='utf-8')
+            subprocess.run(['cc', '-std=gnu11', '-O2', '-Wall', '-Werror', str(c), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True, timeout=10)
 
 
 if __name__ == '__main__':
