@@ -75,7 +75,7 @@ DM_LAT_PROBE	int	0	debug	live	gfx_vk_present.c	1 = measures input to screen on t
 DM_LAT_PROBE_BOX	str		debug	live	gfx_vk_present.c	`x,y,w,h` in the game's frame: `DM_LAT_PROBE` copies only that part (a character or a cursor, so a small change is not lost at 192x108)
 DM_LINK_VTICK	str		debug,ios	?	nvn_mtl.m	
 DM_LOADHASH	str		debug	?	loader.c	
-DM_LOG_FPS	bool	0	debug	start	gfx_vk_present.c	1 = every 600 presents a line on the replay's descriptor caches: memo hits kept and missed by cause, stage sets found by their bindings (rmemo), constant buffer paths and misses, texture views
+DM_LOG_FPS	bool	0	debug	start	gfx_vk_present.c	1 = every 600 game presents log replay lock, recorder and submit times, descriptor caches, deferred read coverage, copied bytes and pipeline skips by cause. Present queue lock and driver times use separate windows of 600 calls including generated frames and redraws
 DM_LONGFRAME	str		debug	?	hle_nvn.c	
 DM_MEMSTAT	str		debug,ios	?	memstat.m	
 DM_MEMSTAT_DUMP	int		debug,ios	?	memstat.m	

@@ -17,7 +17,7 @@ import csrc  # noqa: E402
 HEADERS = csrc.REPO / 'nxnative/dm/third_party/vulkan-headers/include'
 
 
-@unittest.skipUnless(sys.platform.startswith('linux') and (shutil.which('cc') or shutil.which('clang')), 'Linux and a C compiler (pthreads, spinlocks)')
+@unittest.skipUnless(sys.platform.startswith(('linux', 'darwin')) and (shutil.which('cc') or shutil.which('clang')), 'Linux or macOS with a C compiler')
 class ReplayQueue(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -30,8 +30,17 @@ class ReplayQueue(unittest.TestCase):
         # the stand-in gfx_vk.h: the device's entry points as the variables gfx_vk.h declares, the log and die
         (d / 'gfx_vk.h').write_text(r'''
 #define VK_NO_PROTOTYPES
+static int vk_perf_detail = 1;
 #include <vulkan/vulkan_core.h>
 #include <pthread.h>
+#ifdef __APPLE__
+// Darwin has no pthread spinlocks. Keep producer mutual exclusion in the host test.
+typedef pthread_mutex_t pthread_spinlock_t;
+#define pthread_spin_init(p, shared) pthread_mutex_init(p, NULL)
+#define pthread_spin_lock pthread_mutex_lock
+#define pthread_spin_unlock pthread_mutex_unlock
+#define pthread_setname_np(thread, name) pthread_setname_np(name)
+#endif
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -98,6 +107,11 @@ int main(int argc, char **argv) {
     setenv("DM_VK_MT_REPLAY", "1", 1);
     vkCmdDraw = s_draw; vkCmdBindVertexBuffers = s_vb; vkEndCommandBuffer = s_end; vkQueuePresentKHR = s_present;
     vk_dq_init();
+    // An unpublished record reserves the producer lock, not a place in this drain.
+    pthread_spin_lock(&g_pl);
+    vk_dq_drain();
+    pthread_spin_unlock(&g_pl);
+    assert(!vk_dq_wait_ns());
     vk_dq_report();   /* the first call only notes the time */
     assert(vkCmdDraw != s_draw && vkEndCommandBuffer != s_end);   /* the wrappers are in */
     pthread_t pt; pthread_create(&pt, NULL, present_main, NULL);
@@ -114,6 +128,7 @@ int main(int argc, char **argv) {
     }
     vkEndCommandBuffer((VkCommandBuffer)(uintptr_t)0);
     pthread_join(pt, NULL);
+    assert(vk_dq_wait_ns() > 0 && vk_dq_wait_ns() <= atomic_load(&g_ns_drain));
     vk_dq_report();
     clock_gettime(CLOCK_MONOTONIC, &t1);
     printf("made %llu + %llu (%llu vertex binds), %llu drains, %.2f s\n", (unsigned long long)made[0], (unsigned long long)made[1], (unsigned long long)vbmade,

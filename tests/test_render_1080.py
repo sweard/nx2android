@@ -9,7 +9,7 @@ import unittest
 DM = Path(__file__).resolve().parents[1] / 'nxnative/dm'
 
 
-@unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('cc'), 'uses process_vm_readv on Linux')
+@unittest.skipUnless(sys.platform.startswith(('linux', 'darwin')) and shutil.which('cc'), 'POSIX C compiler required')
 class SceneResolution(unittest.TestCase):
     def test_docked_scene_and_restore(self):
         code = r"""
@@ -23,7 +23,15 @@ static ssize_t transfer(const struct iovec *dst, const struct iovec *src) {
     memcpy(dst->iov_base, src->iov_base, src->iov_len);
     return (ssize_t)src->iov_len;
 }
-#define process_vm_readv(pid, l, nl, r, nr, flags) transfer(l, r)
+static int reads, short_at;
+static ssize_t read_vectors(const struct iovec *dst, int nd, const struct iovec *src, int ns) {
+    assert(nd == ns && nd > 0 && nd <= 3);
+    ssize_t total = 0;
+    if (++reads == short_at) nd--;
+    for (int i = 0; i < nd; i++) total += transfer(dst+i, src+i);
+    return total;
+}
+#define process_vm_readv(pid, l, nl, r, nr, flags) read_vectors(l, nl, r, nr)
 #define process_vm_writev(pid, l, nl, r, nr, flags) transfer(r, l)
 #include "render_1080.c"
 
@@ -64,13 +72,22 @@ int main(void) {
     dm_render_1080_tick();
     assert(!writes && dm_render_modes() == 2);
     objects[1][0]--;
+    for (short_at=1; short_at<=2; short_at++) {
+        reads=0; dm_render_1080_tick(); assert(!writes && dm_render_modes()==2);
+    }
+    short_at=0;
+    uintptr_t *first = (uintptr_t *)((uintptr_t)g_mod[0].base+profile.fields[0].wrapper);
+    first[1] = UINTPTR_MAX - profile.fields[0].offset + 1; first[2] = 0;
+    dm_render_1080_tick(); assert(!writes && dm_render_modes()==2);
+    bind_field(0,0);
     docked = 0; dm_render_1080_tick();
     assert(!writes && dm_render_modes() == 3 && dm_render_mode() == 0);
     docked = 1; dm_render_1080_tick();
     assert(dm_render_mode() == 2 && screen[0] == float_bits(100.f) && screen[1] == screen[0]);
     assert(dynamic[0] == 0 && dynamic[1] == 0);
     if (secondary) assert(secondary[0] == float_bits(100) && secondary[1] == secondary[0]);
-    int n = writes; dm_render_1080_tick(); assert(n == writes);
+    int n = writes; reads=0; dm_render_1080_tick(); assert(n == writes);
+    assert(reads == (secondary ? 5 : 4));
     screen[1] = float_bits(80); dm_render_1080_tick();
     assert(screen[1] == screen[0]);
     assert(dm_render_1080_release());  // capture without baking in the override

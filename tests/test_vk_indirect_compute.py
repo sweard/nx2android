@@ -95,6 +95,9 @@ class IndirectCompute(unittest.TestCase):
     def test_gpu_counts_and_cache_isolation(self):
         self.run_case('counts')
 
+    def test_constant_buffer_memo_indices_offsets_and_invalidation(self):
+        self.run_case('memo')
+
     def test_two_chunk_arguments_and_nonzero_buffer_offsets(self):
         self.run_case('two')
 

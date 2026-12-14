@@ -17,6 +17,17 @@
 #include "nvn_mtl.h"
 
 #define VKLOG(...) LOG("[vk] " __VA_ARGS__)
+// DM_LOG_FPS, fixed before starting the replay and present threads. Only the
+// replay thread updates these counters. The presenter has its own window.
+extern int vk_perf_detail;
+uint64_t vk_dq_wait_ns(void);   // recorder waits on the calling thread only
+typedef struct {
+    uint64_t submits, parts, lock_ns, lock_max, submit_ns, drain_ns;
+    uint64_t memo_ns, fills, bindings, cbuffers;
+    uint64_t read_ns, reads[3], requested, copied;
+    uint64_t pipe_new, pipe_queued, pipe_busy, pipe_failed, pipe_taken, pipe_waits, pipe_wait_ns;
+} vk_replay_perf;
+extern vk_replay_perf vk_rperf;
 #define VKRED_ONCE(id, ...) do { static int once_##id; if (!once_##id++) LOG("[RED] [vk] " __VA_ARGS__); } while (0)
 #define VKCHK(x) do { VkResult r_ = (x); if (r_ < 0) die("[vk] %s failed: %d", #x, r_); } while (0)
 
@@ -208,6 +219,7 @@ typedef struct {
     int depth_repl;                     // a fragment shader that writes gl_FragDepth (DepthReplacing / DepthGreater / DepthLess)
     uint32_t in_locs, out_locs;         // the vec4 (or per-vertex vec4) inputs and outputs it declares, by location
     int setmemo;                        // gfx_vk_exec.c stage_set: 1 its set may be memoized per stage, 2 not (it reads handles or addresses from uniform buffer memory), 0 not known yet
+    uint8_t memo_ncb, memo_ci[16];      // for setmemo == 1, indices into b in declaration order
     int cpuready;                       // gfx_vk_exec.c shader_cpu_ready: 1 it reads nothing from uniform buffer memory on the CPU, 2 it does, 0 not known yet
     int wmem;                           // gfx_vk_exec.c shader_wmem: 1 it writes memory (stores to storage buffers or images, atomics), 2 not, 0 not known yet
     int gs_split; VkShaderModule gs_mod[2]; // 1: effects/raster modules ready, 2: cannot safely separate, 0: not checked

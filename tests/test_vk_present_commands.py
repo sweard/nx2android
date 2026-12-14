@@ -44,6 +44,15 @@ static void lp_take(uint32_t k) { assert(k == slot && !pending[k]); retires++; }
 #define swap_destroy() assert(0)
 #define swap_make() 0
 #define lat_mark(...) ((void)0)
+static int vk_perf_detail = 1, reports;
+static uint64_t lat_now(void) { static uint64_t t; return ++t; }
+#define vk_dq_wait_ns() 0
+static void lat_report(void) {
+    assert(!pthread_mutex_trylock(&g_vk_queue_mu));
+    pthread_mutex_unlock(&g_vk_queue_mu);
+    reports++;
+}
+#define VKLOG(...) ((void)0)
 #define pace_desired(...) 0
 #define present_time_map(...) ((void)0)
 #define vk_lsfg_submitted() assert(0)
@@ -94,7 +103,8 @@ static void frame(void) {
     if (!retire_present_slot(slot, UINT64_MAX)) return;
     if (!acquire_present_slot(slot, UINT64_MAX, &idx, 1, &rebuilt)) return;
     VkCommandBuffer cb = g_pcb[slot];
-''' + csrc.between(SRC, '    VkPipelineStageFlags ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;', '    lat_mark(ticket, 3);') + r'''
+''' + csrc.between(SRC, '    VkPipelineStageFlags ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;', '        static int first_game_frame;') + r'''
+    }
 }
 static void fatal(const char *why) {
     if (!setjmp(stop)) { frame(); assert(0); }
@@ -111,7 +121,7 @@ int main(void) {
     assert(present_wait(0, NULL, 0) && !waits);
     submit_error = VK_ERROR_OUT_OF_DEVICE_MEMORY; fail_count = 1;
     for (int i = 0; i < 9; i++) frame();
-    assert(frames == 9 && submits == 10 && resets == 9 && waits == 1 && retires == 1);
+    assert(frames == 9 && reports == 9 && submits == 10 && resets == 9 && waits == 1 && retires == 1);
     submit_error = 0; present_error = VK_ERROR_OUT_OF_HOST_MEMORY; fail_count = 1;
     frame(); assert(frames == 10 && presents == 11 && !done);
     present_error = 0; wait_error = VK_TIMEOUT; frame();
@@ -132,6 +142,37 @@ int main(void) {
 }
 '''
         self.run_probe(harness)
+
+    def test_replay_submit_splits_lock_driver_and_thread_local_wait(self):
+        core = csrc.read('nxnative/dm/android/gfx_vk_core.c')
+        header = csrc.read('nxnative/dm/android/gfx_vk.h')
+        self.run_probe(r'''
+#include <pthread.h>
+static struct { VkQueue q; } V;
+static pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;
+static int vk_perf_detail;
+uint64_t g_ns_submit;
+static uint64_t t, drain;
+static uint64_t replay_ns(void) { t += 10; return t; }
+static uint64_t vk_dq_wait_ns(void) { return drain; }
+static VkResult vkQueueSubmit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence fence) {
+    assert(pthread_mutex_trylock(&g_vk_queue_mu) != 0);
+    t += 90; drain += 40;
+    return VK_SUCCESS;
+}
+''' + csrc.between(header, 'typedef struct {\n    uint64_t submits,', 'extern vk_replay_perf') + r'''
+static vk_replay_perf vk_rperf;
+''' + csrc.function(core, 'static VkResult replay_submit(') + r'''
+int main(void) {
+    assert(!replay_submit(NULL, NULL, 1) && t == 90 && !g_ns_submit);
+    assert(!replay_submit(NULL, NULL, 0) && g_ns_submit == 100 && !vk_rperf.submits);
+    vk_perf_detail = 1;
+    assert(!replay_submit(NULL, NULL, 0) && !replay_submit(NULL, NULL, 1));
+    assert(vk_rperf.submits == 2 && vk_rperf.parts == 1 && g_ns_submit == 220);
+    assert(vk_rperf.lock_ns == 20 && vk_rperf.lock_max == 10);
+    assert(vk_rperf.submit_ns == 120 && vk_rperf.drain_ns == 80);
+}
+''')
 
     def test_blit_coverage(self):
         harness = r'''

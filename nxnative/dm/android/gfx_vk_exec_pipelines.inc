@@ -64,29 +64,44 @@ static pkey g_last_k; static VkPipeline g_last_p;
 // in a row (a 1257 ms and a 518 ms frame back to back, no `budget spent` logged)
 static int sync_pipe_live(uint64_t now) { return g_sync_pipe_span_ns ? now - g_sync_pipe_t0 < g_sync_pipe_span_ns : g_sync_pipe_frame == g_tex_frame; }
 #define PIPE_PENDING ((VkPipeline)(uintptr_t)2)
+#define PIPE_BUILDING ((VkPipeline)(uintptr_t)3)
 enum { APQ = 256 };
-static pkey g_apq[APQ]; static int g_apq_h, g_apq_t, g_apq_on;   // queued keys (a draw left out counts as skipped for no pipeline)
-static pthread_mutex_t g_apq_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_apq_cv = PTHREAD_COND_INITIALIZER;
+// g_pipe_mu protects the FIFO and the transition from pending to building.
+// A key first seen on a recurring target may next be needed by a one-shot draw.
+static pkey g_apq[APQ]; static unsigned g_apq_h, g_apq_t; static int g_apq_on;
+static pthread_cond_t g_apq_cv = PTHREAD_COND_INITIALIZER, g_apq_done = PTHREAD_COND_INITIALIZER;
+static void pipe_take(const pkey *k) {   // rare: move a queued build onto the replay thread, preserving FIFO order
+    for (unsigned i = g_apq_t; i != g_apq_h; i++) {
+        if (memcmp(k, &g_apq[i % APQ], sizeof *k)) continue;
+        for (; i != g_apq_t; i--) g_apq[i % APQ] = g_apq[(i - 1) % APQ];
+        g_apq_t++;
+        return;
+    }
+    die("[vk] pending pipeline missing from queue");
+}
 static void *async_pipe_thread(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk async pipe");
     for (;;) {
-        pthread_mutex_lock(&g_apq_mu); while (g_apq_h == g_apq_t) pthread_cond_wait(&g_apq_cv, &g_apq_mu);
-        pkey k = g_apq[g_apq_t % APQ]; g_apq_t++; pthread_mutex_unlock(&g_apq_mu);
+        pthread_mutex_lock(&g_pipe_mu);
+        while (g_apq_h == g_apq_t) pthread_cond_wait(&g_apq_cv, &g_pipe_mu);
+        pkey k = g_apq[g_apq_t++ % APQ];
+        nvn_hm_put(&g_pipes, &k, PIPE_BUILDING);
+        pthread_mutex_unlock(&g_pipe_mu);
         vkshader_t *stg[3] = {0}; VkPipeline p = (VkPipeline)1;
         for (int s = 0; s < 3; s++) if (k.key[s] && !(s == 1 && k.raster_discard)) stg[s] = vk_shader(k.key[s], s);
         if (stg[0]) { VkDescriptorSetLayout dsl[5] = {0}; int nsets = 0;
             for (int s = 0; s < 3; s++) if (stg[s]) { dsl[stg[s]->set] = stg[s]->dsl; if (stg[s]->set + 1 > nsets) nsets = stg[s]->set + 1; }
             uint64_t t0 = tick(); p = build_pipeline(&k, vk_pipeline_layout(dsl, nsets), stg);
-            { static int n; if (n++ < 6) VKLOG("pipeline built in the background in %.1f ms (shaders %016llx %016llx)", (tick() - t0) / 1e6, (unsigned long long)k.key[0], (unsigned long long)k.key[1]); } }
+            { static _Atomic int n; if (n++ < 6) VKLOG("pipeline built in the background in %.1f ms (shaders %016llx %016llx)", (tick() - t0) / 1e6, (unsigned long long)k.key[0], (unsigned long long)k.key[1]); } }
         pthread_mutex_lock(&g_pipe_mu);
-        VkPipeline had = nvn_hm_get(&g_pipes, &k);
-        if (had && had != PIPE_PENDING) { if (p != (void *)1) vkDestroyPipeline(V.dev, p, NULL); }   // a prewarm thread made it meanwhile (as graphics_pipeline does: the one in the table may be bound already, the new one goes)
-        else { nvn_hm_put(&g_pipes, &k, p); if (p != (void *)1) pipe_record(&k); }
+        nvn_hm_put(&g_pipes, &k, p);
+        if (p != (void *)1) pipe_record(&k);
+        pthread_cond_signal(&g_apq_done);
         pthread_mutex_unlock(&g_pipe_mu);
     }
     return NULL;
 }
-static int async_pipe(const pkey *k) {   // 1: queued (the draw is left out); under nothing (takes g_pipe_mu)
+static int pipe_may_skip(const pkey *k) {
     if (!g_async_pipe || k->raster_discard || (S.sh[0] && S.sh[0]->xfb) || (S.sh[2] && S.sh[2]->xfb)) return 0;
     for (int i = 0; i < S.ncol && i < 8; i++) if (S.rt_has_col[i] && (S.rt_col[i].d.flags & NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) return 0;   // (the CPU reads it: lin_back)
     int natt = 0, young = 0; for (int i = 0; i < 9; i++) { vkimg_t *a = P_att[i].im; if (!a) continue; natt++; if (a->rt_frames < 3) {
@@ -96,15 +111,35 @@ static int async_pipe(const pkey *k) {   // 1: queued (the draw is left out); un
     if (!natt) return 0;
     if (young) { for (int i = 0; i < 9; i++) { vkimg_t *a = P_att[i].im; if (a && a->rt_frames < 3 && !a->rt_left_out) a->rt_left_out = 1; }
         static int n; if (n++ < 50) VKLOG("present %llu: sync pipeline budget spent (%.0f ms), a young target's draw goes to the background threads", (unsigned long long)g_tex_frame, g_sync_pipe_ns_used / 1e6); }
-    pthread_mutex_lock(&g_apq_mu);
-    if (!g_apq_on) { g_apq_on = 1; for (int i = 0; i < 2; i++) { pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED); pthread_create(&t, &a, async_pipe_thread, NULL); pthread_attr_destroy(&a); } }
-    int ok = g_apq_h - g_apq_t < APQ; if (ok) { g_apq[g_apq_h % APQ] = *k; g_apq_h++; pthread_cond_signal(&g_apq_cv); }
-    pthread_mutex_unlock(&g_apq_mu);
-    if (ok) { pthread_mutex_lock(&g_pipe_mu); if (!nvn_hm_get(&g_pipes, k)) nvn_hm_put(&g_pipes, k, PIPE_PENDING); pthread_mutex_unlock(&g_pipe_mu); }
-    return ok;
+    return 1;
+}
+static int async_pipe(const pkey *k) {   // g_pipe_mu held, key absent
+    if (!g_apq_on) {
+        pthread_attr_t attr; pthread_attr_init(&attr); pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        for (int i = 0; i < 2; i++) {
+            pthread_t t;
+            if (!pthread_create(&t, &attr, async_pipe_thread, NULL)) g_apq_on = 1;
+        }
+        pthread_attr_destroy(&attr);
+    }
+    if (!g_apq_on || g_apq_h - g_apq_t >= APQ) return 0;   // no worker or no room: build here
+    g_apq[g_apq_h++ % APQ] = *k;
+    nvn_hm_put(&g_pipes, k, PIPE_PENDING);
+    pthread_cond_signal(&g_apq_cv);
+    return 1;
+}
+static void sync_pipe_charge(uint64_t start) {
+    if (!g_sync_pipe_ns) return;
+    if (!sync_pipe_live(start)) { g_sync_pipe_frame = g_tex_frame; g_sync_pipe_t0 = start; g_sync_pipe_ns_used = 0; }
+    g_sync_pipe_ns_used += tick() - start;
+}
+static VkPipeline pipe_result(VkPipeline p) {
+    if (p != (void *)1) return p;
+    if (vk_perf_detail) vk_rperf.pipe_failed++;
+    return VK_NULL_HANDLE;
 }
 static VkPipeline graphics_pipeline(const pkey *k, VkPipelineLayout layout) {
-    if (g_last_p && !memcmp(k, &g_last_k, sizeof *k)) return g_last_p == (void *)1 ? VK_NULL_HANDLE : g_last_p;
+    if (g_last_p && !memcmp(k, &g_last_k, sizeof *k)) return pipe_result(g_last_p);
     // The pipelines of the last few hundred keys, in front of the locked map: where materials alternate the one-entry memo above misses most draws, and each miss
     // took the mutex and the map's hash of the whole key (Donkey Kong Bananza's hub on an Odin 3: nvn_hm_get 2.6 % of the replay thread). One slot a hash of a few
     // of the key's words; a hit compares the whole key. Pipelines in the map are never dropped and only the replay thread reads these. DM_VK_PIPE_FRONT=0 (start-up): off
@@ -112,20 +147,47 @@ static VkPipeline graphics_pipeline(const pkey *k, VkPipelineLayout layout) {
     if (fc_on < 0) { const char *e = getenv("DM_VK_PIPE_FRONT"); fc_on = !(e && *e == '0') && (fc = calloc(256, sizeof *fc)) != NULL; }
     const uint64_t *kw = (const uint64_t *)(const void *)k; const size_t nkw = sizeof *k / 8;
     unsigned fi = (unsigned)(((k->key[0] ^ k->key[1] * 3 ^ k->key[2] * 5 ^ kw[3] * 7 ^ kw[nkw / 4] * 11 ^ kw[nkw / 2] * 13 ^ kw[nkw - 1] * 17) * 0x9E3779B97F4A7C15ull) >> 56);
-    if (fc_on && fc[fi].p && !memcmp(k, &fc[fi].k, sizeof *k)) { g_last_k = *k; g_last_p = fc[fi].p; return fc[fi].p == (void *)1 ? VK_NULL_HANDLE : fc[fi].p; }
-    pthread_mutex_lock(&g_pipe_mu); VkPipeline p = nvn_hm_get(&g_pipes, k); pthread_mutex_unlock(&g_pipe_mu);
-    if (p == PIPE_PENDING) return VK_NULL_HANDLE;
-    if (p) { g_last_k = *k; g_last_p = p; if (fc_on) { fc[fi].k = *k; fc[fi].p = p; } return p == (void *)1 ? VK_NULL_HANDLE : p; }
-    if (async_pipe(k)) return VK_NULL_HANDLE;
+    if (fc_on && fc[fi].p && !memcmp(k, &fc[fi].k, sizeof *k)) { g_last_k = *k; g_last_p = fc[fi].p; return pipe_result(fc[fi].p); }
+    pthread_mutex_lock(&g_pipe_mu);
+    VkPipeline p = nvn_hm_get(&g_pipes, k);
+    if (!p || p == PIPE_PENDING || p == PIPE_BUILDING) {
+        if (pipe_may_skip(k) && (p || async_pipe(k))) {
+            pthread_mutex_unlock(&g_pipe_mu);
+            if (vk_perf_detail) {
+                if (!p) vk_rperf.pipe_new++;
+                else if (p == PIPE_PENDING) vk_rperf.pipe_queued++;
+                else vk_rperf.pipe_busy++;
+            }
+            return VK_NULL_HANDLE;
+        }
+        if (p == PIPE_PENDING) {
+            pipe_take(k);   // leave the key reserved against prewarm until we publish
+            if (vk_perf_detail) vk_rperf.pipe_taken++;
+            p = NULL;
+        } else if (p == PIPE_BUILDING) {
+            // Only a non-skippable draw waits, only for its own active compile.
+            uint64_t start = g_sync_pipe_ns || vk_perf_detail ? tick() : 0;
+            do {
+                pthread_cond_wait(&g_apq_done, &g_pipe_mu);
+                p = nvn_hm_get(&g_pipes, k);
+            } while (p == PIPE_BUILDING);
+            if (vk_perf_detail) { vk_rperf.pipe_waits++; vk_rperf.pipe_wait_ns += tick() - start; }
+            sync_pipe_charge(start);
+        }
+    }
+    pthread_mutex_unlock(&g_pipe_mu);
+    if (p) { g_last_k = *k; g_last_p = p; if (fc_on) { fc[fi].k = *k; fc[fi].p = p; } return pipe_result(p); }
     vkshader_t *stg[3] = {S.sh[0], S.sh[1], S.sh[2]};
-    uint64_t tb = g_prof_on || g_sync_pipe_ns ? tick() : 0; p = build_pipeline(k, layout, stg); if (g_prof_on) g_prof_ns[0] += tick() - tb; g_vkst.pipes_built++;
-    if (g_sync_pipe_ns) { if (!sync_pipe_live(tb)) { g_sync_pipe_frame = g_tex_frame; g_sync_pipe_t0 = tb; g_sync_pipe_ns_used = 0; } g_sync_pipe_ns_used += tick() - tb; }
+    uint64_t tb = g_prof_on || g_sync_pipe_ns ? tick() : 0;
+    p = build_pipeline(k, layout, stg);   // build_pipeline counts driver calls, including synchronous ones
+    if (g_prof_on) g_prof_ns[0] += tick() - tb;
+    sync_pipe_charge(tb);
     pthread_mutex_lock(&g_pipe_mu);
     VkPipeline had = nvn_hm_get(&g_pipes, k);
-    if (had) { if (p != (void *)1) vkDestroyPipeline(V.dev, p, NULL); p = had; }   // a prewarm thread made it meanwhile
+    if (had && had != PIPE_PENDING) { if (p != (void *)1) vkDestroyPipeline(V.dev, p, NULL); p = had; }   // a prewarm thread made it meanwhile
     else { nvn_hm_put(&g_pipes, k, p); if (p != (void *)1) pipe_record(k); }
     pthread_mutex_unlock(&g_pipe_mu);
-    return p == (void *)1 ? VK_NULL_HANDLE : p;
+    return pipe_result(p);
 }
 // ---- pipeline prewarm: every pipeline the game needed is recorded (DM_ROOT/vk_pipelines.bin) and made again at the next boot on background
 // threads, before the game reaches it, so a scene seen once never stalls a frame on a pipeline compile again (the driver's compile, not the

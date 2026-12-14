@@ -54,13 +54,22 @@ static void lat_mark(uint64_t ticket, int stage) {   // stage 1: the present thr
     pthread_mutex_unlock(&g_pres_mu);
 }
 static int lat_cmp(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+// Only the presenter adds and reports samples, serialized by g_present_mu.
+// pace_desired consumes at most 16 timestamps before unlocking the queue.
+enum { LAT_N = 600 };
+static float g_lat_samples[2][5][LAT_N];
+static int g_lat_active, g_lat_ready;
 static void lat_add(const typeof(g_lat[0]) *l, uint64_t shown) {   // under g_pres_mu
-    enum { N = 600 }; static float s[5][N]; static int n;
+    float (*s)[LAT_N] = g_lat_samples[g_lat_active]; static int n;
     if (!l->deq || !l->acq || !l->qp || shown < l->qp || l->qp < l->acq || l->acq < l->deq || l->deq < l->call) return;
     s[0][n] = (float)(shown - l->call) / 1e6f; s[1][n] = (float)(l->deq - l->call) / 1e6f; s[2][n] = (float)(l->acq - l->deq) / 1e6f;
     s[3][n] = (float)(l->qp - l->acq) / 1e6f; s[4][n] = (float)(shown - l->qp) / 1e6f;
-    if (++n < N) return;
-    n = 0; float p[5][2];
+    if (++n == LAT_N) { n = 0; g_lat_active ^= 1; g_lat_ready = 1; }
+}
+static void lat_report(void) {   // outside g_pres_mu and g_vk_queue_mu
+    if (!g_lat_ready) return;
+    g_lat_ready = 0;
+    enum { N = LAT_N }; float (*s)[N] = g_lat_samples[g_lat_active ^ 1]; float p[5][2];
     for (int i = 0; i < 5; i++) { qsort(s[i], N, sizeof s[i][0], lat_cmp); p[i][0] = s[i][N / 2]; p[i][1] = s[i][N * 9 / 10]; }
     VKLOG("[perf] latency (last %d frames, p50 / p90 ms): present call to on screen %.1f / %.1f; queued for the present thread %.1f / %.1f, waiting for a swapchain image %.1f / %.1f, "
           "blit and present call %.1f / %.1f, held for the display %.1f / %.1f", N, p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1], p[4][0], p[4][1]);
@@ -1987,13 +1996,19 @@ prepare_picture:;
     VkPipelineStageFlags ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 1, &g_acq[k], &ws, 1, &cb, 1, &g_done_sem[idx]};
     present_check(vkResetFences(V.dev, 1, &g_pfence[k]), "fence reset");
+    const int detail = vk_perf_detail;
+    uint64_t drain0 = detail ? vk_dq_wait_ns() : 0;
+    uint64_t q0 = detail ? lat_now() : 0;
     pthread_mutex_lock(&g_vk_queue_mu);
+    uint64_t q1 = detail ? lat_now() : 0;
     r = vkQueueSubmit(V.q, 1, &si, g_pfence[k]);
     // OOM leaves the semaphore operations unqueued. Retry the same image and wait once,
     // without acquiring again or discarding recorded overlay uploads. Never recycle a stranded slot.
     if (r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
         r = vkQueueSubmit(V.q, 1, &si, g_pfence[k]);
     if (r != VK_SUCCESS) { pthread_mutex_unlock(&g_vk_queue_mu); present_check(r, "submit"); }
+    uint64_t q2 = detail ? lat_now() : 0;
+    uint64_t drain1 = detail ? vk_dq_wait_ns() : 0;
     g_pinflight[k] = 1;
     if (capture && !npu) vk_lsfg_submitted();
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, NULL, 1, &g_done_sem[idx], 1, &g_swap, &idx, NULL};
@@ -2001,14 +2016,31 @@ prepare_picture:;
     VkPresentTimeGOOGLE ptm = {pid, period >= 0 ? pace_desired(period, generated, mode == PRESENT_AFTER_MIDPOINT, early_slot) : 0};
     VkPresentTimesInfoGOOGLE pti = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, NULL, 1, &ptm};
     if (V.has_dtiming) pi.pNext = &pti;
+    uint64_t q3 = detail ? lat_now() : 0;
     r = vkQueuePresentKHR(V.q, &pi);
     if (r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
         r = vkQueuePresentKHR(V.q, &pi);
+    uint64_t q4 = detail ? lat_now() : 0;
     if (V.has_dtiming && r >= 0) present_time_map(ptm.presentID, ticket, generated);
+    uint64_t q5 = detail ? lat_now() : 0;
     pthread_mutex_unlock(&g_vk_queue_mu);
     if (r == VK_ERROR_DEVICE_LOST || r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
         present_check(r, "queue present");
     lat_mark(ticket, 3);
+    lat_report();
+    if (detail) {   // serialized by g_present_mu, including generated frames and redraws
+        static struct { uint64_t n, wait, hold, max, submit, present, drain; } p;
+        uint64_t drain2 = vk_dq_wait_ns();
+        p.wait += q1 - q0; p.hold += q5 - q1;
+        if (q5 - q1 > p.max) p.max = q5 - q1;
+        p.submit += q2 - q1 - (drain1 - drain0); p.present += q4 - q3 - (drain2 - drain1);
+        p.drain += drain2 - drain0;
+        if (++p.n == 600) {
+            VKLOG("present queue per call (last 600, ms): lock wait %.3f held %.3f peak %.3f, recorder %.3f, submit %.3f, present %.3f",
+                  p.wait / 6e8, p.hold / 6e8, p.max / 1e6, p.drain / 6e8, p.submit / 6e8, p.present / 6e8);
+            p = (typeof(p)){0};
+        }
+    }
     if (r >= 0) {
         static int first_game_frame;
         if (ticket && !generated && !first_game_frame) { first_game_frame = 1; vk_driver_frame_shown(); dm_checkpoint_frame_shown(); }
@@ -2430,8 +2462,17 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
         void vk_pass_report(void); vk_pass_report();
         { int vk_oq_stats_line(char *b, size_t n, double frames); char oqb[320];   // samples-passed counting (gfx_vk_occlusion.inc): no line while the game uses no occlusion counter
           if (vk_oq_stats_line(oqb, sizeof oqb, 600) > 0) VKLOG("%s (last 600)", oqb); }
-        { static int lf = -1; if (lf < 0) { const char *e = getenv("DM_LOG_FPS"); lf = e && atoi(e) > 0; }   // the descriptor caches (gfx_vk_exec.c), only with DM_LOG_FPS=1
-          if (lf) { extern uint64_t g_memo_why[6], g_cbpath[3], g_cbmiss[3], g_rmemo_hit, g_rmemo_put, g_tvc_hit, g_tvc_miss, g_tvc_cold, g_c2_hit, g_c2_put, g_drv_content;
+        { if (vk_perf_detail) { extern uint64_t g_memo_why[6], g_cbpath[3], g_cbmiss[3], g_rmemo_hit, g_rmemo_put, g_tvc_hit, g_tvc_miss, g_tvc_cold, g_c2_hit, g_c2_put, g_drv_content;
+            const vk_replay_perf *v = &vk_rperf;
+            VKLOG("replay queue per frame (last 600, ms): %.1f submits (%.1f early), lock wait %.3f peak %.3f, recorder inside submit %.3f, submit %.3f",
+                  v->submits / 600., v->parts / 600., v->lock_ns / 6e8, v->lock_max / 1e6, v->drain_ns / 6e8, v->submit_ns / 6e8);
+            VKLOG("descriptor memo per frame (last 600): %.3f ms, %.1f fills, %.1f bindings (%.1f cbuf); vk_ubd_read %.3f ms, no deferred overlap %.1f partial %.1f full %.1f, requested %.1f KiB copied %.1f KiB",
+                  v->memo_ns / 6e8, v->fills / 600., v->bindings / 600., v->cbuffers / 600., v->read_ns / 6e8,
+                  v->reads[0] / 600., v->reads[1] / 600., v->reads[2] / 600., v->requested / 614400., v->copied / 614400.);
+            VKLOG("graphics pipelines (last 600 frames): skipped draws new %.0f queued %.0f compiling %.0f failed %.0f, took over %.0f, waited %.0f (%.3f ms total)",
+                  (double)v->pipe_new, (double)v->pipe_queued, (double)v->pipe_busy, (double)v->pipe_failed,
+                  (double)v->pipe_taken, (double)v->pipe_waits, v->pipe_wait_ns / 1e6);
+            vk_rperf = (vk_replay_perf){0};
             static uint64_t pw[6], pc[3], pm[3], prh, prp, pth, ptm, ptc, p2h, p2p, pdc;
             VKLOG("descriptor caches per frame (last 600): stage memo kept %.0f, missed for the shader %.0f, a binding %.0f, the tables %.0f, a constant buffer %.0f, "
                   "other %.0f; stage sets found again by their bindings %.0f, stored %.0f; driver segments found by their slots %.0f, built for them %.0f, built by content %.0f; constant buffer descriptors from the pool %.0f, copied across chunks %.0f, "

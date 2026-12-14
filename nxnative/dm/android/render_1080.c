@@ -28,14 +28,28 @@ static int read_guest(uintptr_t addr, void *dst, size_t size) {
     struct iovec local = {dst, size}, remote = {(void *)addr, size};
     return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)size;
 }
-static uintptr_t resolve(const cvar_layout *field) {
-    uintptr_t wrapper[3], vtable;
-    if ((size_t)field->wrapper + sizeof wrapper > module_size ||
-        !read_guest(base + field->wrapper, wrapper, sizeof wrapper) ||
-        wrapper[0] != base + field->wrapper_vtable || !wrapper[1] ||
-        wrapper[2] != wrapper[1] + field->offset || (wrapper[2] & 3) ||
-        !read_guest(wrapper[1], &vtable, sizeof vtable) || vtable != base + field->object_vtable) return 0;
-    return wrapper[2];
+// Two dependent reads for the whole profile. Reject a short read before using
+// any address. The values themselves are still read immediately before each write.
+static int resolve(const cvar_layout *fields, int count, uintptr_t *addr) {
+    uintptr_t wrappers[3][3], vtables[3];
+    struct iovec local[3], remote[3];
+    for (int i = 0; i < count; i++) {
+        if ((size_t)fields[i].wrapper + sizeof wrappers[i] > module_size) return 0;
+        local[i] = (struct iovec){wrappers[i], sizeof wrappers[i]};
+        remote[i] = (struct iovec){(void *)(base + fields[i].wrapper), sizeof wrappers[i]};
+    }
+    if (process_vm_readv(getpid(), local, count, remote, count, 0) != (ssize_t)(count * sizeof wrappers[0])) return 0;
+    for (int i = 0; i < count; i++) {
+        const uintptr_t *w = wrappers[i];
+        if (w[0] != base + fields[i].wrapper_vtable || !w[1] || w[1] > UINTPTR_MAX - fields[i].offset ||
+            w[2] != w[1] + fields[i].offset || (w[2] & 3)) return 0;
+        local[i] = (struct iovec){&vtables[i], sizeof vtables[i]};
+        remote[i] = (struct iovec){(void *)w[1], sizeof vtables[i]};
+    }
+    if (process_vm_readv(getpid(), local, count, remote, count, 0) != (ssize_t)(count * sizeof vtables[0])) return 0;
+    for (int i = 0; i < count; i++) if (vtables[i] != base + fields[i].object_vtable) return 0;
+    for (int i = 0; i < count; i++) addr[i] = wrappers[i][2];
+    return 1;
 }
 
 static int update(override_t *s, uintptr_t addr, uint32_t value, int release) {
@@ -62,8 +76,10 @@ static int update(override_t *s, uintptr_t addr, uint32_t value, int release) {
 // A cold restore has no copy of saved[], so checkpoint only the game's values.
 int dm_render_1080_release(void) {
     int ok = 1;
-    for (int i = 0; i < 3; i++)
-        if (saved[i].addr && !update(&saved[i], resolve(&profile.fields[i]), 0, 1)) ok = 0;
+    for (int i = 0; i < 3; i++) {
+        uintptr_t addr;
+        if (saved[i].addr && (!resolve(&profile.fields[i], 1, &addr) || !update(&saved[i], addr, 0, 1))) ok = 0;
+    }
     return ok;
 }
 static uint32_t float_bits(float f) { uint32_t bits; memcpy(&bits, &f, sizeof bits); return bits; }
@@ -86,10 +102,7 @@ void dm_render_1080_tick(void) {
     }
     int count = profile.fields[2].wrapper ? 3 : 2;
     uintptr_t addr[3];
-    for (int i = 0; i < count; i++) {
-        addr[i] = resolve(&profile.fields[i]);
-        if (!addr[i]) { available = 0; dm_render_1080_release(); return; }
-    }
+    if (!resolve(profile.fields, count, addr)) { available = 0; dm_render_1080_release(); return; }
     available = 1;
     if (!enable) return;
     int first = !saved[0].addr;

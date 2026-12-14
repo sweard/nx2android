@@ -5,10 +5,10 @@
 # overlay's font, which an APK ported before it came lacks).
 # The driver is loaded through libadrenotools and its hook libraries, also carried by Java-activity ports with in-game driver import. A custom driver needs these hooks.
 # Usage: apkdriver.py <in.apk> <out.apk> <key.json> [--driver <lib.so> | --system] [--host <libdmhost.so>] [--asset NAME=FILE ...]   → prints the driver library's name in the APK ('' with --system)
-import argparse, json, os, re, sys, zipfile
+import argparse, json, os, re, struct, sys, zipfile
 from pathlib import Path
 
-from apksign import build_zip, sign_v2
+from apksign import DeflatedEntry, build_zip, must_store, sign_v2
 
 ABI = 'lib/arm64-v8a/'
 OWN = {'libdmhost.so', 'libadrenotools.so', 'libhook_impl.so', 'libmain_hook.so', 'libfile_redirect_hook.so', 'libgsl_alloc_hook.so'}
@@ -61,11 +61,32 @@ def driver_entries(driver):
     return entries
 
 
+def kept_entry(z, info):
+    if info.compress_type != zipfile.ZIP_DEFLATED or must_store(info.filename) or info.compress_size >= info.file_size:
+        return z.read(info)
+    # Keep ZipFile's local-header, overlap and CRC checks. Bound the inflated
+    # working set and copy only the raw DEFLATE stream, excluding data descriptors.
+    with z.open(info) as entry:
+        while entry.read(256 * 1024):
+            pass
+    z.fp.seek(info.header_offset + 26)
+    name_len, extra_len = struct.unpack('<HH', z.fp.read(4))
+    z.fp.seek(name_len + extra_len, os.SEEK_CUR)
+    payload = z.fp.read(info.compress_size)
+    if len(payload) != info.compress_size:
+        raise zipfile.BadZipFile(f'Truncated entry: {info.filename}')
+    return DeflatedEntry(payload, info.file_size, info.CRC)
+
+
 def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
     """src's entries with every driver library dropped and driver (a path, or None for the device's own) added, libdmhost.so replaced by host (a path) when given, and
     assets ({name: path}) put in as assets/<name>, an entry of that name replaced, the others added after the APK's own:
     ([(name, data, align)], dropped names, the driver library's name)"""
-    z = zipfile.ZipFile(src)
+    with zipfile.ZipFile(src) as z:
+        return rebuild_entries(z, src, driver, host, assets, previous_driver)
+
+
+def rebuild_entries(z, src, driver, host, assets, previous_driver):
     if any(i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()):
         raise SystemExit(f'{src}: unsupported APK compression method (expected stored or deflated entries)')
     libs = {os.path.basename(i.filename) for i in z.infolist() if i.filename.startswith(ABI)}
@@ -85,8 +106,12 @@ def rebuild(src, driver=KEEP, host=None, assets=None, previous_driver=None):
         if i.filename.startswith(ABI) and base in candidates:
             if driver is KEEP: kept = base
             else: dropped.append(base); continue
-        data = open(host, 'rb').read() if host and i.filename == ABI + 'libdmhost.so' else z.read(i)   # the host library built again (porter host)
-        if i.filename.startswith('assets/') and i.filename[7:] in assets: data = open(assets[i.filename[7:]], 'rb').read()
+        if host and i.filename == ABI + 'libdmhost.so':
+            data = Path(host).read_bytes()
+        elif i.filename.startswith('assets/') and i.filename[7:] in assets:
+            data = Path(assets[i.filename[7:]]).read_bytes()
+        else:
+            data = kept_entry(z, i)
         entries.append((i.filename, data, 16384 if i.filename.startswith('lib/') else 4))
     have = {e for e, _, _ in entries}
     license_entry = 'META-INF/lsfg-vk-LICENSE.txt'

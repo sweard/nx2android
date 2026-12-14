@@ -38,6 +38,9 @@ char g_vk_driver[32] = "VULKAN";   // (gfx_vk.h)
 #include "gfx_vk_pipeline_cache.inc"
 #include "gfx_vk_occlusion.inc"   // NVN samples-passed counting: the counter's semantics and the query ring's accounting, no Vulkan (dm/host/tests/t_occlusion.c)
 pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;   // VkQueue access is externally synchronized: submissions and presents
+int vk_perf_detail;
+vk_replay_perf vk_rperf;
+uint64_t g_ns_submit;
 
 // DM_VK_MEM_DIAG=1 at startup: observe copied-pool costs without changing memory protection or rendering.
 static int mem_diag_on(void) {
@@ -465,6 +468,7 @@ void vk_init(void) {
         VKLOG("[vk] timeline semaphores reported but vkWaitSemaphores / vkGetSemaphoreCounterValue did not load: submissions signal fences");
         V.has_timeline = 0;
     }
+    { const char *e = getenv("DM_LOG_FPS"); vk_perf_detail = e && atoi(e) > 0; }
     { void vk_dq_init(void); vk_dq_init(); }   // DM_VK_MT_REPLAY: the vkCmd* calls through the recorder thread (gfx_vk_dq.c)
     vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
     const VkSubgroupFeatureFlags rife_ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
@@ -1784,6 +1788,30 @@ static void slot_recycle(vksub_t *s) {   // the GPU has passed this slot's last 
 }
 static vksub_t *cur(void) { if (g_cur < 0) die("[vk] no open submission"); return &g_slot[g_cur]; }
 int vk_sub_open(void) { return g_cur >= 0; }
+static uint64_t replay_ns(void) {
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+static VkResult replay_submit(const VkSubmitInfo *si, VkFence fence, int part) {
+    int detail = vk_perf_detail;
+    uint64_t drain = detail ? vk_dq_wait_ns() : 0;
+    uint64_t start = !part || detail ? replay_ns() : 0;
+    pthread_mutex_lock(&g_vk_queue_mu);
+    uint64_t locked = detail ? replay_ns() : 0;
+    VkResult r = vkQueueSubmit(V.q, 1, si, fence);
+    uint64_t end = detail ? replay_ns() : 0;
+    pthread_mutex_unlock(&g_vk_queue_mu);
+    if (!part) g_ns_submit += replay_ns() - start;   // keep the original final-submit series comparable
+    if (detail) {
+        drain = vk_dq_wait_ns() - drain;
+        vk_rperf.submits++; vk_rperf.parts += part;
+        vk_rperf.lock_ns += locked - start;
+        if (locked - start > vk_rperf.lock_max) vk_rperf.lock_max = locked - start;
+        vk_rperf.drain_ns += drain;
+        vk_rperf.submit_ns += end - locked - drain;
+    }
+    return r;
+}
 // A long submission is recorded into several command buffers, submitted together in order: Adreno's driver refuses a command buffer past some size at
 // vkEndCommandBuffer (VK_ERROR_OUT_OF_HOST_MEMORY), which NEO's handheld frames reached at about the 712th draw. The caller has ended the render pass.
 static void vk_cmd_split_(void);
@@ -1803,7 +1831,7 @@ static void vk_cmd_split_(void) {
         cbs[n++] = s->main;
         if (!s->cb_err) {
             VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, n, cbs, 0, NULL};
-            pthread_mutex_lock(&g_vk_queue_mu); VkResult r = vkQueueSubmit(V.q, 1, &si, VK_NULL_HANDLE); pthread_mutex_unlock(&g_vk_queue_mu);
+            VkResult r = replay_submit(&si, VK_NULL_HANDLE, 1);
             if (r) { void vk_crumbs_report(void); vk_crumbs_report(); die("[vk] vkQueueSubmit (part): %d (device lost?)", r); }
             { static int n; if (n++ < 3) VKLOG("a long submission: part %d sent early", s->nmain_used); }
             s->nmain_sent = s->nmain_used;
@@ -2095,7 +2123,7 @@ void mtl_sub_fill(uint64_t dst, uint64_t n, uint32_t value) {
 // ends anyway, and at the end of the submission (vk_ubd_land), so later passes, copies, dispatches and the CPU see them as before.
 typedef struct { uint64_t lo, hi; VkBuffer sb; VkDeviceSize so; const uint8_t *p; uint8_t *own; } ubd_t;   // p: the bytes for CPU readers (own, or the scratch copy); own: their heap copy, freed with the entry
 enum { UBD_MAX = 512 };
-static ubd_t g_ubd[UBD_MAX]; static int g_nubd; extern int g_ubd_heap; uint64_t g_ubd_gen = 1, g_ubd_landed, g_ubd_shadows, g_ubd_bytes, g_ns_submit, g_ubd_superseded;
+static ubd_t g_ubd[UBD_MAX]; static int g_nubd; extern int g_ubd_heap; uint64_t g_ubd_gen = 1, g_ubd_landed, g_ubd_shadows, g_ubd_bytes, g_ubd_superseded;
 void vk_end_pass_land(void);
 void vk_sub_update(uint64_t dst, const void *data, uint64_t n) {
     VkBuffer db, sb; VkDeviceSize dof, so;
@@ -2529,15 +2557,36 @@ void vk_cpu_ready(uint64_t a, uint64_t n) {
 }
 // what a GPU read of [a, a + n) sees at this point of the command stream, into dst (memory, then the deferred updates in order)
 void vk_ubd_read(uint64_t a, uint64_t n, uint8_t *dst) {
+    uint64_t start = vk_perf_detail ? replay_ns() : 0, copied = n;
     if (vk_gpu_pending(a, n)) { static int k; g_ubd_racy++; if (k < 20) { k++; int cov = 0; for (int i = 0; i < g_nubd; i++) if (g_ubd[i].lo <= a && a + n <= g_ubd[i].hi) cov = 1;
         VKLOG("[RED] a CPU read of %#llx +%llu (%s) overlaps a GPU write not known to be complete", (unsigned long long)a, (unsigned long long)n, cov ? "covered by a deferred update" : "partly from memory"); } }
-    if (nvn_sparse_address_pool(a, n)) nvn_sparse_address_copy(a, dst, n);
-    else memcpy(dst, (const void *)(uintptr_t)a, n);
-    if (g_ninfl) { uint64_t done = vk_fence_done();
-        for (int i = 0; i < g_ninfl; i++) { if (g_infl[i].fence <= done) continue; uint64_t lo = g_infl[i].lo > a ? g_infl[i].lo : a, hi = g_infl[i].hi < a + n ? g_infl[i].hi : a + n;
-            if (lo < hi) memcpy(dst + (lo - a), g_infl[i].data + (lo - g_infl[i].lo), hi - lo); } }
-    for (int i = 0; i < g_nubd; i++) { uint64_t lo = g_ubd[i].lo > a ? g_ubd[i].lo : a, hi = g_ubd[i].hi < a + n ? g_ubd[i].hi : a + n;
-        if (lo < hi) memcpy(dst + (lo - a), g_ubd[i].p + (lo - g_ubd[i].lo), hi - lo); }
+    // Deferred writes follow every in-flight copy. Only the newest intersecting
+    // write may replace the entire read. A later partial patch wins over an older full write.
+    int last = g_nubd - 1;
+    while (last >= 0 && (g_ubd[last].hi <= a || g_ubd[last].lo >= a + n)) last--;
+    int full = last >= 0 && g_ubd[last].lo <= a && n <= g_ubd[last].hi - a;
+    if (full) memcpy(dst, g_ubd[last].p + (a - g_ubd[last].lo), n);
+    else {
+        if (nvn_sparse_address_pool(a, n)) nvn_sparse_address_copy(a, dst, n);
+        else memcpy(dst, (const void *)(uintptr_t)a, n);
+        if (g_ninfl) {
+            uint64_t done = vk_fence_done();
+            for (int i = 0; i < g_ninfl; i++) {
+                if (g_infl[i].fence <= done) continue;
+                uint64_t lo = g_infl[i].lo > a ? g_infl[i].lo : a, hi = g_infl[i].hi < a + n ? g_infl[i].hi : a + n;
+                if (lo < hi) { memcpy(dst + (lo - a), g_infl[i].data + (lo - g_infl[i].lo), hi - lo); copied += hi - lo; }
+            }
+        }
+        for (int i = 0; i <= last; i++) {
+            uint64_t lo = g_ubd[i].lo > a ? g_ubd[i].lo : a, hi = g_ubd[i].hi < a + n ? g_ubd[i].hi : a + n;
+            if (lo < hi) { memcpy(dst + (lo - a), g_ubd[i].p + (lo - g_ubd[i].lo), hi - lo); copied += hi - lo; }
+        }
+    }
+    if (start) {
+        vk_rperf.read_ns += replay_ns() - start;
+        vk_rperf.reads[full ? 2 : last >= 0]++;
+        vk_rperf.requested += n; vk_rperf.copied += copied;
+    }
 }
 static uint64_t gw_pending_fence(uint64_t a, uint64_t n) {   // the newest fence of a GPU write not complete over [a, a + n), 0: none
     uint64_t done = vk_fence_done(), f = 0;
@@ -2974,7 +3023,7 @@ uint64_t mtl_sub_commit(void) {
         if (f > NFRING) mtl_wait(f - NFRING, ~0ull);
         fe = g_fring[f % NFRING]; VKCHK(vkResetFences(V.dev, 1, &fe)); si.pNext = NULL; si.signalSemaphoreCount = 0;
     }
-    struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0); pthread_mutex_lock(&g_vk_queue_mu); VkResult r = vkQueueSubmit(V.q, 1, &si, fe); pthread_mutex_unlock(&g_vk_queue_mu); clock_gettime(CLOCK_MONOTONIC, &t1); g_ns_submit += (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
+    VkResult r = replay_submit(&si, fe, 0);
     if (r) { void vk_crumbs_report(void); vk_crumbs_report(); die("[vk] vkQueueSubmit: %d (device lost?)", r); }
     s->fence = f;
     cpend *c = calloc(1, sizeof *c); c->fence = f; c->frame = __atomic_load_n(&g_cur_frame, __ATOMIC_RELAXED); c->n = s->npost; c->rslot = g_cur; c->slot = s->no_ts ? -1 : g_cur; s->no_ts = 0;

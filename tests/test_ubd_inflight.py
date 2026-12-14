@@ -22,9 +22,12 @@ typedef struct { uint64_t lo, hi; const uint8_t *p; uint8_t *own; } ubd_t;
 static ubd_t g_ubd[64]; static int g_nubd;
 static uint64_t g_done, g_fence, g_ubd_racy; static int g_x_inflkeep;
 static uint64_t vk_fence_done(void) { return g_done; }
-static int vk_gpu_pending(uint64_t a, uint64_t n) { (void)a; (void)n; return 0; }
-static const void *nvn_sparse_address_pool(uint64_t a, uint64_t n) { (void)a; (void)n; return NULL; }
-static uint64_t nvn_sparse_address_copy(uint64_t a, void *dst, uint64_t n) { (void)a; (void)dst; (void)n; return 0; }
+static int vk_perf_detail, sparse, sparse_reads, pending;
+static struct { uint64_t read_ns, reads[3], requested, copied; } vk_rperf;
+static uint64_t replay_ns(void) { static uint64_t t; return ++t; }
+static int vk_gpu_pending(uint64_t a, uint64_t n) { (void)a; (void)n; return pending; }
+static const void *nvn_sparse_address_pool(uint64_t a, uint64_t n) { (void)a; (void)n; return sparse ? &sparse : NULL; }
+static uint64_t nvn_sparse_address_copy(uint64_t a, void *dst, uint64_t n) { (void)a; sparse_reads++; memset(dst, 1, n); return 0; }
 @INFL@
 static ubd_infl_t *g_infl; static int g_ninfl, g_capinfl;
 @READ@
@@ -63,6 +66,23 @@ static void land(void) {   // vk_ubd_land's list part
 static uint32_t rs = 12345; static uint32_t rnd(void) { rs = rs * 1664525u + 1013904223u; return rs >> 8; }
 int main(void) {
     enum { MEM = 1024 }; static uint8_t mem[MEM]; uint64_t base = (uint64_t)(uintptr_t)mem; int most = 0, reads = 0;
+    // The newest overlapping update covers an interior slice, followed by a disjoint write.
+    // Then a later patch and an in-flight range require reconstruction, including sparse bytes.
+    uint8_t block[] = {2,3,4,5,6,7}, patch[] = {8,9}, out[8];
+    ubd_infl_t infl = {base, base+2, 1, patch, NULL};
+    g_infl = &infl; g_ninfl = sparse = pending = vk_perf_detail = 1;
+    g_ubd[0] = (ubd_t){base+1,base+7,block,NULL};
+    g_ubd[1] = (ubd_t){base+6,base+8,patch,NULL}; g_nubd = 2;
+    vk_ubd_read(base+2,4,out);
+    assert(!memcmp(out,block+1,4) && !sparse_reads && g_ubd_racy == 1);
+    assert(vk_rperf.reads[2] == 1 && vk_rperf.copied == 4);
+    g_ubd[1] = (ubd_t){base+3,base+5,patch,NULL};
+    vk_ubd_read(base,8,out);
+    assert(!memcmp(out,(uint8_t[]){8,2,3,8,9,6,7,1},8) && sparse_reads == 1);
+    vk_ubd_read(base+2,4,out);
+    assert(!memcmp(out,(uint8_t[]){3,8,9,6},4) && sparse_reads == 2);
+    assert(vk_rperf.reads[1] == 2 && vk_rperf.requested == 16 && vk_rperf.copied == 32);
+    g_infl = NULL; g_ninfl = g_nubd = sparse = pending = vk_perf_detail = 0;
     // a few ranges that recur (the game rewrites the same parts of a block), nested and partly overlapping ones among them
     static const struct { uint32_t o, n; } R[] = {{0, 64}, {0, 64}, {0, 64}, {16, 32}, {48, 64}, {0, 256}, {512, 16}, {200, 100}, {960, 64}};
     for (int step = 0; step < 200000; step++) {

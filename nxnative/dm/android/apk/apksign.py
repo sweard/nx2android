@@ -1,6 +1,7 @@
 # apksign.py: the APK ZIP writer and APK Signature Scheme v2 signer (RSA-2048, SHA-256, self-signed certificate), with the Python standard library only.
 # mkapk.py builds an APK with them; apkdriver.py rebuilds an installed one with another Vulkan driver library
 import hashlib, secrets, struct, zlib
+from typing import NamedTuple
 
 # ---------------- RSA, DER, self-signed certificate ----------------
 def is_prime(n):
@@ -54,9 +55,19 @@ def cert(k):
     return der_seq(tbs, ALG_SHA256_RSA, der(0x03, b'\0' + rsa_sign(k, tbs)))
 
 # ---------------- APK ZIP ----------------
-def apk_payload(name, data):
+class DeflatedEntry(NamedTuple):
+    payload: bytes
+    size: int
+    crc: int
+
+
+def must_store(name):
     # Android maps the resource table and AndroidX opens its baseline profiles by file descriptor.
-    if name != 'resources.arsc' and not name.startswith('assets/dexopt/'):
+    return name == 'resources.arsc' or name.startswith('assets/dexopt/')
+
+
+def apk_payload(name, data):
+    if not must_store(name):
         compressor = zlib.compressobj(wbits=-15)   # ZIP method 8 uses raw DEFLATE
         packed = compressor.compress(data) + compressor.flush()
         if len(packed) < len(data):
@@ -68,16 +79,21 @@ def build_zip(entries):   # entries: [(name, data, align)]
     out, cd = bytearray(), bytearray()
     dos_time, dos_date = 0, (2026 - 1980) << 9 | 1 << 5 | 1
     for name, data, align in entries:
-        nb = name.encode(); crc = zlib.crc32(data)
-        method, payload = apk_payload(name, data)
+        nb = name.encode()
+        if isinstance(data, DeflatedEntry):
+            method = 8
+            payload, size, crc = data
+        else:
+            size, crc = len(data), zlib.crc32(data)
+            method, payload = apk_payload(name, data)
         version = 20 if method else 10
         flags = 0 if name.isascii() else 0x800   # UTF-8 filename
         pad = 0 if method else -(len(out) + 30 + len(nb)) % align
         if 0 < pad < 4: pad += align   # too small for an extra field header: go to the next alignment step
         extra = struct.pack('<HH', 0xd935, pad - 4) + b'\0' * (pad - 4) if pad else b''   # 0xd935: zipalign's alignment extra field
         off = len(out)
-        out += struct.pack('<IHHHHHIIIHH', 0x04034b50, version, flags, method, dos_time, dos_date, crc, len(payload), len(data), len(nb), len(extra)) + nb + extra + payload
-        cd += struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, version, version, flags, method, dos_time, dos_date, crc, len(payload), len(data), len(nb), 0, 0, 0, 0, 0, off) + nb
+        out += struct.pack('<IHHHHHIIIHH', 0x04034b50, version, flags, method, dos_time, dos_date, crc, len(payload), size, len(nb), len(extra)) + nb + extra + payload
+        cd += struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, version, version, flags, method, dos_time, dos_date, crc, len(payload), size, len(nb), 0, 0, 0, 0, 0, off) + nb
     eocd = struct.pack('<IHHHHIIH', 0x06054b50, 0, 0, len(entries), len(entries), len(cd), len(out), 0)
     return bytes(out), bytes(cd), eocd
 

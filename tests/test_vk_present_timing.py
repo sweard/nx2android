@@ -666,11 +666,14 @@ static void lat_frame(uint64_t tk, uint32_t id) {
 int main(void) {
     for (uint64_t i = 0; i < 599; i++) lat_frame(1000 + i, (uint32_t)(5000 + i));
     assert(g_logs == 0);
-    lat_frame(1599, 5599);   // the 600th: one line, the stages as measured
+    lat_frame(1599, 5599);   // a batch boundary in the middle of driver feedback
+    lat_frame(1600, 5600);
+    assert(g_logs == 0);
+    lat_report(); lat_report();   // only after releasing the queue, once
     assert(g_logs == 1 && strstr(g_log, "present call to on screen 20.0 / 20.0") && strstr(g_log, "queued for the present thread 1.0 / 1.0")
            && strstr(g_log, "waiting for a swapchain image 1.0 / 1.0") && strstr(g_log, "blit and present call 1.0 / 1.0") && strstr(g_log, "held for the display 17.0 / 17.0"));
     // A midpoint and its real follow-up are one dequeue, even though they acquire separate images.
-    for (uint64_t i = 0; i < 600; i++) {
+    for (uint64_t i = 0; i < 599; i++) {
         uint64_t tk = 2000 + i; uint32_t id = (uint32_t)(6000 + 2 * i);
         test_clock = 1000000000ull; present_time_begin(tk, 0, test_clock);
         test_clock += 1000000; begin_present(tk, PRESENT_CAPTURE);
@@ -682,10 +685,11 @@ int main(void) {
         test_clock += 1000000; lat_mark(tk, 2);
         test_clock += 1000000; lat_mark(tk, 3);
         present_time_map(id + 1, tk, 0); present_time_record(id + 1, 1030000000ull);
+        lat_report();
     }
     assert(g_logs == 2 && strstr(g_log, "present call to on screen 30.0 / 30.0") && strstr(g_log, "queued for the present thread 1.0 / 1.0")
            && strstr(g_log, "waiting for a swapchain image 11.0 / 11.0") && strstr(g_log, "blit and present call 1.0 / 1.0") && strstr(g_log, "held for the display 17.0 / 17.0"));
-    assert(g_real_latency.samples == 600 && g_real_latency.total_ns == 18000000000ull);
+    assert(g_real_latency.samples == 599 && g_real_latency.total_ns == 17970000000ull);
     present_time_begin(1700, 0, 0); present_time_map(5700, 1700, 0); present_time_record(5700, 1);   // a frame the present thread never took counts for nothing
     present_time_reset();
     g_real_displayed = g_generated_displayed = g_pres_recorded = 0;

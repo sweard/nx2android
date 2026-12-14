@@ -247,7 +247,9 @@ void dm_checkpoint_after_texture_sweep(void) {
         LOG("[snapshot] manual image sample: NVN texture id=%d result=%d", id, rc);
         dm_checkpoint_report_images();
     }
-    if (++frames != 1 && frames % 300) return;
+    // Keep the startup inventory. Repeated walks of the thread, pool and image
+    // tables on the replay thread are only for an explicit diagnostic survey.
+    if (++frames != 1 && (!diagnostic_samples || frames % 300)) return;
     LOG("[snapshot] inventory at replay frame %u", frames);
     dm_checkpoint_report_threads();
     dm_checkpoint_report_pools();

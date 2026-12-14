@@ -14,6 +14,8 @@
 #define MAIN_CBS 4
 #define MAXPOOL 8
 vkdev_t V;
+int vk_perf_detail;
+vk_replay_perf vk_rperf;
 #define DEFINE(f) PFN_##f f;
 VK_FNS(DEFINE) VK_DEV_FNS(DEFINE)
 /* STATE */
@@ -57,7 +59,11 @@ static void shader_cpu_ready(const vkshader_t *s,int stage) {
     for(int i=0;i<s->nbind;i++) assert(s->b[i].kind!=RK_SBUF_UBO && s->b[i].kind!=RK_TEX_UBO && s->b[i].samp!=RS_UBO);
 }
 static uint32_t ubo_word(int a, int b, int c) { abort(); }
-static void cbuf_desc(int a, const vkshader_t *s, const dmsv_bind *b, VkDescriptorBufferInfo *d) { abort(); }
+static unsigned cbuf_calls, cbuf_offset;
+static void cbuf_desc(int a, const vkshader_t *s, const dmsv_bind *b, VkDescriptorBufferInfo *d) {
+    assert(b->kind == RK_CBUF); cbuf_calls++;
+    *d = (VkDescriptorBufferInfo){(VkBuffer)(uintptr_t)b->binding, cbuf_offset + 256u * b->binding, 256};
+}
 void vk_shader_c1(vkshader_t *s, VkBuffer *b, VkDeviceSize *o, VkDeviceSize *n) { abort(); }
 VkBuffer vk_support_buffer(void) { abort(); }
 VkBuffer vk_zero_buffer(void) { abort(); }
@@ -224,6 +230,40 @@ static void setup(int dynamic) {
 }
 int main(int argc, char **argv) {
     assert(argc==3); setup(atoi(argv[2])); uint64_t addr=(uintptr_t)cpu_args;
+    if (!strcmp(argv[1],"memo")) {
+        dmsv_bind b[257] = {{.kind=RK_CBUF,.binding=7},{.kind=RK_UNKNOWN,.desc=255},{.kind=RK_CBUF,.binding=2}};
+        vkshader_t s = {.b=b,.nbind=3,.dsl=(VkDescriptorSetLayout)3};
+        int dynamic = atoi(argv[2]);
+        if (dynamic) { s.dyn[0]=s.dyn[2]=1; s.ndyn=2; }
+        uint32_t offsets[96] = {0}; vk_perf_detail = 1;
+        VkDescriptorSet first = cached_stage(0,&s,offsets);
+        assert(first && s.memo_ncb==2 && s.memo_ci[0]==0 && s.memo_ci[1]==2);
+        assert(cached_stage(0,&s,offsets)==first && cbuf_calls==2);
+        cbuf_offset=512; g_ubo_gen[0]++;
+        VkDescriptorSet moved = cached_stage(0,&s,offsets);
+        assert((first==moved)==dynamic && cbuf_calls==4);
+        assert(descriptor((uintptr_t)moved,2,offsets).offset==1024 && descriptor((uintptr_t)moved,7,offsets).offset==2304);
+        assert(vk_rperf.fills==2 && vk_rperf.bindings==6 && vk_rperf.cbuffers==4);
+        g_ubd_gen++; cached_stage(0,&s,offsets); assert(cbuf_calls==6);
+        g_set_epoch++; assert(cached_stage(0,&s,offsets)!=moved);
+        s=(vkshader_t){.b=b,.nbind=256}; b[255].kind=RK_CBUF;
+        assert(set_memo_ok(&s) && s.memo_ci[2]==255);
+        s.setmemo=0; s.nbind=257; assert(!set_memo_ok(&s));
+        s.setmemo=0; s.nbind=3; b[1].kind=RK_TEX_UBO; assert(!set_memo_ok(&s));
+        for(int i=0;i<17;i++) b[i].kind=RK_CBUF;
+        s.setmemo=0; s.nbind=16; assert(set_memo_ok(&s));
+        VkDescriptorBufferInfo dense[CBD_MAX]; uint64_t expected=0;
+        for (int i=0;i<16;i++) b[i].binding=16-i;
+        cbd_fill(0,&s,dense);
+        for (int i=0;i<16;i++) {
+            assert((uintptr_t)dense[i].buffer==(uintptr_t)(16-i));
+            expected=(expected^(uintptr_t)dense[i].buffer^(dense[i].range<<40))*0x9E3779B97F4A7C15ull;
+            expected^=expected>>31;
+        }
+        assert(cb_sig(&s,dense)==expected);
+        s.setmemo=0; s.nbind=17; assert(!set_memo_ok(&s));
+        return 0;
+    }
     if (!strcmp(argv[1],"counts") || !strcmp(argv[1],"lifetime")) {
         make_pool(addr,addr+sizeof cpu_args,addr,addr+sizeof cpu_args,64);
         uint32_t offsets[96]; VkDescriptorSet graphics=cached_stage(0,&shader,offsets);

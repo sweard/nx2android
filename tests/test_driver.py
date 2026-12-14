@@ -137,6 +137,43 @@ class DriverTest(unittest.TestCase):
         got = libs(self.t / 'b.apk'); self.assertEqual(got['libdmhost.so'], so.read_bytes()); self.assertEqual(got['libvulkan.purple.so'], b'libvulkan.purple.so' * 50)
         self.assertNotEqual(self.tool(self.apk(), self.t / 'c.apk', paths.signing_key()).returncode, 0)   # nothing to change
 
+    def test_reuse_deflate_and_verify_old_crc(self):
+        source, updated = self.t / 'input.apk', self.t / 'updated.apk'
+        host = self.t / 'host.so'
+        host.write_bytes(b'new host' * 100)
+        name = 'assets/weights.bin'
+        weights = bytes(range(256)) * 2048
+        with zipfile.ZipFile(source, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+            z.writestr('lib/arm64-v8a/libdmhost.so', b'old')
+            with z.open(name, 'w', force_zip64=True) as entry:
+                entry.write(weights)
+            z.writestr('assets/dexopt/baseline.prof', b'p' * 500)
+            z.writestr('resources.arsc', b'r' * 500)
+
+        def compressed(path):
+            raw = path.read_bytes()
+            with zipfile.ZipFile(path) as z:
+                info = z.getinfo(name)
+                self.assertEqual(z.read(name), weights)
+                h = info.header_offset
+                start = h + 30 + int.from_bytes(raw[h+26:h+28], 'little') + int.from_bytes(raw[h+28:h+30], 'little')
+                return raw[start:start+info.compress_size]
+
+        r = self.tool(source, updated, paths.signing_key(), '--host', host)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(compressed(source), compressed(updated))
+        with zipfile.ZipFile(updated) as z:
+            self.assertIsNone(z.testzip())
+            for stored in ('resources.arsc', 'assets/dexopt/baseline.prof'):
+                self.assertEqual(z.getinfo(stored).compress_type, zipfile.ZIP_STORED)
+        raw = bytearray(source.read_bytes())
+        cd_name = raw.rindex(name.encode())
+        raw[cd_name - 46 + 16] ^= 1   # corrupt the central directory CRC
+        source.write_bytes(raw)
+        r = self.tool(source, updated, paths.signing_key(), '--host', host)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('CRC', r.stderr)
+
     def test_update_stored_apk(self):
         source, updated = self.t / 'legacy.apk', self.t / 'updated.apk'
         files = {'lib/arm64-v8a/libdmhost.so': b'old host', 'lib/arm64-v8a/libtiny.so': b'x',

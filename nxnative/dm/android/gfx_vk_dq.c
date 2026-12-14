@@ -44,7 +44,8 @@ static struct { _Alignas(DQ_LINE) _Atomic int sleeping, draining; } g_flags;
 #define g_w g_p.w
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER, g_dcv = PTHREAD_COND_INITIALIZER;
 static int g_on;
-uint64_t g_dq_recs, g_dq_drains, g_dq_direct;   // records queued, drains, calls made directly (unknown arguments)
+static uint64_t g_dq_recs;   // under g_pl
+static _Atomic uint64_t g_dq_drains, g_dq_direct;
 
 static void wake(void) { if (atomic_load(&g_sleeping)) { pthread_mutex_lock(&g_mu); pthread_cond_signal(&g_cv); pthread_mutex_unlock(&g_mu); } }
 // Waiting for the other side. The two sides used to wait in sched_yield loops: the replay thread at a drain for up to 2,000 calls, the recorder for up to 200
@@ -54,6 +55,8 @@ static void wake(void) { if (atomic_load(&g_sleeping)) { pthread_mutex_lock(&g_m
 #define SPIN_NS 50000ull
 static int g_spin;
 static _Atomic uint64_t g_ns_drain, g_drain_sleeps, g_ns_rec_spin, g_rec_sleeps, g_ns_rec_sleep;   // vk_dq_report
+static _Thread_local uint64_t thread_wait_ns;
+uint64_t vk_dq_wait_ns(void) { return thread_wait_ns; }
 static inline void dq_relax(void) {
 #if defined(__aarch64__)
     __asm__ __volatile__("yield");
@@ -76,9 +79,11 @@ static uint64_t spin_pub(uint64_t r) {   // until the published end moves past r
 }
 void vk_dq_drain(void) {
     if (!g_on) return;
-    pthread_spin_lock(&g_pl); uint64_t w = g_w; pthread_spin_unlock(&g_pl);   // the records queued so far (another producer may add more meanwhile)
+    // rec_end publishes before returning to either producer. Snapshot all completed
+    // calls without waiting for an unrelated command still being copied into the ring.
+    uint64_t w = atomic_load_explicit(&g_pub, memory_order_acquire);
     if (atomic_load_explicit(&g_rd, memory_order_acquire) >= w) return;
-    g_dq_drains++; wake();
+    atomic_fetch_add_explicit(&g_dq_drains, 1, memory_order_relaxed); wake();
     uint64_t t0 = dq_ns(); int done;
     if (g_spin) { for (int i = 0; i < 2000 && atomic_load_explicit(&g_rd, memory_order_acquire) < w; i++) sched_yield(); done = atomic_load_explicit(&g_rd, memory_order_acquire) >= w; }   // the recorder is usually a few calls behind
     else done = spin_rd(w);
@@ -93,7 +98,9 @@ void vk_dq_drain(void) {
                     (unsigned long long)w, (unsigned long long)atomic_load(&g_pub), (unsigned long long)rd, h->op, h->size); } }
         atomic_fetch_sub(&g_draining, 1); pthread_mutex_unlock(&g_mu);
     }
-    atomic_fetch_add_explicit(&g_ns_drain, dq_ns() - t0, memory_order_relaxed);
+    uint64_t elapsed = dq_ns() - t0;
+    if (vk_perf_detail) thread_wait_ns += elapsed;
+    atomic_fetch_add_explicit(&g_ns_drain, elapsed, memory_order_relaxed);
 }
 static void ring_room(uint64_t n) {   // under g_pl: until n more bytes fit; the recorder's read position is read only when the copy says they do not (it only grows)
     while (g_w + n - g_p.rd_seen > RING) {
@@ -393,7 +400,8 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
 void vk_dq_report(void) {
     if (!g_on) return;
     static uint64_t pr, pd, pns, pds, psp, psl, pnsl, pt;
-    uint64_t now = dq_ns(), recs = g_dq_recs, drains = g_dq_drains, ns = atomic_load(&g_ns_drain), ds = atomic_load(&g_drain_sleeps), sp = atomic_load(&g_ns_rec_spin),
+    pthread_spin_lock(&g_pl); uint64_t recs = g_dq_recs; pthread_spin_unlock(&g_pl);
+    uint64_t now = dq_ns(), drains = g_dq_drains, ns = atomic_load(&g_ns_drain), ds = atomic_load(&g_drain_sleeps), sp = atomic_load(&g_ns_rec_spin),
              sl = atomic_load(&g_rec_sleeps), nsl = atomic_load(&g_ns_rec_sleep);
     if (pt) { double wall = (double)(now - pt), busy = wall - (double)(sp - psp) - (double)(nsl - pnsl);
         VKLOG("replay queue per frame (last 600): %.0f records, %.1f drains (%.1f slept), waiting at drains %.2f ms; recorder making calls %.2f ms, spinning %.2f ms, asleep %.2f ms (%.1f times)%s",

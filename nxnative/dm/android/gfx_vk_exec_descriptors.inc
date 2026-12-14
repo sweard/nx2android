@@ -366,7 +366,7 @@ static void cbuf_desc(int st, const vkshader_t *s, const dmsv_bind *b, VkDescrip
 // first build gave them: the fence it names is the same for the whole submission. Not for compute (its driver segment holds the dispatch size and its storage
 // buffers are marked written), nor for a shader that reads handles or addresses from uniform buffer memory (that memory changes under the same bindings).
 // DM_VK_X_NOSETMEMO=1 (live): always collected. DM_VK_X_SETVERIFY=1 (live): one hit in 64 is collected anyway and compared, [RED] on a difference
-enum { MEMO_CB = 16 };
+enum { MEMO_CB = sizeof(((vkshader_t *)0)->memo_ci) };
 typedef struct { vkshader_t *s; uint64_t epoch, bind, ubo, ubd, tex, samp, h, h2, um, im; uint32_t pool, binst, dofs[96]; int ncb; uint8_t ci[MEMO_CB], cpos[MEMO_CB]; VkDescriptorBufferInfo cd[MEMO_CB]; VkDescriptorSet set;
                  int fbn; fbimg_t fb[FB_MAX]; } set_memo_t;   // (fb: the render targets the set binds, g_fbimg)
 static set_memo_t g_smemo_own[3], *g_smemo[3] = {&g_smemo_own[0], &g_smemo_own[1], &g_smemo_own[2]};   // each stage's last set: an entry of g_rmemo (rmemo_entry; its own without the table)
@@ -381,9 +381,14 @@ uint64_t g_memo_why[6], g_cbmiss[3], g_cbpath[3];   // g_cbpath: cbuf_desc's ans
 static inline int ss_kind(int k) { return k == RK_CBUF || k == RK_SBUF || k == RK_UBO_PTR || k == RK_SBUF_UBO ? 1 : k == RK_SUPPORT || k == RK_C1 || k == RK_DRV ? 2 : 0; }
 static int set_memo_ok(vkshader_t *s) {
     if (!s->setmemo) { int ok = 1, ncb = 0;
-        for (int i = 0; i < s->nbind; i++) { const dmsv_bind *b = &s->b[i]; ncb += b->kind == RK_CBUF;
+        for (int i = 0; i < s->nbind; i++) { const dmsv_bind *b = &s->b[i];
+            if (b->kind == RK_CBUF) {
+                if (ncb == MEMO_CB || i >= 256) { ok = 0; break; }
+                s->memo_ci[ncb++] = (uint8_t)i;
+            }
             ok &= b->kind != RK_TEXD && b->kind != RK_SAMPD && b->kind != RK_SBUF_UBO && b->kind != RK_UBO_PTR && b->kind != RK_TEX_UBO && b->kind != RK_IMG_UBO && b->kind != RK_TBUF_UBO && b->samp != RS_UBO && i < 256; }
-        s->setmemo = ok && ncb <= MEMO_CB ? 1 : 2; }
+        s->memo_ncb = (uint8_t)ncb;
+        s->setmemo = ok ? 1 : 2; }
     return s->setmemo == 1;
 }
 static int shader_wmem(vkshader_t *s);
@@ -443,11 +448,17 @@ static void cbuf_desc(int st, const vkshader_t *s, const dmsv_bind *b, VkDescrip
 // The stage's constant buffer descriptors, once a stage_set (the memo's check, its key and the collection all take them)
 enum { CBD_MAX = 256 };
 static void cbd_fill(int st, const vkshader_t *s, VkDescriptorBufferInfo cbd[CBD_MAX]) {
-    for (int i = 0; i < s->nbind && i < CBD_MAX; i++) if (s->b[i].kind == RK_CBUF) cbuf_desc(st, s, &s->b[i], &cbd[i]);
+    if (vk_perf_detail) { vk_rperf.fills++; vk_rperf.bindings += s->nbind; vk_rperf.cbuffers += s->memo_ncb; }
+    int all_cb = s->memo_ncb == s->nbind;
+    for (int c = 0; c < s->memo_ncb; c++) {
+        int i = all_cb ? c : s->memo_ci[c];
+        cbuf_desc(st, s, &s->b[i], &cbd[i]);
+    }
 }
 static uint64_t cb_sig(const vkshader_t *s, const VkDescriptorBufferInfo *cbd) {
     uint64_t h = 0;
-    for (int i = 0; i < s->nbind && i < CBD_MAX; i++) if (s->b[i].kind == RK_CBUF) { const VkDescriptorBufferInfo *d = &cbd[i];
+    int all_cb = s->memo_ncb == s->nbind;
+    for (int c = 0; c < s->memo_ncb; c++) { const VkDescriptorBufferInfo *d = &cbd[all_cb ? c : s->memo_ci[c]];
         h = (h ^ (uint64_t)(uintptr_t)d->buffer ^ (d->range << 40)) * 0x9E3779B97F4A7C15ull; h ^= h >> 31; }
     return h;
 }
@@ -525,10 +536,12 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
     if (!memo) g_memo_why[5]++;
     // the constant buffer descriptors now, unless the last set holds without looking at them (nothing moved since)
     VkDescriptorBufferInfo cbd[CBD_MAX]; int have_cbd = 0;
+    uint64_t memo_start = memo && vk_perf_detail ? tick() : 0;
     if (memo) { const set_memo_t *m0 = g_smemo[st]; if (!(m0->s == s && m0->ubo == g_ubo_gen[st] && m0->ubd == g_ubd_gen)) { cbd_fill(st, s, cbd); have_cbd = 1; } }
     int got = memo && set_memo_get(st, s, dofs, have_cbd ? cbd : NULL); uint64_t cbs = 0; int have_cbs = 0;
     if (!got && memo) { if (!have_cbd) { cbd_fill(st, s, cbd); have_cbd = 1; }
         cbs = cb_sig(s, cbd); have_cbs = 1; if (rmemo_take(st, s, dofs, cbs, cbd)) { got = 1; g_rmemo_hit++; } }
+    if (memo_start) vk_rperf.memo_ns += tick() - memo_start;
     if (got) { static unsigned nv; if (!g_x_setverify || ++nv % 64) { g_set_memo++;
             if (g_coll_st == st) { g_fbn[st] = g_smemo[st]->fbn; memcpy(g_fbimg[st], g_smemo[st]->fb, sizeof *g_fbimg[st] * (size_t)fb_list_len(g_fbn[st])); }   // (a hit per draw and stage: only the entries used)
             return g_smemo[st]->set; }
