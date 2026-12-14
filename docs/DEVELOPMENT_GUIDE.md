@@ -273,6 +273,39 @@ pooled/dedicated temporary retirement and injected allocation failures without
 running a GPU. The manual Android fixture builder supports macOS, Linux and
 Windows; see [texture-family validation](../tests/vk_texture_aliases.md).
 
+For Vulkan investigations, keep diagnostic and benchmark runs separate.
+Enable `DM_LOG_FPS=1` for recorder wait sites and graphics descriptor binds
+per 600 frames. `DM_VK_PART_TIMES=1` uses separate GPU queries on each main
+command buffer. The completion thread reports the last closed frame, or an
+incomplete count if a submission was dropped or a query was missing. Coverage
+is the union within each submission summed over the frame. It can include
+stalls and overlapping submissions. It is not GPU utilization. Recorder waits
+are CPU wall time and can overlap it. Leave the final open frame out of averages.
+
+Use `DM_VK_PASS_TIMES=1` and set `DM_VK_LIST_AT=now#2` once in the scene.
+Join pass timings by fence and query index. A GPU frequency of -1 means
+unavailable. `DM_VK_BARRIER_STATS=1` with FPS logging reports conservative
+attachment candidates only. Buffer and transfer dependencies still need
+independent checks. Never use the count alone to remove a barrier.
+
+`DM_VK_PIPE_TIMES=1` logs per-key queue, takeover, wait and driver calls.
+Run `python devtools/pipeline_history.py history.json log.txt --record vk_pipelines.bin --out trial.bin`
+on copies from one title and driver to test prewarming the keys with the
+highest total critical wait and synchronous compilation time first. The
+trial contains the same complete PPE4 keys in a different order. Use separate
+output files and compare against the original record in an isolated install.
+Also enable `DM_VK_PROF_SLOW=1` to include observed replay-thread compute
+builds in a separate section of the history. Compute pipelines are outside
+PPE4. Check the logged shader count against `DM_VK_COMPUTE_WARM_MAX` before
+attributing a first-use stall to the order of the graphics record.
+
+`DM_VK_DQ_PARTS=1` is an experimental startup option requiring
+`DM_VK_MT_REPLAY=1`. Only early submissions with already allocated successor
+buffers can move to the recorder. It ends and submits uploads before main
+work and begins the next buffer in FIFO order. Producers drain before taking
+the shared queue lock. Pool growth and the final fence or timeline signal stay
+synchronous. Keep the option off outside controlled tests.
+
 The protected-pool harness uses real page protection
 and a mutex/condition-variable rendezvous on macOS and Linux, handling each
 platform's protection-fault signal. The zero-copy diagnostics fixture forces

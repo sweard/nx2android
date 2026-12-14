@@ -32,6 +32,7 @@ static jmp_buf stop;
 static char error[160];
 #define die(...) do { snprintf(error, sizeof error, __VA_ARGS__); longjmp(stop, 1); } while (0)
 static struct { VkDevice dev; VkQueue q; int has_dtiming; } V;
+#define vk_dq_before_queue() ((void)0)
 static pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;
 static VkSwapchainKHR g_swap;
 static uint32_t g_pace_id, slot, image;
@@ -149,6 +150,7 @@ int main(void) {
         self.run_probe(r'''
 #include <pthread.h>
 static struct { VkQueue q; } V;
+#define vk_dq_before_queue() ((void)0)
 static pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;
 static int vk_perf_detail;
 uint64_t g_ns_submit;

@@ -31,6 +31,7 @@ class ReplayQueue(unittest.TestCase):
         (d / 'gfx_vk.h').write_text(r'''
 #define VK_NO_PROTOTYPES
 static int vk_perf_detail = 1;
+static struct { unsigned long long submits, parts, lock_ns, lock_max, submit_ns; } vk_rperf;
 #include <vulkan/vulkan_core.h>
 #include <pthread.h>
 #ifdef __APPLE__
@@ -60,6 +61,7 @@ STUB_CMDS(STUB_DECL) STUB_SYNC(STUB_DECL)
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;
 // a call's arguments carry (producer, sequence): the recorder's stand-ins check each producer's order and count what they made
 enum { NPROD = 2 };
 static uint64_t made[NPROD], vbmade;            // the recorder's counts (only it writes them)
@@ -102,11 +104,75 @@ static void *present_main(void *a) {   // the present thread: a few calls and a 
     vkQueuePresentKHR((VkQueue)(uintptr_t)1, NULL);
     return NULL;
 }
+// The producer records the next part while the worker owns the previous
+// buffers. Every driver call below must finish before the final fence submit.
+static int order, mode;
+#define CB(i) ((VkCommandBuffer)(uintptr_t)(i))
+static VkResult VKAPI_CALL part_end(VkCommandBuffer cb) {
+    if (cb == CB(2)) { assert(!order++); return mode == 1 ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_SUCCESS; }
+    if (cb == CB(1)) { assert(order++ == 1); return VK_SUCCESS; }
+    if (cb == CB(3)) { assert(order++ == (mode == 1 ? 2 : 4)); return VK_SUCCESS; }
+    assert(cb == CB(4) && order++ == (mode == 1 ? 4 : 7)); return VK_SUCCESS;
+}
+static VkResult VKAPI_CALL part_begin(VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi) {
+    int first = cb == CB(3);
+    assert(first || cb == CB(4));
+    assert(order++ == (mode == 1 ? (first ? 1 : 3) : (first ? 3 : 6)));
+    assert(bi->flags == VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT); return VK_SUCCESS;
+}
+static VkResult VKAPI_CALL part_submit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence fence) {
+    assert(pthread_mutex_trylock(&g_vk_queue_mu) != 0);
+    assert(n == 1 && !si->waitSemaphoreCount);
+    if (fence) {
+        assert(order++ == (mode == 1 ? 5 : 8));
+        assert(si->signalSemaphoreCount == 1 && si->commandBufferCount == (mode == 1 ? 0u : 1u));
+        return VK_SUCCESS;
+    }
+    assert(!si->signalSemaphoreCount && !si->pNext && mode != 1);
+    if (si->commandBufferCount == 2) {
+        assert(order++ == 2 && si->pCommandBuffers[0] == CB(1) && si->pCommandBuffers[1] == CB(2));
+    } else assert(order++ == 5 && si->commandBufferCount == 1 && si->pCommandBuffers[0] == CB(3));
+    return mode == 2 ? VK_ERROR_OUT_OF_DEVICE_MEMORY : mode == 3 ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+}
+static void *concurrent_present(void *unused) {
+    vk_dq_before_queue();
+    pthread_mutex_lock(&g_vk_queue_mu);
+    vkQueuePresentKHR((VkQueue)(uintptr_t)1, NULL);
+    pthread_mutex_unlock(&g_vk_queue_mu);
+    return NULL;
+}
+static int async_test(void) {
+    setenv("DM_VK_DQ_PARTS", "1", 1);
+    vkBeginCommandBuffer = part_begin; vkEndCommandBuffer = part_end; vkQueueSubmit = part_submit;
+    vk_dq_init(); assert(vk_dq_async_parts);
+    for (int i=0; i<128; i++) {
+        order = 0;
+        vk_dq_part(NULL, CB(2), CB(1), CB(3));
+        pthread_t pt; pthread_create(&pt, NULL, concurrent_present, NULL);
+        vk_dq_part(NULL, CB(3), NULL, CB(4));
+        vkEndCommandBuffer(CB(4));
+        int drop = vk_dq_finish_parts();
+        assert(drop == (mode == 1));
+        VkCommandBuffer final = CB(4);
+        VkSemaphore timeline = (VkSemaphore)1;
+        VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, drop ? 0u : 1u, &final, 1, &timeline};
+        vk_dq_before_queue();
+        pthread_mutex_lock(&g_vk_queue_mu);
+        vkQueueSubmit(NULL, 1, &si, (VkFence)1);
+        pthread_mutex_unlock(&g_vk_queue_mu);
+        pthread_join(pt,NULL);
+        assert(order == (drop ? 6 : 9));
+    }
+    assert(vk_rperf.parts == (mode == 1 ? 0 : 256));
+    return 0;
+}
 int main(int argc, char **argv) {
     (void)argc; N0 = strtoull(argv[1], NULL, 10); N1 = N0 / 20;
     setenv("DM_VK_MT_REPLAY", "1", 1);
     vkCmdDraw = s_draw; vkCmdBindVertexBuffers = s_vb; vkEndCommandBuffer = s_end; vkQueuePresentKHR = s_present;
+    if (argc == 3) { mode = atoi(argv[2]); return async_test(); }
     vk_dq_init();
+    vk_dq_replay_scope(1,1);
     // An unpublished record reserves the producer lock, not a place in this drain.
     pthread_spin_lock(&g_pl);
     vk_dq_drain();
@@ -129,6 +195,11 @@ int main(int argc, char **argv) {
     vkEndCommandBuffer((VkCommandBuffer)(uintptr_t)0);
     pthread_join(pt, NULL);
     assert(vk_dq_wait_ns() > 0 && vk_dq_wait_ns() <= atomic_load(&g_ns_drain));
+    assert(dq_sites[DQ_SPLIT][DQ_END].ns == vk_dq_wait_ns());
+    assert(!dq_sites[DQ_SPLIT][DQ_PRESENT].waits && !dq_sites[DQ_EXTERNAL][DQ_END].waits);
+    assert(dq_sites[DQ_EXTERNAL][DQ_PRESENT].ns + vk_dq_wait_ns() == atomic_load(&g_ns_drain));
+    vk_dq_replay_scope(1,0); assert(dq_scope == DQ_REPLAY);
+    vk_dq_replay_scope(0,0); assert(dq_scope == DQ_EXTERNAL);
     vk_dq_report();
     clock_gettime(CLOCK_MONOTONIC, &t1);
     printf("made %llu + %llu (%llu vertex binds), %llu drains, %.2f s\n", (unsigned long long)made[0], (unsigned long long)made[1], (unsigned long long)vbmade,
@@ -149,7 +220,19 @@ int main(int argc, char **argv) {
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-4000:])
         self.assertIn('made ', r.stdout)
         self.assertIn('replay queue per frame', r.stderr)
+        self.assertIn('scope=split site=end', r.stderr)
         return r.stdout
+
+    def test_early_submit_order_and_failures(self):
+        for mode in range(4):
+            with self.subTest(mode=mode):
+                r = subprocess.run([str(self.exe), '0', str(mode)], cwd=self.temp.name,
+                                   capture_output=True, text=True, timeout=15)
+                if mode < 2:
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                else:
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn('FATAL [vk] recorder vkQueueSubmit (part)', r.stderr)
 
     def test_every_call_made_in_order_sleeping(self):
         self.run_mode({})

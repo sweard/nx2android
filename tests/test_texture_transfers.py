@@ -56,6 +56,9 @@ class TextureTransfers(unittest.TestCase):
     def test_resolve_uses_equal_image_formats(self):
         self.check_case('resolve')
 
+    def test_resolve_clipped_to_both_subresources(self):
+        self.check_case('resolve_bounds')
+
     def test_unsupported_resolve_formats_are_rejected(self):
         self.check_case('resolve_invalid')
 

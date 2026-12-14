@@ -20,10 +20,16 @@
 // DM_LOG_FPS, fixed before starting the replay and present threads. Only the
 // replay thread updates these counters. The presenter has its own window.
 extern int vk_perf_detail;
+void vk_dq_replay_scope(int replay, int split);
+extern int vk_dq_async_parts;
+void vk_dq_before_queue(void);   // before locking g_vk_queue_mu, never while holding it
+void vk_dq_part(VkQueue q, VkCommandBuffer main, VkCommandBuffer upload, VkCommandBuffer next);
+int vk_dq_finish_parts(void);   // after vkEndCommandBuffer has drained the recorder
 uint64_t vk_dq_wait_ns(void);   // recorder waits on the calling thread only
 typedef struct {
     uint64_t submits, parts, lock_ns, lock_max, submit_ns, drain_ns;
     uint64_t memo_ns, fills, bindings, cbuffers;
+    uint64_t bind_calls, bound_sets, bound_offsets, bind_ns;
     uint64_t read_ns, reads[3], requested, copied;
     uint64_t pipe_new, pipe_queued, pipe_busy, pipe_failed, pipe_taken, pipe_waits, pipe_wait_ns;
 } vk_replay_perf;

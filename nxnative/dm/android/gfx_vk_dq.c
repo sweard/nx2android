@@ -4,6 +4,7 @@
 // thread's samples) then runs beside the rest. Every vkCmd* entry point (gfx_vk.h VK_DEV_FNS) is swapped for a wrapper at vk_init; the command buffers' begin, end and
 // allocation, queue submission and presentation first wait until the recorder has made every queued call (vk_dq_drain): command pools are externally synchronized, and a
 // submission must hold everything recorded before it. A call whose arguments the wrapper cannot copy (an unknown pNext chain) is made directly after such a wait.
+// DM_VK_DQ_PARTS=1 moves a preallocated split's end, early submit and next begin into a single record. In this mode queue users drain before the lock.
 // Producers: the replay thread and the present thread (its blits into its own pool) at once: each record is written under a spinlock
 #include "gfx_vk.h"
 #include <sched.h>
@@ -22,7 +23,7 @@
 #define DQ_REAL(f) static PFN_##f r_##f;
 DQ_CMDS(DQ_REAL) DQ_SYNC(DQ_REAL)
 #define DQ_OP(f) OP_##f,
-enum { OP_WRAP, DQ_CMDS(DQ_OP) OP_N };
+enum { OP_WRAP, DQ_CMDS(DQ_OP) OP_PART, OP_N };
 
 // ---- the queue: one producer, one consumer; positions count bytes since the start (the ring index is position % RING), records 16-byte aligned ----
 enum { RING = 32 << 20 };
@@ -77,7 +78,14 @@ static uint64_t spin_pub(uint64_t r) {   // until the published end moves past r
         uint64_t t = dq_ns(); if (!t0) t0 = t; else if (t - t0 > SPIN_NS) return r;
     }
 }
-void vk_dq_drain(void) {
+// DM_LOG_FPS: attribute actual waits, including the drains before queue submission.
+// The other producer (presentation) must not inherit the replay thread's split.
+enum { DQ_BEGIN, DQ_END, DQ_ALLOC, DQ_RESET, DQ_SUBMIT, DQ_PRESENT, DQ_QIDLE, DQ_DIDLE, DQ_OTHER, DQ_SITES };
+enum { DQ_EXTERNAL, DQ_REPLAY, DQ_SPLIT, DQ_SCOPES };
+static _Thread_local unsigned dq_scope;
+static struct { _Atomic uint64_t waits, ns; } dq_sites[DQ_SCOPES][DQ_SITES];
+void vk_dq_replay_scope(int replay, int split) { dq_scope = !replay ? DQ_EXTERNAL : split ? DQ_SPLIT : DQ_REPLAY; }
+static void drain_at(unsigned site) {
     if (!g_on) return;
     // rec_end publishes before returning to either producer. Snapshot all completed
     // calls without waiting for an unrelated command still being copied into the ring.
@@ -99,9 +107,14 @@ void vk_dq_drain(void) {
         atomic_fetch_sub(&g_draining, 1); pthread_mutex_unlock(&g_mu);
     }
     uint64_t elapsed = dq_ns() - t0;
-    if (vk_perf_detail) thread_wait_ns += elapsed;
+    if (vk_perf_detail) {
+        thread_wait_ns += elapsed;
+        atomic_fetch_add_explicit(&dq_sites[dq_scope][site].waits, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&dq_sites[dq_scope][site].ns, elapsed, memory_order_relaxed);
+    }
     atomic_fetch_add_explicit(&g_ns_drain, elapsed, memory_order_relaxed);
 }
+void vk_dq_drain(void) { drain_at(DQ_OTHER); }
 static void ring_room(uint64_t n) {   // under g_pl: until n more bytes fit; the recorder's read position is read only when the copy says they do not (it only grows)
     while (g_w + n - g_p.rd_seen > RING) {
         g_p.rd_seen = atomic_load_explicit(&g_rd, memory_order_acquire);
@@ -161,9 +174,58 @@ typedef struct { uint32_t first, n; int has_sizes, has_bufs, has_offs; } a_xfb;
 typedef struct { uint32_t inst, first_inst; VkBuffer b; VkDeviceSize off; uint32_t ctr_off, stride; } a_bytecount;
 typedef struct { VkBuffer b; VkDeviceSize off; VkBuffer cb; VkDeviceSize coff; uint32_t max, stride; } a_indcount;
 
+// Experimental: only the replay producer queues parts. It holds g_sub_lock
+// until the final synchronous End has drained the recorder. The recorder owns
+// this result until that drain. Neither producer waits with the queue locked.
+extern pthread_mutex_t g_vk_queue_mu;
+int vk_dq_async_parts;
+void vk_dq_before_queue(void) { if (vk_dq_async_parts) drain_at(DQ_SUBMIT); }
+typedef struct { VkQueue q; VkCommandBuffer up, next; } dq_part;
+static struct { uint64_t n, lock, peak, submit; int drop; } parts;
+void vk_dq_part(VkQueue q, VkCommandBuffer main, VkCommandBuffer upload, VkCommandBuffer next) {
+    dq_part *p = rec_begin(OP_PART, main, sizeof *p);
+    *p = (dq_part){q, upload, next};
+    rec_end(p);
+}
+static void run_part(VkCommandBuffer main, const dq_part *p) {
+    VkResult r = r_vkEndCommandBuffer(main);
+    if (!r && p->up) r = r_vkEndCommandBuffer(p->up);
+    if (r == VK_ERROR_DEVICE_LOST) die("[vk] recorder lost the device ending a part");
+    if (r) parts.drop = 1;
+    if (!parts.drop) {
+        VkCommandBuffer cbs[2] = {p->up, main};
+        VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, p->up ? 2u : 1u, cbs + !p->up, 0, NULL};
+        uint64_t t0 = vk_perf_detail ? dq_ns() : 0;
+        pthread_mutex_lock(&g_vk_queue_mu);
+        uint64_t t1 = vk_perf_detail ? dq_ns() : 0;
+        r = r_vkQueueSubmit(p->q, 1, &si, VK_NULL_HANDLE);
+        pthread_mutex_unlock(&g_vk_queue_mu);
+        // As for a synchronous early submit, no final fence has been issued.
+        if (r) die("[vk] recorder vkQueueSubmit (part): %d", r);
+        if (vk_perf_detail) {
+            parts.n++; parts.lock += t1 - t0; parts.submit += dq_ns() - t1;
+            if (t1 - t0 > parts.peak) parts.peak = t1 - t0;
+        }
+    }
+    VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    r = r_vkBeginCommandBuffer(p->next, &bi);
+    if (r) die("[vk] recorder begin after part: %d", r);
+}
+int vk_dq_finish_parts(void) {
+    int drop = parts.drop;
+    if (vk_perf_detail) {
+        vk_rperf.submits += parts.n; vk_rperf.parts += parts.n;
+        vk_rperf.lock_ns += parts.lock; vk_rperf.submit_ns += parts.submit;
+        if (parts.peak > vk_rperf.lock_max) vk_rperf.lock_max = parts.peak;
+    }
+    memset(&parts, 0, sizeof parts);
+    return drop;
+}
+
 static void run(const rec_hdr *h) {
     const uint8_t *p = (const uint8_t *)(h + 1); VkCommandBuffer cb = h->cb;
     switch (h->op) {
+    case OP_PART: run_part(cb, (const void *)p); break;
     case OP_vkCmdPipelineBarrier: { const a_barrier *a = (const void *)p; const uint8_t *q = p + sizeof *a;
         const VkMemoryBarrier *m = (const void *)q; q += a->nm * sizeof *m; const VkBufferMemoryBarrier *b = (const void *)q; q += a->nb * sizeof *b; const VkImageMemoryBarrier *im = (const void *)q;
         r_vkCmdPipelineBarrier(cb, a->src, a->dst, a->dep, a->nm, a->nm ? m : NULL, a->nb, a->nb ? b : NULL, a->ni, a->ni ? im : NULL); break; }
@@ -372,14 +434,21 @@ static VKAPI_ATTR void VKAPI_CALL w_vkCmdDrawIndirectByteCountEXT(VkCommandBuffe
     direct: DIRECT(vkCmdDrawIndirectByteCountEXT, cb, inst, first_inst, b, off, ctr_off, stride); }
 
 // the calls that own command pools or the queue: after every queued call is made
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkBeginCommandBuffer(VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi) { vk_dq_drain(); return r_vkBeginCommandBuffer(cb, bi); }
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkEndCommandBuffer(VkCommandBuffer cb) { vk_dq_drain(); return r_vkEndCommandBuffer(cb); }
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkAllocateCommandBuffers(VkDevice d, const VkCommandBufferAllocateInfo *ai, VkCommandBuffer *cb) { vk_dq_drain(); return r_vkAllocateCommandBuffers(d, ai, cb); }
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkResetCommandPool(VkDevice d, VkCommandPool p, VkCommandPoolResetFlags f) { vk_dq_drain(); return r_vkResetCommandPool(d, p, f); }
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkQueueSubmit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence f) { vk_dq_drain(); return r_vkQueueSubmit(q, n, si, f); }
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) { vk_dq_drain(); return r_vkQueuePresentKHR(q, pi); }
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkQueueWaitIdle(VkQueue q) { vk_dq_drain(); return r_vkQueueWaitIdle(q); }
-static VKAPI_ATTR VkResult VKAPI_CALL w_vkDeviceWaitIdle(VkDevice d) { vk_dq_drain(); return r_vkDeviceWaitIdle(d); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkBeginCommandBuffer(VkCommandBuffer cb, const VkCommandBufferBeginInfo *bi) { drain_at(DQ_BEGIN); return r_vkBeginCommandBuffer(cb, bi); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkEndCommandBuffer(VkCommandBuffer cb) { drain_at(DQ_END); return r_vkEndCommandBuffer(cb); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkAllocateCommandBuffers(VkDevice d, const VkCommandBufferAllocateInfo *ai, VkCommandBuffer *cb) { drain_at(DQ_ALLOC); return r_vkAllocateCommandBuffers(d, ai, cb); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkResetCommandPool(VkDevice d, VkCommandPool p, VkCommandPoolResetFlags f) { drain_at(DQ_RESET); return r_vkResetCommandPool(d, p, f); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkQueueSubmit(VkQueue q, uint32_t n, const VkSubmitInfo *si, VkFence f) { if (!vk_dq_async_parts) drain_at(DQ_SUBMIT); return r_vkQueueSubmit(q, n, si, f); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) { if (!vk_dq_async_parts) drain_at(DQ_PRESENT); return r_vkQueuePresentKHR(q, pi); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkQueueWaitIdle(VkQueue q) { if (!vk_dq_async_parts) drain_at(DQ_QIDLE); return r_vkQueueWaitIdle(q); }
+static VKAPI_ATTR VkResult VKAPI_CALL w_vkDeviceWaitIdle(VkDevice d) {
+    drain_at(DQ_DIDLE);
+    if (!vk_dq_async_parts) return r_vkDeviceWaitIdle(d);
+    pthread_mutex_lock(&g_vk_queue_mu);
+    VkResult result = r_vkDeviceWaitIdle(d);
+    pthread_mutex_unlock(&g_vk_queue_mu);
+    return result;
+}
 
 void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
     const char *e = getenv("DM_VK_MT_REPLAY"); if (!(e && atoi(e) > 0)) return;
@@ -388,6 +457,9 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
 #define DQ_SWAP(f) r_##f = f; if (r_##f) f = w_##f;
     DQ_CMDS(DQ_SWAP) DQ_SYNC(DQ_SWAP)
     { const char *sp = getenv("DM_VK_DQ_SPIN"); g_spin = sp && atoi(sp) > 0; if (g_spin) VKLOG("DM_VK_DQ_SPIN=1: the replay queue waits in sched_yield loops (as before)"); }
+    const char *parts_env = getenv("DM_VK_DQ_PARTS");
+    vk_dq_async_parts = parts_env && atoi(parts_env) && r_vkQueueSubmit && r_vkBeginCommandBuffer && r_vkEndCommandBuffer;
+    if (vk_dq_async_parts) VKLOG("experimental recorder early submits enabled");
     g_on = 1;
     pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&t, &at, recorder_main, NULL)) die("[vk] recorder thread");
@@ -399,6 +471,14 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
 // spinning idle and asleep (the rest of the period it was making calls)
 void vk_dq_report(void) {
     if (!g_on) return;
+    if (vk_perf_detail) {
+        static const char *const scope[] = {"external", "replay", "split"};
+        static const char *const site[] = {"begin", "end", "allocate", "reset", "submit", "present", "queue_idle", "device_idle", "other"};
+        for (int i = 0; i < DQ_SCOPES; i++) for (int j = 0; j < DQ_SITES; j++) {
+            uint64_t n = atomic_exchange(&dq_sites[i][j].waits, 0), ns = atomic_exchange(&dq_sites[i][j].ns, 0);
+            if (n || ns) VKLOG("recorder waits scope=%s site=%s count=%llu total_ms=%.4f", scope[i], site[j], (unsigned long long)n, ns / 1e6);
+        }
+    }
     static uint64_t pr, pd, pns, pds, psp, psl, pnsl, pt;
     pthread_spin_lock(&g_pl); uint64_t recs = g_dq_recs; pthread_spin_unlock(&g_pl);
     uint64_t now = dq_ns(), drains = g_dq_drains, ns = atomic_load(&g_ns_drain), ds = atomic_load(&g_drain_sleeps), sp = atomic_load(&g_ns_rec_spin),

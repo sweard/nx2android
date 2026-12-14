@@ -320,6 +320,7 @@ static void copy_t2t(const p_copy_t2t *c) {
                 !(c->flags & (CF_MIRROR_X | CF_MIRROR_Y)) && s->aspect == d->aspect &&
                 (d->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) &&
                 S.pass_w == s->w && S.pass_h == s->h &&
+                (!(c->flags & DM_COPY_RESOLVE) || (s->w >= d->w && s->h >= d->h)) &&
                 s->levels == 1 && d->levels == 1 && s->layers == 1 && d->layers == 1 &&
                 s->d <= 1 && d->d <= 1 && c->sr.depth <= 1 && c->dr.depth <= 1 &&
                 c->sr.xoffset == 0 && c->sr.yoffset == 0 && c->sr.width == (int32_t)s->w && c->sr.height == (int32_t)s->h &&
@@ -358,24 +359,39 @@ static void copy_t2t(const p_copy_t2t *c) {
     }
     // Vulkan refuses (vkEndCommandBuffer fails for the whole submission) a region outside either image or a blit the format cannot do: regions are clipped
     // to both images' levels, a copy with nothing left is skipped
+    if (ss.mipLevel >= s->levels || ds.mipLevel >= d->levels || ss.mipLevel >= 32 || ds.mipLevel >= 32 ||
+        ss.baseArrayLayer >= s->layers || ds.baseArrayLayer >= d->layers) {
+        VKRED_ONCE(72, "texture copy outside its subresources: skipped"); vk_img_barrier_all(cb); return;
+    }
     int32_t sw = (int32_t)(s->w >> ss.mipLevel ? s->w >> ss.mipLevel : 1), sh = (int32_t)(s->h >> ss.mipLevel ? s->h >> ss.mipLevel : 1);
     int32_t dw = (int32_t)(d->w >> ds.mipLevel ? d->w >> ds.mipLevel : 1), dh = (int32_t)(d->h >> ds.mipLevel ? d->h >> ds.mipLevel : 1);
-    p_copy_t2t k = *c; c = &k; d->gpu_w = 1;
+    p_copy_t2t k = *c; c = &k;
     // NVNcopyFlags: LINEAR_FILTER 1, ENGINE_2D 2 (nothing to do here), MIRROR_X 4, MIRROR_Y 8, MIRROR_Z 0x10: a mirrored copy is a blit with the destination's offsets
     // swapped. Pokémon Sword 1.3.2 captures its picture for a door's fade with MIRROR_Y (its lower-left origin image turned over) and draws it back; copied
     // unmirrored, the fade showed the room upside down for 7 frames (Odin 2, 2026-11-13)
     int mir = (int)(k.flags & (CF_MIRROR_X | CF_MIRROR_Y));
     if (k.flags & ~(DM_COPY_RESOLVE | 1u | 2u | CF_MIRROR_X | CF_MIRROR_Y)) VKRED_ONCE(77, "texture copy flags %#x: mirror Z (or an unknown bit) not done", k.flags & ~DM_COPY_RESOLVE);
-    if (k.sr.height <= 0) k.sr.height = 1; if (k.dr.height <= 0) k.dr.height = 1;
-    if (ss.mipLevel >= s->levels || ds.mipLevel >= d->levels || k.sr.xoffset < 0 || k.sr.yoffset < 0 || k.dr.xoffset < 0 || k.dr.yoffset < 0 || k.sr.xoffset >= sw || k.sr.yoffset >= sh || k.dr.xoffset >= dw || k.dr.yoffset >= dh) {
+    if (!(k.flags & DM_COPY_RESOLVE)) {
+        if (k.sr.height <= 0) k.sr.height = 1;
+        if (k.dr.height <= 0) k.dr.height = 1;
+    }
+    if (k.sr.xoffset < 0 || k.sr.yoffset < 0 || k.dr.xoffset < 0 || k.dr.yoffset < 0 || k.sr.xoffset >= sw || k.sr.yoffset >= sh || k.dr.xoffset >= dw || k.dr.yoffset >= dh) {
         VKRED_ONCE(72, "texture copy outside its images (src %dx%d @%d,%d of %dx%d level %u, dst %dx%d @%d,%d of %dx%d level %u): skipped", c->sr.width, c->sr.height, c->sr.xoffset, c->sr.yoffset, sw, sh, ss.mipLevel,
                    c->dr.width, c->dr.height, c->dr.xoffset, c->dr.yoffset, dw, dh, ds.mipLevel); vk_img_barrier_all(cb); return; }
     int same = k.sr.width == k.dr.width && k.sr.height == k.dr.height;
-    if (k.sr.xoffset + k.sr.width > sw) { VKRED_ONCE(73, "texture copy source region clipped to its image"); k.sr.width = sw - k.sr.xoffset; if (same) k.dr.width = k.sr.width; }
-    if (k.sr.yoffset + k.sr.height > sh) { VKRED_ONCE(73, "texture copy source region clipped to its image"); k.sr.height = sh - k.sr.yoffset; if (same) k.dr.height = k.sr.height; }
-    if (k.dr.xoffset + k.dr.width > dw) { VKRED_ONCE(74, "texture copy destination region clipped to its image"); k.dr.width = dw - k.dr.xoffset; if (same) k.sr.width = k.dr.width; }
-    if (k.dr.yoffset + k.dr.height > dh) { VKRED_ONCE(74, "texture copy destination region clipped to its image"); k.dr.height = dh - k.dr.yoffset; if (same) k.sr.height = k.dr.height; }
+    if (k.sr.width > sw - k.sr.xoffset) { VKRED_ONCE(73, "texture copy source region clipped to its image"); k.sr.width = sw - k.sr.xoffset; if (same) k.dr.width = k.sr.width; }
+    if (k.sr.height > sh - k.sr.yoffset) { VKRED_ONCE(73, "texture copy source region clipped to its image"); k.sr.height = sh - k.sr.yoffset; if (same) k.dr.height = k.sr.height; }
+    if (k.dr.width > dw - k.dr.xoffset) { VKRED_ONCE(74, "texture copy destination region clipped to its image"); k.dr.width = dw - k.dr.xoffset; if (same) k.sr.width = k.dr.width; }
+    if (k.dr.height > dh - k.dr.yoffset) { VKRED_ONCE(74, "texture copy destination region clipped to its image"); k.dr.height = dh - k.dr.yoffset; if (same) k.sr.height = k.dr.height; }
     if (k.sr.width <= 0 || k.sr.height <= 0 || k.dr.width <= 0 || k.dr.height <= 0) { vk_img_barrier_all(cb); return; }
+    // Downsample records both full rectangles (e.g. 1920x1080 -> 1280x720).
+    // A resolve has one extent and cannot scale. The temporary sRGB copy and
+    // linear copy-back must use the very same clipped rectangle.
+    if (k.flags & DM_COPY_RESOLVE) {
+        k.sr.width = k.dr.width = k.sr.width < k.dr.width ? k.sr.width : k.dr.width;
+        k.sr.height = k.dr.height = k.sr.height < k.dr.height ? k.sr.height : k.dr.height;
+    }
+    d->gpu_w = 1;
     if (!(c->flags & DM_COPY_RESOLVE) && (mir || !(k.sr.width == k.dr.width && k.sr.height == k.dr.height && sf->vk == df->vk))) {   // a blit: both formats must allow it (and linear filtering)
         VkFormatProperties sp, dp; vkGetPhysicalDeviceFormatProperties(V.pd, sf->vk, &sp); vkGetPhysicalDeviceFormatProperties(V.pd, df->vk, &dp);
         if (!(sp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) || !(dp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) || (s->aspect != d->aspect) || ((s->aspect & ~VK_IMAGE_ASPECT_COLOR_BIT) && s->fmt != d->fmt)) {
@@ -387,6 +403,8 @@ static void copy_t2t(const p_copy_t2t *c) {
         vk_img_barrier_all(cb); return; }   // a copy of a region onto itself (two textures over the same storage): nothing to do, and Vulkan forbids overlapping copies
     if (c->flags & DM_COPY_RESOLVE) {
         VkImageResolve r = {ss, {c->sr.xoffset, c->sr.yoffset, 0}, ds, {c->dr.xoffset, c->dr.yoffset, 0}, {(uint32_t)c->sr.width, (uint32_t)c->sr.height, 1}};
+        if (g_x_listpasses) VKLOG("    resolve %ux%u samples=%u src=%dx%d@%d,%d mip=%u dst=%dx%d@%d,%d mip=%u",
+            r.extent.width, r.extent.height, s->samples, sw, sh, r.srcOffset.x, r.srcOffset.y, ss.mipLevel, dw, dh, r.dstOffset.x, r.dstOffset.y, ds.mipLevel);
         if (s->fmt == d->fmt) vkCmdResolveImage(cb, s->img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
         else {   // MSAA sRGB is not a family image; its single-sample target can be UNORM.
             if (s->aspect != VK_IMAGE_ASPECT_COLOR_BIT || d->aspect != VK_IMAGE_ASPECT_COLOR_BIT || s->samples <= 1 || d->samples != 1 ||

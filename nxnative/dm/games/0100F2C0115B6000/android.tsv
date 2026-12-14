@@ -1,4 +1,7 @@
 # The Legend of Zelda: Tears of the Kingdom on Android (keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-14 PMA110, Android 17, Adreno 840, Turnip 2648b2059f, c070e242 + diagnostic changes, docked, 1080p60 virtual display.
+# Tears of the Kingdom 1.4.3, Lookout Landing emergency shelter. A first compute build cost 146-147 ms.
+# Raising COMPUTE_WARM_MAX to 257 increased skipped draws during loading. Keep the default cap.
 # Nintendo EPD's engine (sead / agl / gsys) on SDK 20.5.22, update 1.4.3; 28,669 shaders, all translated (0 rejected by spirv-val). The upstream profile with the frame step at 60 fps.
 # Tested 2026-11-03 on the Legion Y700 (TB322FC, Snapdragon 8 Elite, Adreno 830, Android 16), its CPU held at 2.0-2.25 GHz by the system: a new save's opening beneath Hyrule
 # Castle (the cave, the climb, the cutscenes, the Ganondorf movie), the Room of Awakening, the Great Sky Island (the pond, the Temple of Time's grounds, fights), Continue

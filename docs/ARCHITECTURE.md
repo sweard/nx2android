@@ -58,6 +58,10 @@ image view keeps the texture's format and alpha mapping.
 Texture transfers use the logical texture format: equal-format copies preserve
 bytes, sRGB MSAA resolves use a matching-format temporary image before copying
 into shared backing, and blits use logical-format temporaries where needed.
+A resolve never scales. Both paths use the smaller remaining source and
+destination rectangles after clipping to their respective mip and offset.
+An empty intersection issues no resolve. The temporary and its final copy
+have this same extent.
 Temporaries use the image memory pool (or its dedicated allocation path) and retire
 after submission completion. Unavailable temporary storage diagnoses and skips
 the transfer; device loss reported by image creation or binding remains fatal. Full clears of shared backing use the format override

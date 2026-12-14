@@ -97,7 +97,7 @@ static void vk_readback_unknown(void) {abort();}
 void vk_gpu_wrote(uint64_t a,uint64_t n) {(void)a;(void)n;abort();}
 static void vkCmdCopyImageToBuffer(VkCommandBuffer cb,VkImage im,VkImageLayout l,VkBuffer b,uint32_t n,const VkBufferImageCopy *r) {(void)cb;(void)im;(void)l;(void)b;(void)n;(void)r;abort();}
 // DM_VK_DEFER_CLEAR's deferred-clear forwarding is off by default (g_defer_clear == 0), so these are never reached
-static int g_defer_clear, P_cleared;
+static int g_defer_clear, P_cleared, g_x_listpasses;
 static struct { int pass_open; uint32_t pass_w, pass_h; } S;
 static struct { vkimg_t *im; } P_att[9];
 static VkRenderingAttachmentInfo P_da, P_sa;
@@ -160,6 +160,42 @@ int main(int argc,char **argv) {
             p_copy_t2t c=setup(fmt[f],reverse?unorm[f/2]:srgb[f/2],reverse?srgb[f/2]:unorm[f/2]);copy_t2t(&c);
             assert(copies==1 && !blits && !resolves && !retired);assert(last_copy.srcSubresource.mipLevel==1 && last_copy.srcSubresource.baseArrayLayer==1);
             assert(last_copy.dstSubresource.mipLevel==1 && last_copy.dstSubresource.baseArrayLayer==2);assert(last_copy.extent.width==4 && last_copy.extent.height==4);
+        }
+        if(!strcmp(argv[1],"resolve_bounds")) for(int shared=0; shared<2; shared++) {
+            // Width, height, mip, x, y and requested extent on each side, then common extent.
+            static const int cases[][16]={
+                {1920,1080,0,0,0,1920,1080, 1280,720,0,0,0,1280,720, 1280,720},
+                {1280,720,0,0,0,1280,720, 1920,1080,0,0,0,1920,1080, 1280,720},
+                {32,32,0,1,2,16,16, 32,32,1,3,4,16,16, 13,12},
+                {32,32,0,1,2,30,5, 32,32,1,3,4,8,12, 8,5},
+                {32,32,0,1,2,INT32_MAX,8, 32,32,0,4,5,INT32_MAX,12, 28,8},
+                {32,32,0,1,2,12,12, 32,32,1,16,0,14,5, 0,0},
+                {32,32,0,1,2,12,12, 32,32,32,0,0,14,5, 0,0},
+                {32,32,0,1,2,0,4, 32,32,0,0,0,14,5, 0,0},
+                {32,32,0,1,2,4,0, 32,32,0,0,0,14,5, 0,0},
+                {32,32,0,1,2,4,4, 32,32,0,0,0,14,-1, 0,0},
+            };
+            for (unsigned j=0;j<sizeof cases/sizeof cases[0];j++) {
+                const int *p=cases[j];
+                p_copy_t2t c=setup(fmt[f],srgb[f/2],shared?unorm[f/2]:srgb[f/2]);
+                images[0].samples=4; c.flags=DM_COPY_RESOLVE;
+                images[0].w=p[0]; images[0].h=p[1]; c.sv.base_level=p[2];
+                c.sr.xoffset=p[3]; c.sr.yoffset=p[4]; c.sr.width=p[5]; c.sr.height=p[6];
+                images[1].w=p[7]; images[1].h=p[8]; c.dv.base_level=p[9];
+                c.dr.xoffset=p[10]; c.dr.yoffset=p[11]; c.dr.width=p[12]; c.dr.height=p[13];
+                copy_t2t(&c);
+                if (!p[14]) { assert(!resolves && !copies && !blits && !create_calls); continue; }
+                assert(resolves==1 && copies==shared && !blits);
+                assert(last_resolve.extent.width==p[14] && last_resolve.extent.height==p[15]);
+                assert(last_resolve.srcOffset.x==p[3] && last_resolve.srcOffset.y==p[4]);
+                VkOffset3D o=shared?last_copy.dstOffset:last_resolve.dstOffset;
+                assert(o.x==p[10] && o.y==p[11]);
+                assert((shared?last_copy.dstSubresource:last_resolve.dstSubresource).mipLevel==p[9]);
+                if (shared) {
+                    assert(images[2].w==p[14] && images[2].h==p[15]);
+                    assert(last_copy.extent.width==p[14] && last_copy.extent.height==p[15]);
+                }
+            }
         }
         if(!strcmp(argv[1],"resolve")) for(int shared=0;shared<2;shared++) {
             p_copy_t2t c=setup(fmt[f],srgb[f/2],shared?unorm[f/2]:srgb[f/2]);images[0].samples=4;c.sv.base_level=0;c.flags=DM_COPY_RESOLVE;copy_t2t(&c);

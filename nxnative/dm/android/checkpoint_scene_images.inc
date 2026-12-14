@@ -73,6 +73,7 @@ static int scene_copy_pixels(scene_copy *c, vkimg_t *im, VkBufferImageCopy *regi
     if (vkEndCommandBuffer(c->cb)) return -EIO;
     VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &c->cb};
     extern pthread_mutex_t g_vk_queue_mu;
+    vk_dq_before_queue();
     pthread_mutex_lock(&g_vk_queue_mu);
     VkResult rc = vkQueueSubmit(V.q, 1, &submit, c->fence);
     pthread_mutex_unlock(&g_vk_queue_mu);

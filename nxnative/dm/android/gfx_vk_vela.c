@@ -146,6 +146,7 @@ static int open_bridge(void) {
 
 static VkResult submit(VkCommandBuffer cb, VkFence fence) {
     VkSubmitInfo info = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
+    vk_dq_before_queue();
     pthread_mutex_lock(&g_vk_queue_mu);
     VkResult rc = vkQueueSubmit(V.q, 1, &info, fence);
     pthread_mutex_unlock(&g_vk_queue_mu);
@@ -156,6 +157,7 @@ static int output_size(VkExtent2D next) {
     if (size.width == next.width && size.height == next.height) return 1;
     if (midpoint.image) {
         // Earlier present submissions can still sample the old output.
+        vk_dq_before_queue();
         pthread_mutex_lock(&g_vk_queue_mu);
         VkResult rc = vkQueueWaitIdle(V.q);
         pthread_mutex_unlock(&g_vk_queue_mu);

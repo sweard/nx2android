@@ -641,6 +641,7 @@ static VkResult create_graph(void) {
 
 static VkResult wait_queue(void) {
     extern pthread_mutex_t g_vk_queue_mu;
+    vk_dq_before_queue();
     pthread_mutex_lock(&g_vk_queue_mu);
     VkResult result = vkQueueWaitIdle(V.q);
     pthread_mutex_unlock(&g_vk_queue_mu);

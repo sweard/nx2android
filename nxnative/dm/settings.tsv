@@ -75,7 +75,7 @@ DM_LAT_PROBE	int	0	debug	live	gfx_vk_present.c	1 = measures input to screen on t
 DM_LAT_PROBE_BOX	str		debug	live	gfx_vk_present.c	`x,y,w,h` in the game's frame: `DM_LAT_PROBE` copies only that part (a character or a cursor, so a small change is not lost at 192x108)
 DM_LINK_VTICK	str		debug,ios	?	nvn_mtl.m	
 DM_LOADHASH	str		debug	?	loader.c	
-DM_LOG_FPS	bool	0	debug	start	gfx_vk_present.c	1 = every 600 game presents log replay lock, recorder and submit times, descriptor caches, deferred read coverage, copied bytes and pipeline skips by cause. Present queue lock and driver times use separate windows of 600 calls including generated frames and redraws
+DM_LOG_FPS	bool	0	debug	start	gfx_vk_present.c	1 = every 600 game presents log replay lock, recorder waits by call site and submit times, graphics descriptor binds, descriptor caches, deferred read coverage, copied bytes and pipeline skips by cause. Present queue lock and driver times use separate windows of 600 calls including generated frames and redraws
 DM_LONGFRAME	str		debug	?	hle_nvn.c	
 DM_MEMSTAT	str		debug,ios	?	memstat.m	
 DM_MEMSTAT_DUMP	int		debug,ios	?	memstat.m	
@@ -277,6 +277,7 @@ DM_UI_LANG	str		app	start	front_android.c	overlay UI language: unset follows the
 DM_UNBUFFERED	bool	1	debug	start	front_android.c	0 = motion events (sticks, the d-pad hat, touch moves) come batched to the view's frames as before; default asks for unbuffered dispatch (View.requestUnbufferedDispatch, Android 11+) for joystick and pointer sources
 DM_VK_ALPHA_TEST	bool	0	profile	start	gfx_vk_exec_draws.inc	1 = apply NVN's alpha test (SetAlphaTest / SetAlphaRef): fragments whose colour-0 alpha fails the comparison are discarded
 DM_VK_ASYNC_PIPE	bool	1	profile	live	gfx_vk_exec.c	0 = new pipelines are built on the replay thread, not in the background
+DM_VK_BARRIER_STATS	bool	0	debug	live	gfx_vk_exec_state.inc	count potential independent pairs of adjacent render passes and exclusions. Diagnostic only, keeps all barriers. Use DM_LOG_FPS for 600-present totals
 DM_VK_BC_DRAW	int	0	profile	start	gfx_vk_tex.c	BC texture stand-in mode for drivers without BC: 0 = off
 DM_VK_BIND_DUMP	str		debug	start	gfx_vk_exec.c	writes the storage of the texture that binding of that pixel shader really resolved to (at most 8 files) to `$DM_ROOT/bind_<fs>_b<binding>_<w>x<h>_f<format>_s<serial>.bin` (the current folder when `DM_ROOT` is unset); slots alone are polluted by stale entries of earlier draws
 DM_VK_BLIT_DRAW	bool		debug	live	gfx_vk_exec_copies.inc	0: a texture blit between formats that needs a transfer image (an sRGB texture over a UNORM image) goes through transfer images, as before (default: drawn into a view of the destination in its texture's format, blit_draw; Link's Awakening's per-frame scene blit)
@@ -292,6 +293,7 @@ DM_VK_CUBE_WIDEN	bool	0	profile	start	gfx_vk_tex.c	1 = a cube read through fewer
 DM_VK_DBG_DRAW	int		debug	live	gfx_vk_exec.c	bisection aids: skip command kinds; 1 no draw calls, 2 no vertex buffers, 4 no descriptor sets
 DM_VK_DEFER_CLEAR	bool	0	profile	live	gfx_vk_exec.c	opt-in (default 0): on 0-draw deferred clear passes, drop unmodified attachments (loadOp != CLEAR) and forward full-image cleared depth copies as vkCmdClearDepthStencilImage (saves two 1080p attachment load/store round trips per frame on The Great Ace Attorney Chronicles)
 DM_VK_DISPLAY_STORAGE	bool	0	profile	start	gfx_vk_tex.c	1 = a display texture may also be bound as a storage image without the NVN IMAGE flag (gfx_vk_tex.c)
+DM_VK_DQ_PARTS	bool	0	debug	start	gfx_vk_dq.c	experimental recorder-thread early submits with DM_VK_MT_REPLAY=1 and preallocated buffers. Final submit stays synchronous.
 DM_VK_DQ_SPIN	bool		debug	start	gfx_vk_dq.c	the two-stage replay's threads wait for each other in sched_yield loops, as before they spun briefly and then slept (A/B)
 DM_VK_DRIVER	str		porter	start	gfx_vk_core.c	the Vulkan driver library in the APK (porter --vulkan-driver, e.g. Turnip)
 DM_VK_DYN_UBO	bool		debug	start	gfx_vk_shader.c	no dynamic uniform-buffer offsets (descriptor reuse drops)
@@ -307,7 +309,7 @@ DM_VK_IMG_BLOCKS	bool		debug	start	gfx_vk_core.c	small images take a slot of a s
 DM_VK_INT_ATTR_FLOAT_FETCH	bool	0	profile	start	gfx_vk_exec.c	an integer-declared vertex input whose attribute format is not a 32-bit float or an integer format (UNORM, SNORM, half float) keeps that format, and the vertex shader gets a variant that reads the input as float and bitcasts it to the declared integer type, as Maxwell converts by the format and the guest shader bitcasts the register back; unset: such inputs are fetched as UINT / SINT of the same layout. Crash Team Racing Nitro-Fueled: 1 (its UI vertex shader reads the RGBA8 UNORM colour as an ivec4: fetched as SINT every UI text and icon was black, invisible)
 DM_VK_LIN_BACK	bool		debug	live	gfx_vk_exec.c	what the GPU draws into a linear render target (NVN `LINEAR_RENDER_TARGET`) stays in the Vulkan image, as before (default: copied back to the texture's pool memory after the pass, so the CPU can read it; Super Mario Odyssey's ground fog reads its wave surface this way)
 DM_VK_LIN_COPY_BACK	bool	0	profile	start	gfx_vk_exec_copies.inc	1 = a texture copy into a LINEAR texture in CPU-visible memory also copies the region back to its storage, so the CPU reads what the GPU copied (gfx_vk_exec_copies.inc t2t_lin_back; Pokémon Violet encodes its enrollment portrait to BC1 on the CPU from such a capture)
-DM_VK_LIST_AT	str		debug	live	gfx_vk_exec.c	DM_VK_LIST_AT=<present>[#n]: the pass list of every submission over n (2) presents from there; now[#n] starts at the current present (once a run)
+DM_VK_LIST_AT	str		debug	live	gfx_vk_exec.c	DM_VK_LIST_AT=<present>[#n]: the pass list of every submission over n (2) presents from there; now[#n] starts at the current present (once a run). Logs viewport, scissor, samples, resolves and KGSL clocks when readable. DM_VK_PASS_TIMES adds timings by fence and query
 DM_VK_LOG	str		debug,ios	?	hle_vk.m	
 DM_VK_LOG_FS	hex		debug	live	gfx_vk_exec.c	one line per draw with that fragment shader (present, pass, depth state, viewport), and its samplers as the draw sees them (`DM_VK_SAMP_LOG` explains why one changed)
 DM_VK_LOG_SPARSE	bool		debug	?	gfx_vk_tex.c	which sparse textures are read, and how much of them was not mapped yet
@@ -330,6 +332,7 @@ DM_VK_ORDER_KEEP	int		debug	?	gfx_vk_exec.c
 DM_VK_PACE	bool		debug	live	gfx_vk_present.c	present without desired times (`VK_GOOGLE_display_timing`): frames go out at the first vsync after they are latched, as before. On, each frame is timed at the last one's plus the game's period on the display's vsync grid; the log's `[perf] display timing` line counts resyncs (a longer frame where th
 DM_VK_PACE_LOG	bool		debug	live	gfx_vk_present.c	logs the display pacing every 600 frames (`pace log:` the measured lead from a present call to the frame's earliest possible present, the driver's present margin) and each resync with its predicted shortfall
 DM_VK_PACE_PULL	bool	1	debug	live	gfx_vk_present.c	0 = the display cadence only ever moves later, as before; default moves it a vsync earlier (or, with a frame every vsync, leaves one frame out) when a window of frames all had 1.5 vsyncs more lead than they need, so a hitch's lead does not stay (`[perf] display timing` counts both)
+DM_VK_PART_TIMES	bool	0	debug	start	gfx_vk_part_times.inc	log completed frames with per-submission main command buffer spans, coverage, gaps and longest part. DM_LOG_FPS adds CPU waits. Intrusive, does not drive pacing
 DM_VK_PASSDUMP	bool		debug	live	gfx_vk_exec.c	dump each pass's first colour target and its depth (PPM, NaN counts, depth stretched) for one frame; `=N` waits N−1 presents first. **The dump adds barriers and depth reads, which can hide bugs**
 DM_VK_PASSDUMP_CROP	str		debug	live	gfx_vk_exec.c	Copy only this bounded rectangle of the selected colour image, reducing memory and disk use for temporal numeric probes. Origin is logged; an empty value restores full images.
 DM_VK_PASSDUMP_DEPTH	bool		debug	start	gfx_vk_exec.c	with `DM_VK_PASSDUMP_SIZE`, the size-filtered passes' depth too; every depth dump also writes its raw values as float32 (`<name>.f32` beside the PPM)
@@ -347,6 +350,7 @@ DM_VK_PASS_SPLIT_DEPTH	bool	0	profile	live	gfx_vk_exec.c	with DM_VK_PASS_SPLIT: 
 DM_VK_PASS_TIMES	bool		debug	start	gfx_vk_core.c	GPU timestamps around every pass; the per-frame line lists the costliest passes. Disturbs Adreno's binning: compare runs only
 DM_VK_PIPE_FRONT	bool	1	debug	start	gfx_vk_exec_pipelines.inc	0 = the pipeline look-up goes to the locked map whenever the last key differs, as before (default: the pipelines of the last few hundred keys are kept in front of it)
 DM_VK_PIPE_LOG	str		debug	start	gfx_vk_exec.c	one log line per pipeline built (first 600), and the polygon-state lines (cull, front face, origin, the Vulkan values; one per combination, at most 16): shaders, topology, cull/front, depth and stencil state, colour formats, blend, attribute and binding counts. Compare the lines of a wrong material 
+DM_VK_PIPE_TIMES	bool	0	debug	start	gfx_vk_exec_pipelines.inc	log per-key queued, takeover, critical wait and graphics driver compile times including prewarm
 DM_VK_PIXEL_HISTORY	str		debug	live	gfx_vk_exec.c	Default off. For matching single-sample B10G11R11 target 0, record one pixel's colour/depth after each logical draw or clear in `pixel_history.tsv`, at most 4096 events. Includes shader keys, vertex/index buffers, vertex UBO addresses, depth/bias/scissor/viewport state and packed source words. A sin
 DM_VK_PKG_PART	bool	0	profile	live	gfx_vk_tex.c	1 = a written packaged texture is uploaded again only in the levels and layers with a page written since its last upload (NVN WriteTexels marks only the level and layers it writes); 0 = all of it (default)
 DM_VK_POOL_CACHED	bool		debug	start	gfx_vk_core.c	opt into host-visible cached memory for copied pools only; default off. Allocation/map/bind failure falls back to coherent memory, except device loss. Non-coherent pools flush initial uploads whole and incremental uploads over one atom-aligned interval spanning changed blocks; after GPU completion, 
@@ -376,7 +380,7 @@ DM_VK_RP	bool		debug	start	gfx_vk_exec.c	dynamic rendering instead of cached `Vk
 DM_VK_SAMP_LOG	bool		debug	live	gfx_vk_exec.c gfx_vk_tex.c	log the next n sampler registrations (ID, LOD range, wrap, aniso, compare, border, present, thread) and each submission's start, in time order with the replay's lines
 DM_VK_SCALED_FETCH	bool	0	profile	start	gfx_vk_exec.c	a USCALED / SSCALED vertex format the device cannot fetch, read by a float input, is fetched as the UINT / SINT format of its layout and converted to float in the vertex shader (vk_spv_vertex.h) instead of the pipeline being skipped. Toy Story 3 Complete Edition's profile sets it: the Adreno 740 has no R8G8B8A8_USCALED, its skinned characters' bone indices
 DM_VK_SCRATCH_MB	bool		debug	?	gfx_vk_core.c	
-DM_VK_SETSPLIT	bool	0	profile	?	gfx_vk_exec.c	1 = a descriptor set change may split the command buffer
+DM_VK_SETSPLIT	bool	0	profile	live	gfx_vk_exec_draws.inc	1 = for a matching layout, rebind only the contiguous range of descriptor sets with changed handles or dynamic offsets
 DM_VK_SHADERS	str		app	?	gfx_vk_shader.c	the shader bundle (shaders.dmsv); default: the files folder's
 DM_VK_SHOT	str		debug	start	gfx_vk_present.c	headless runs: save those presents (`DM_VK_SHOT_DIR`)
 DM_VK_SHOTS	bool		debug	live	gfx_vk_present.c	save each of the next N presented frames as `frame_<n>.ppm` in the files folder (logs "frame shots: presents a to b")

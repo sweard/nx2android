@@ -29,7 +29,7 @@ static int g_x_nosetmemo, g_tracing, g_var_now, g_x_nosetc, g_x_nodrvc, g_x_setv
 int g_x_inflkeep;   // gfx_vk_exec.c's (vk_ubd_land reads it)
 int g_ubd_heap = 1;   // gfx_vk_exec.c's (vk_sub_update reads it)
 int g_pool_slots = 1;   // gfx_vk_exec.c's (vk_pool_of reads it)
-static int g_x_tracepass = -1, g_sub_pass, g_prof_on, g_prereset = 1;
+static int g_x_tracepass = -1, g_sub_pass, g_prof_on, g_prereset = 1, part_pool, g_pq, completions;
 static uint64_t g_prof_ns[8], g_fence;
 static long long g_td_off = -1;
 static struct { uint64_t dispatches; } g_vkst;
@@ -202,7 +202,7 @@ static void run_gpu(void) {
 }
 static int waited;
 static void wait_fence(uint64_t fence) { assert(g_slot[0].blk[0].used != 0); run_gpu(); waited++; }
-int mtl_wait(uint64_t fence, uint64_t timeout) { wait_fence(fence); return 1; }
+int mtl_wait(uint64_t fence, uint64_t timeout) { completions++; wait_fence(fence); return 1; }
 static void make_pool(uint64_t lo, uint64_t hi, uint64_t base, uint64_t end, uint64_t boff) {
     int i = g_npool++; assert(i < MAXPOOL); VkBuffer b = make_buffer(boff + hi - lo, POOL_USAGE); buffers[nbuffer++] = buffer(b);
     g_pool[i] = (vkpool_t){.lo=lo,.hi=hi,.base=base,.end=end,.boff=boff,.buf=b}; g_pool_ord[i]=i; g_pool_gen++;
@@ -283,7 +283,11 @@ int main(int argc, char **argv) {
         assert(first.c2.buffer==second.c2.buffer && first.c2.offset==second.c2.offset);
         S.sh[5]=&noc0; produce(addr,a); invoke(addr); assert(events[nevent-2].nc0==0);
         assert(cpu_args[0]==0 && cpu_args[1]==0 && cpu_args[2]==0);
-        if (!strcmp(argv[1],"lifetime")) { g_slot[0].fence=1; slot_recycle(&g_slot[0]); assert(waited==1 && g_slot[0].blk[0].used==0); }
+        if (!strcmp(argv[1],"lifetime")) {
+            // Timed slots belong to the completion thread until its query reads finish.
+            g_prereset=0; part_pool=1; g_slot[0].fence=1; slot_recycle(&g_slot[0]);
+            assert(completions==1 && waited==1 && g_slot[0].blk[0].used==0);
+        }
         else run_gpu();
         assert(*(uint32_t *)(buffer(gd.buffer)->bytes+gd.offset+0x644)==0);
         assert(*(uint64_t *)(buffer(first.c2.buffer)->bytes+first.c2.offset+0x20)==0x5678);

@@ -38,6 +38,9 @@ typedef struct {
 } vkshader_t;
 static vkshader_t *stage_vs;
 static struct { uint64_t pipes_built; } g_vkst;
+static int pipe_times;
+static uint64_t tick(void) { return 0; }
+#define pipe_time(...) ((void)0)
 static struct { int phase; char what[400]; } g_build[1];
 static int build_begin(void) { return 0; }
 static void build_end(int slot) { assert(slot == 0); g_build[slot].phase = 0; }

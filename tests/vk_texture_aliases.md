@@ -21,6 +21,12 @@ The script only builds. On an authorized device, copy `texture-aliases` and `sha
 
 `NX2A_ALIAS_PACKAGED=1` separately checks actual `SetPackagedTextureData` without a layout: same-format plain and packaged objects share an image in both creation/lookup orders, while the other packaged format remains separate. Each case uses separate storage and both linear/sRGB format orders run.
 
+`NX2A_RESOLVE_BOUNDS=1` exercises 4x MSAA resolves in both size directions
+between 1920×1080 and 1280×720. It checks all pixels for both direct UNORM
+and temporary sRGB paths, including untouched destination pixels outside
+the common rectangle. The host transfer harness also checks nonzero
+offsets, different mips and layers, empty regions and clipping.
+
 `NX2A_WRITE_TEXELS=1` runs two overlapping 8×8 RGBA8 writes on a resident
 512×512 texture. The fixture starts with fresh storage for each setting of
 `DM_NVN_WT_SUBREGION`, verifies the initial hash representation,

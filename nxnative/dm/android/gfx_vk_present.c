@@ -207,7 +207,7 @@ static void rot_drop_image(void) {
 static void swap_destroy(void) {
     pace_reset();
     present_time_reset();
-    if (g_swap) { pthread_mutex_lock(&g_vk_queue_mu); VkResult idle = vkQueueWaitIdle(V.q); pthread_mutex_unlock(&g_vk_queue_mu);
+    if (g_swap) { vk_dq_before_queue(); pthread_mutex_lock(&g_vk_queue_mu); VkResult idle = vkQueueWaitIdle(V.q); pthread_mutex_unlock(&g_vk_queue_mu);
                   present_check(idle, "queue idle");
                   vk_lsfg_destroy(); vk_vela_forget(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
                   for (uint32_t i = 0; i < g_nsimg; i++) { vkDestroySemaphore(V.dev, g_done_sem[i], NULL); g_done_sem[i] = VK_NULL_HANDLE; }
@@ -1997,6 +1997,7 @@ prepare_picture:;
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 1, &g_acq[k], &ws, 1, &cb, 1, &g_done_sem[idx]};
     present_check(vkResetFences(V.dev, 1, &g_pfence[k]), "fence reset");
     const int detail = vk_perf_detail;
+    vk_dq_before_queue();
     uint64_t drain0 = detail ? vk_dq_wait_ns() : 0;
     uint64_t q0 = detail ? lat_now() : 0;
     pthread_mutex_lock(&g_vk_queue_mu);
@@ -2329,6 +2330,7 @@ int dm_checkpoint_present_begin(int report_busy) {
     deadline.tv_sec += 2;
     int rc = pthread_mutex_timedlock(&g_present_mu, &deadline);
     if (!rc) {
+        vk_dq_before_queue();
         pthread_mutex_lock(&g_vk_queue_mu);
         rc = !V.dev ? ENODEV : vkQueueWaitIdle(V.q) == VK_SUCCESS ? 0 : EIO;
         pthread_mutex_unlock(&g_vk_queue_mu);
@@ -2469,6 +2471,8 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
             VKLOG("descriptor memo per frame (last 600): %.3f ms, %.1f fills, %.1f bindings (%.1f cbuf); vk_ubd_read %.3f ms, no deferred overlap %.1f partial %.1f full %.1f, requested %.1f KiB copied %.1f KiB",
                   v->memo_ns / 6e8, v->fills / 600., v->bindings / 600., v->cbuffers / 600., v->read_ns / 6e8,
                   v->reads[0] / 600., v->reads[1] / 600., v->reads[2] / 600., v->requested / 614400., v->copied / 614400.);
+            VKLOG("graphics set binds (last 600 frames) calls=%.0f sets=%.0f offsets=%.0f check_and_bind_ms=%.4f",
+                  (double)v->bind_calls, (double)v->bound_sets, (double)v->bound_offsets, v->bind_ns / 1e6);
             VKLOG("graphics pipelines (last 600 frames): skipped draws new %.0f queued %.0f compiling %.0f failed %.0f, took over %.0f, waited %.0f (%.3f ms total)",
                   (double)v->pipe_new, (double)v->pipe_queued, (double)v->pipe_busy, (double)v->pipe_failed,
                   (double)v->pipe_taken, (double)v->pipe_waits, v->pipe_wait_ns / 1e6);
@@ -2485,6 +2489,7 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
                   (g_cbmiss[1] - pm[1]) / 600.0, (g_cbmiss[2] - pm[2]) / 600.0, (g_tvc_hit - pth) / 600.0, (g_tvc_miss - ptm) / 600.0, (g_tvc_cold - ptc) / 600.0);
             p2h = g_c2_hit; p2p = g_c2_put; pdc = g_drv_content; memcpy(pw, g_memo_why, sizeof pw); memcpy(pc, g_cbpath, sizeof pc); memcpy(pm, g_cbmiss, sizeof pm);
             prh = g_rmemo_hit; prp = g_rmemo_put; pth = g_tvc_hit; ptm = g_tvc_miss; ptc = g_tvc_cold; } }
+        void vk_barrier_report(void); vk_barrier_report();
         void vk_dq_report(void); vk_dq_report();   // gfx_vk_dq.c, with DM_VK_MT_REPLAY
         pe = g_vkst.ns_exec; pd = g_vkst.ns_desc; pp = g_vkst.ns_pipe; ps = g_ns_submit; pb = g_ubd_bytes; pdr = g_vkst.draws; pg = g_gpu_ns; pkn = g_pkg_n; pkb = g_pkg_bytes; pkt = g_pkg_ns; psb = g_ns_set_build; psh = g_ns_set_hash; psn = g_ns_set_new; psm = g_set_memo;
     }

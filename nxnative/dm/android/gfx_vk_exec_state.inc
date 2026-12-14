@@ -66,7 +66,7 @@ static inline uint64_t tick(void) {
 // Measurement switches, read again at every submission so DM_CTL "env" lines change them while the game runs (never for normal play: they draw wrong):
 // DM_VK_X_NOBAR=1 no barrier before a pass, DM_VK_X_DEPTH=1 depth neither loaded nor stored, DM_VK_X_COLOR=1 colour not loaded unless cleared
 static int g_x_nobar, g_x_depth, g_x_color, g_x_cbdraws, g_x_tracepass = -1, g_sub_pass, g_defer_clear;   // DM_VK_TRACE_PASS=n: log every draw of the submission's pass n (once)
-static int g_x_listpasses;
+static int g_x_listpasses, g_barrier_stats;
 static int g_x_prune_color = 1;   // DM_VK_X_PRUNE_COLOR=0 (live): retain masked colour attachments for A/B or format-filtered diagnostics
 static int g_c2fast = 1;   // DM_VK_C2_FAST (x_read; drv_shared)
 // c2 by its slots (DM_VK_C2_FAST, live, default on): a c2 segment (bank != 0, not the slot-index form) is S.tex / S.img / S.samp of its stage and nothing else,
@@ -184,7 +184,26 @@ static int g_dbg_draw_live; static uint64_t g_skip_ops_live;   // DM_VK_DBG_DRAW
 static void prune_color_config(void) {
     const char *e = getenv("DM_VK_X_PRUNE_COLOR"); g_x_prune_color = !(e && !atoi(e));
 }
+// Read-only clock samples for the bounded pass list. Missing sysfs permissions
+// are common on Android. Never substitute a guessed rate or request a clock.
+static long long list_gpu_hz(const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    long long hz; int ok = fscanf(f, "%lld", &hz) == 1 && hz > 0;
+    fclose(f);
+    return ok ? hz : -1;
+}
+static void list_gpu_clock(void) {
+    static uint64_t last = UINT64_MAX;
+    if (last == g_tex_frame) return;
+    last = g_tex_frame;
+    long long hz = list_gpu_hz("/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq");
+    if (hz < 0) hz = list_gpu_hz("/sys/class/kgsl/kgsl-3d0/gpuclk");
+    long long cap = list_gpu_hz("/sys/class/kgsl/kgsl-3d0/devfreq/max_freq");
+    VKLOG("GPU clock present=%llu current_hz=%lld max_hz=%lld (-1 unavailable)", (unsigned long long)g_tex_frame, hz, cap);
+}
 static void x_read(void) { cpu_ready_config(); prune_color_config(); { const char *e = getenv("DM_VK_DBG_DRAW"); g_dbg_draw_live = e ? atoi(e) : 0; } { uint64_t s = 0; const char *e = getenv("DM_VK_SKIP_OPS"); for (const char *q = e; q && *q;) { char *n; long v = strtol(q, &n, 10); if (n == q) break; if (v > 0 && v < 64) s |= 1ull << v; q = *n ? n + 1 : n; } g_skip_ops_live = s; } const char *c = getenv("DM_VK_CB_DRAWS"); g_x_cbdraws = c ? atoi(c) : 128; g_sub_pass = 0;
+    { const char *e = getenv("DM_VK_BARRIER_STATS"); g_barrier_stats = e && atoi(e); }
     const char *fy = getenv("DM_VK_FLIPY"); g_flipy = !(fy && !atoi(fy));   // on unless DM_VK_FLIPY=0
     { const char *e = getenv("DM_VK_C2_FAST"); g_c2fast = !(e && !atoi(e)); }   // c2 segments found by their slots' hash (drv_shared); on unless DM_VK_C2_FAST=0
     if (g_x_listpasses) { g_x_listpasses = 0; setenv("DM_VK_TRACE_PASS", "-1", 1); }
@@ -192,7 +211,8 @@ static void x_read(void) { cpu_ready_config(); prune_color_config(); { const cha
     { const char *e = getenv("DM_VK_ORDER_KEEP"); g_order_keep = e ? atoi(e) != 0 : DM_GAME_ORDER_KEEP; g_order_pending = g_order_check = 0; }
     { static uint64_t until; static int done; const char *la = getenv("DM_VK_LIST_AT");   // DM_VK_LIST_AT=<present>[#n]: the pass list of every submission over n (2) presents from there; now[#n] from the current one
       if (la && !done && (!strncmp(la, "now", 3) || g_tex_frame >= (uint64_t)atoll(la))) { const char *h = strchr(la, '#'); done = 1; until = g_tex_frame + (h && atoi(h + 1) > 0 ? (uint64_t)atoi(h + 1) : 2); }
-      if (until && g_tex_frame < until) { g_x_tracepass = -2; g_x_listpasses = 1; g_lst_nrd = 0; VKLOG("--- submission at present %llu", (unsigned long long)g_tex_frame); } }
+      if (until && g_tex_frame < until) { g_x_tracepass = -2; g_x_listpasses = 1; g_lst_nrd = 0; list_gpu_clock();
+          VKLOG("--- submission at present %llu fence=%llu", (unsigned long long)g_tex_frame, (unsigned long long)(mtl_last_fence() + 1)); } }
     { const char *w = getenv("DM_VK_WATCH"); static char last[40]; if (!w || !*w || !strcmp(w, "0")) g_watch_off = -1;
       else if (strcmp(w, last)) { g_watch_off = strtoll(w, NULL, 16); const char *h = strchr(w, '#'); g_watch_n = h ? atoi(h + 1) : 20; }
       snprintf(last, sizeof last, "%s", w ? w : ""); }

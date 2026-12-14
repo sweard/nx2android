@@ -61,12 +61,13 @@ static VkPipeline draw(int id) {
 int main(void) {
     vkimg_t im = {.rt_frames=4}; P_att[0].im = &im;
     // No workers yet. Keep the FIFO still, with a wrap in the middle.
-    g_apq_on = 1; g_apq_h = g_apq_t = APQ-1;
+    pipe_times = 1; g_apq_on = 1; g_apq_h = g_apq_t = APQ-1;
     assert(!draw(4) && !draw(5) && !draw(6) && !draw(5));
     assert(vk_rperf.pipe_new==3 && vk_rperf.pipe_queued==1 && !builds);
     im.rt_frames = 1;
     assert((uintptr_t)draw(5)==105 && (uintptr_t)draw(5)==105);
     assert(builds==1 && records==1 && vk_rperf.pipe_taken==1);
+    assert(g_apq_time[g_apq_t%APQ] < g_apq_time[(g_apq_t+1)%APQ]);
     assert(g_apq_h-g_apq_t==2 && g_apq[g_apq_t%APQ].key[0]==4 && g_apq[(g_apq_t+1)%APQ].key[0]==6);
     g_sync_pipe_ns = g_sync_pipe_ns_used = 1; g_sync_pipe_frame = g_tex_frame;
     assert(!draw(6) && im.rt_left_out);   // explicitly capped young targets
