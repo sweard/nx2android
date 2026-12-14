@@ -1,0 +1,95 @@
+tests/test_render_1080.py
+  s_765e602986c749::t_4bf4db73e1a49b 12,26-34,75-78,89-90
+  s_765e602986c749::t_f943ea3af2a69b 79-82
+nxnative/dm/android/gfx_vk_tex.c
+  s_765e602986c749::t_f69c0a0833607e 587,593-610
+nxnative/dm/settings.tsv
+  s_765e602986c749::t_897479e12834b8 78
+nxnative/dm/android/gfx_vk_dq.c
+  s_765e602986c749::t_68b000fb541eba 58-59,101-103
+  s_765e602986c749::t_b46255638a9d4d 47-48,82-84,86,403-404
+nxnative/dm/android/checkpoint/runtime.c
+  s_765e602986c749::t_f69c0a0833607e 250-252
+tests/test_vk_indirect_compute.py
+  s_765e602986c749::t_573c50189eaf0e 98-100
+nxnative/dm/android/apk/apksign.py
+  s_765e602986c749::t_ae704cad09d42e 4,58-64,66-70,82-88,95-96
+docs/CHECKPOINT_ONBOARDING.en.md
+  s_765e602986c749::t_2bafd1c9bc72c9 9-10
+tests/test_vk_dq.py
+  s_765e602986c749::t_4b8803bb498c20 20,36-43,110-114,131
+  s_765e602986c749::t_68b000fb541eba 33
+tests/test_vk_async_pipe.py
+  s_1f187aaa1c5954::t_efa030338b654f 1-98
+nxnative/dm/android/render_1080.c
+  s_765e602986c749::t_4bf4db73e1a49b 31-43,46-52,79-82,105
+  s_765e602986c749::t_897479e12834b8 44-45
+nxnative/dm/android/apk/apkdriver.py
+  s_765e602986c749::t_ae704cad09d42e 8,11,64-80,85-89,109-114
+nxnative/dm/android/gfx_vk_present.c
+  s_765e602986c749::t_2e4a3f08ca6b04 2472-2474
+  s_765e602986c749::t_2bfa299c35110b 1999-2001,2003,2010-2011,2019,2023,2025,2031-2043,2465-2471,2475
+  s_765e602986c749::t_b46255638a9d4d 57-61,63,67-72,2030
+tests/test_vk_present_commands.py
+  s_765e602986c749::t_2bfa299c35110b 49
+  s_765e602986c749::t_f5b8627ae615cb 47-48,50-55,106-107,124,146-175
+  s_765e602986c749::t_68062d3f5589bc 176
+nxnative/dm/android/gfx_vk_core.c
+  s_765e602986c749::t_68b000fb541eba 41-42,471,1791-1814,1834,3026
+  s_765e602986c749::t_cd4d4522485735 2560,2563-2589
+  s_765e602986c749::t_f943ea3af2a69b 43,2126
+nxnative/dm/android/gfx_vk.h
+  s_765e602986c749::t_2e4a3f08ca6b04 28
+  s_765e602986c749::t_573c50189eaf0e 222
+  s_765e602986c749::t_68b000fb541eba 20-27,29-30
+tests/test_ubd_inflight.py
+  s_765e602986c749::t_cd4d4522485735 25-30,69-85
+tests/test_vk_present_timing.py
+  s_765e602986c749::t_b46255638a9d4d 669-672,676,688,692
+tests/test_driver.py
+  s_765e602986c749::t_5b3de29f083024 140-176
+tests/test_vk_periodic_maintenance.py
+  s_765e602986c749::t_04ec508487f92d 1-87
+nxnative/dm/android/gfx_vk_exec_descriptors.inc
+  s_765e602986c749::t_573c50189eaf0e 369,384-388,390-391,451,453,455-456
+  s_765e602986c749::t_2bfa299c35110b 539,544
+  s_765e602986c749::t_897479e12834b8 452,454,460-461
+docs/VULKAN_REVIEW_TODO.md
+  s_1f187aaa1c5954::t_9476b8524600aa 7,9-13,15,17-20,90-92,96-97,106
+  s_765e602986c749::t_fcb7d223ef0c30 3-6,8,14,16
+  s_765e602986c749::t_54107f69bcda45 21-37,39
+  s_765e602986c749::t_5d1322e95a6162 38,40-46,50-72,74-88
+  s_765e602986c749::t_1083176079b15e 48,73
+  s_765e602986c749::t_c66582ed24eace 89
+docs/CHECKPOINT_ONBOARDING.md
+  s_765e602986c749::t_2bafd1c9bc72c9 9-10
+tests/vk_indirect_compute_harness.c
+  s_765e602986c749::t_f943ea3af2a69b 255-263
+  s_765e602986c749::t_573c50189eaf0e 17-18,62-66,233-254,264-266
+nxnative/dm/android/gfx_vk_exec_pipelines.inc
+  s_765e602986c749::t_4df9263f43f180 67,69-81,85-89,95,97-99,104,114-139,142,150-179,181-184,187,190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "76c8d13fca4fb6204d5bc054cd825263a94f6360",
+  "prompts": {},
+  "sessions": {
+    "s_1f187aaa1c5954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a26494-2c5b-7dc3-afba-9723706b3f36",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_765e602986c749": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26494-2c5b-7dc3-afba-9723706b3f36",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
