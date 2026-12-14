@@ -1,0 +1,135 @@
+tests/test_vk_present_commands.py
+  s_765e602986c749::t_2c338f42975aeb 35,153
+tests/test_vk_async_pipe.py
+  s_765e602986c749::t_ee760ffedc20e2 64,70
+nxnative/dm/android/gfx_vk.h
+  s_765e602986c749::t_84a5d41dd2b72d 23
+  s_765e602986c749::t_ed9ad63153667c 24-27
+  s_765e602986c749::t_0b807438bdf47d 32
+tests/test_pipeline_history.py
+  s_765e602986c749::t_b5a5e0ca21f488 1-26,29-38,40-62
+  s_765e602986c749::t_c2ea21c1b29741 27-28,39
+tests/vk_indirect_compute_harness.c
+  s_765e602986c749::t_dc78d38d6846ed 32,205,286-290
+nxnative/dm/android/gfx_vk_exec_copies.inc
+  s_765e602986c749::t_b493a8343df900 374-377
+  s_765e602986c749::t_b448f59548f6eb 323,362-365,368,378,382-385,387-394
+  s_765e602986c749::t_3eb0fcf3699928 406-407
+tests/test_texture_transfers.py
+  s_765e602986c749::t_c7041531a0bdfd 59-61
+nxnative/dm/android/gfx_vk_lsfg.c
+  s_765e602986c749::t_d37022bac6d04a 644
+nxnative/dm/games/0100F2C0115B6000/android.tsv
+  s_765e602986c749::t_c5fd7a0ba56e61 2-4
+nxnative/dm/android/gfx_vk_vela.c
+  s_765e602986c749::t_d5b52b6d6c0742 149,160
+nxnative/dm/games/010062E01FE0C000/android.tsv
+  s_765e602986c749::t_5a12808b1b8028 2-3
+nxnative/dm/android/gfx_vk_core.c
+  s_765e602986c749::t_c97d66c8f6a0b2 1781
+  s_765e602986c749::t_257eb1baa71de7 2027,2893,2957,3074
+  s_765e602986c749::t_7c61e8a8ec40b2 1834,1879,2025,3079
+  s_765e602986c749::t_bc91dd4aff3b0b 1703,1706-1710,2048,2963-2966
+  s_765e602986c749::t_2c8203cf60d8c1 1807,1837-1854,3039-3041
+  s_765e602986c749::t_ae51ea48537a64 41,292,1599,1601,1622,1744,1836,1878,2045,2955-2956,2958,3037
+nxnative/dm/android/gfx_vk_exec_draws.inc
+  s_765e602986c749::t_d7a3a74cbbfef3 34-37,39
+  s_765e602986c749::t_c233c29e7c080b 456
+  s_765e602986c749::t_4729751140b4c3 469,473-475,479,482
+nxnative/dm/android/gfx_vk_exec_pipelines.inc
+  s_765e602986c749::t_a21160bb93d372 47-54,79,82,85-89,91,96,100,104,141,168,181-182,187,192,198,280,304-305,495,497
+nxnative/dm/games/010069401ADB8000/README.md
+  s_1f187aaa1c5954::t_d32eb98cf636b4 25
+nxnative/dm/android/gfx_vk_dq.c
+  s_765e602986c749::t_7e54d2d7800781 81-88,110-114,117,437-440,474-481
+  s_765e602986c749::t_c56cc0b1242b16 7
+  s_765e602986c749::t_b802d367e63b74 26,177-224,228,441-451,460-462
+tests/vk_texture_aliases.md
+  s_765e602986c749::t_cd0f34c37a7d2d 24-29
+nxnative/dm/android/gfx_vk_barrier_stats.inc
+  s_765e602986c749::t_9666b2399c5c6a 1-70
+nxnative/dm/android/checkpoint_multisample.inc
+  s_765e602986c749::t_3075860508a4c6 217
+nxnative/dm/android/gfx_vk_part_times.inc
+  s_765e602986c749::t_94e62fd924bdc2 1-62
+tests/test_vk_vertex_format_support.py
+  s_765e602986c749::t_52256dc3791419 41-43
+nxnative/dm/settings.tsv
+  s_765e602986c749::t_97113caa1518ec 78,280,312,335,353,383
+  s_765e602986c749::t_247f8a6fa47ee9 296
+devtools/pipeline_history.py
+  s_765e602986c749::t_e3c74a9645aefc 23-25,51,71-78
+  s_765e602986c749::t_35b468e84847dc 1-22,26-50,52-70,79-132
+tests/test_vk_part_times.py
+  s_765e602986c749::t_6dab2856995a87 1-84
+docs/ARCHITECTURE.md
+  s_765e602986c749::t_52104fd3e08d50 61-64
+tests/vk_texture_aliases.c
+  s_765e602986c749::t_89a97723b3da7d 129-171,180-182
+docs/DEVELOPMENT_GUIDE.md
+  s_765e602986c749::t_e0aa9b0d3d9f7d 276-296,301-308
+  s_765e602986c749::t_931fd219bc8abc 297-300
+docs/VULKAN_REVIEW_TODO.md
+  s_765e602986c749::t_3393e472acf98d 177,179-181,187-188,191,196,200,205
+  s_765e602986c749::t_7d020b38e537d8 7-10,20-21,175-176,178,183,185,190,195,199,203
+  s_765e602986c749::t_1bb319fe6c200b 168
+  s_765e602986c749::t_a28ab812f7dad4 151-165,182,186,189,192-194,198,211
+  s_765e602986c749::t_d193d6d4338db3 125,166,170-174
+  s_765e602986c749::t_d7f0a25f7847d4 184,197,201-202,206
+  s_765e602986c749::t_43778541d95bef 5,11-19,134,204,207
+  s_765e602986c749::t_74d06d4dd61733 127-133,135-150
+  s_765e602986c749::t_12eca35c3d1f69 6
+  s_765e602986c749::t_4d5ddc7f9e631e 126
+  s_765e602986c749::t_ad0ef2a0317e1e 167
+  s_765e602986c749::t_c7f14af78d725c 169
+nxnative/dm/android/gfx_vk_exec_descriptors.inc
+  s_765e602986c749::t_cb428e12f49c3e 135
+tests/test_vk_dq.py
+  s_765e602986c749::t_9200ecf669b03c 175,198-202,223
+  s_765e602986c749::t_25c2d60ca83b32 34,64,107-168,173,226-235
+  s_1f187aaa1c5954::t_4a56b1eaeaa49c 236
+tests/test_vk_pass_diagnostics.py
+  s_765e602986c749::t_da25dce9287b71 1-97
+nxnative/dm/android/gfx_vk_exec_passes.inc
+  s_765e602986c749::t_ca270cf6d8a421 221-223
+  s_765e602986c749::t_c1af03ae313a07 89,213,515
+nxnative/dm/android/gfx_vk_exec_state.inc
+  s_765e602986c749::t_325d1d819c3036 69,206
+  s_765e602986c749::t_cde143d7a8fedd 187-204,214-215
+tests/texture_transfers_harness.c
+  s_765e602986c749::t_33f653e6b12f55 175-176
+  s_765e602986c749::t_fffd240f0ba73c 100
+  s_765e602986c749::t_3f5fa4ba493446 164-174,177-199
+tests/test_vk_cube_views.py
+  s_765e602986c749::t_b8c26150a0a15d 91
+nxnative/dm/android/checkpoint_scene_images.inc
+  s_765e602986c749::t_5dfd7b119a326b 76
+nxnative/dm/android/gfx_vk_present.c
+  s_765e602986c749::t_7029ea96a81916 2474-2475
+  s_765e602986c749::t_edc0bc5d9bf891 2492
+  s_765e602986c749::t_c4e9b9c12a1b23 210,2000,2333
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "17f48e38210b74ee1fc6a9c0bca58d4ea356ebc3",
+  "prompts": {},
+  "sessions": {
+    "s_1f187aaa1c5954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a26494-2c5b-7dc3-afba-9723706b3f36",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_765e602986c749": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26494-2c5b-7dc3-afba-9723706b3f36",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
