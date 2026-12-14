@@ -1,0 +1,49 @@
+docs/ARCHITECTURE.md
+  s_765e602986c749::t_e5f05ffa5518e7 419-424
+nxnative/dm/settings.tsv
+  s_765e602986c749::t_64113c50e264c1 199
+nxnative/dm/games/010062E01FE0C000/android.tsv
+  s_765e602986c749::t_1166e5e3cc55ff 2-4
+nxnative/dm/games/010062E01FE0C000/export_presets.json
+  s_1f187aaa1c5954::t_5969f6ea9c6f8d 60,138
+docs/VULKAN_REVIEW_TODO.md
+  s_765e602986c749::t_8a62c0419304a9 40-42,44
+  s_765e602986c749::t_a1ce06620c8602 5,14,21-39,43,45,87
+docs/DEVELOPMENT_GUIDE.md
+  s_765e602986c749::t_9e134b34a38d5d 298-307
+nxnative/dm/android/perf_android.c
+  s_765e602986c749::t_15fdde699c07e7 221,223,231-272
+nxnative/dm/android/gfx_vk.h
+  s_765e602986c749::t_3ef80810f9692b 24
+nxnative/dm/android/gfx_vk_present.c
+  s_765e602986c749::t_41a80b469c9d09 2425,2435
+tests/test_perf_need.py
+  s_765e602986c749::t_f89e96e917cd03 114-115,143-211
+  s_1f187aaa1c5954::t_9e6df1c09780dc 212-213
+nxnative/dm/android/gfx_vk_dq.c
+  s_765e602986c749::t_47033219dd0846 182,476
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b9481c4b296ec774343e6823913df36e12c20897",
+  "prompts": {},
+  "sessions": {
+    "s_1f187aaa1c5954": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a26494-2c5b-7dc3-afba-9723706b3f36",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_765e602986c749": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26494-2c5b-7dc3-afba-9723706b3f36",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
