@@ -144,6 +144,55 @@ int main(void) {
 '''
         self.run_probe(harness)
 
+    def test_submit_costs_and_adjacent_small_batches(self):
+        obj = csrc.read('nxnative/dm/gfx/nvn/nvn_obj.h')
+        ops = csrc.between(obj, 'enum {\n    OP_END', 'OP_COUNT_') + 'OP_COUNT_ };'
+        self.run_probe(ops + r'''
+#include <stdio.h>
+#include <time.h>
+#include <string.h>
+static char line[1024];
+#define VKLOG(...) snprintf(line,sizeof line,__VA_ARGS__)
+#define sched_getcpu() 3
+static uint64_t wall, drain, rec;
+static uint64_t replay_ns(void) { return wall; }
+static uint64_t vk_dq_wait_ns(void) { return drain; }
+static uint64_t vk_dq_cpu_ns(void) { return rec; }
+''' + csrc.read('nxnative/dm/android/gfx_vk_submit_stats.inc') + r'''
+static void add(uint32_t *op, int frame, int resume) {
+    submit_begin(resume); sub_sample.waited=1000000;
+    drain+=2000000; wall+=4000000; sub_sample.final=wall;
+    wall+=500000; rec+=3000000;
+    submit_end(frame,op,0,0,0,0);
+}
+int main(void) {
+    submit_stats=1;
+    uint32_t op[64]={0}; add(op,3,0);
+    op[OP_DRAW]=4; add(op,3,0);
+    op[OP_FENCE_SYNC]=1; add(op,3,0);
+    op[OP_FENCE_SYNC]=0; add(op,3,0);
+    assert(!line[0]); add(op,4,0);
+    assert(strstr(line,"frame=3 n=4 wall_ms=18.0000") && strstr(line,"recorder_cpu_ms=12.0000"));
+    assert(strstr(line,"slot_ms=4.0000 drain_ms=8.0000 final_ms=2.0000"));
+    assert(strstr(line,"nodraw=1 tiny=4 split=0 post=0 sync=1"));
+    assert(strstr(line,"small=3 pairs=1 pair_final_ms=0.5000"));
+    add(op,4,1); add(op,5,0);
+    assert(strstr(line,"frame=4 n=2") && strstr(line,"small=1 pairs=0"));
+    submit_frame f={0};
+    int blocks[]={OP_REPORT_COUNTER,OP_SIGNAL_EVENT,OP_RESET_COUNTER,OP_BARRIER,OP_RENDER_COND,
+                  OP_DISPATCH,OP_CLEAR_COLOR,OP_CLEAR_DS,OP_COPY_T2B,OP_UPDATE_UB,OP_DRAW_TF};
+    for (unsigned i=0;i<sizeof blocks/sizeof blocks[0];i++) {
+        op[blocks[i]]=1; submit_classify(&f,op,0,0,0,0,10); op[blocks[i]]=0;
+    }
+    submit_classify(&f,op,1,0,0,0,10);
+    submit_classify(&f,op,0,1,0,0,10);
+    submit_classify(&f,op,0,0,1,0,10);
+    op[OP_DRAW_IDX]=1; submit_classify(&f,op,0,0,0,0,10);
+    assert(!f.small && !f.pairs && f.split==1 && f.post==1 && f.transfer==3);
+    return 0;
+}
+''')
+
     def test_replay_submit_splits_lock_driver_and_thread_local_wait(self):
         core = csrc.read('nxnative/dm/android/gfx_vk_core.c')
         header = csrc.read('nxnative/dm/android/gfx_vk.h')

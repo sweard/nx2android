@@ -1,4 +1,6 @@
 # The Legend of Zelda: Tears of the Kingdom on Android (keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-14 PMA110, Android 17, Adreno 840, Turnip 2648b2059f, 17f48e38 + diagnostics, docked, 1080p60 virtual display.
+# TOP=8 warmed the shelter's slow compute key before use, but loading skips increased. Keep TOP off.
 # 2026-12-14 PMA110, Android 17, Adreno 840, Turnip 2648b2059f, c070e242 + diagnostic changes, docked, 1080p60 virtual display.
 # Tears of the Kingdom 1.4.3, Lookout Landing emergency shelter. A first compute build cost 146-147 ms.
 # Raising COMPUTE_WARM_MAX to 257 increased skipped draws during loading. Keep the default cap.

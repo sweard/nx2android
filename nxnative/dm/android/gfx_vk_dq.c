@@ -450,6 +450,14 @@ static VKAPI_ATTR VkResult VKAPI_CALL w_vkDeviceWaitIdle(VkDevice d) {
     return result;
 }
 
+static clockid_t recorder_clock;
+static int have_recorder_clock;
+uint64_t vk_dq_cpu_ns(void) {
+    struct timespec t;
+    if (!have_recorder_clock || clock_gettime(recorder_clock, &t)) return 0;
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
 void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
     const char *e = getenv("DM_VK_MT_REPLAY"); if (!(e && atoi(e) > 0)) return;
     pthread_spin_init(&g_pl, PTHREAD_PROCESS_PRIVATE);
@@ -463,6 +471,9 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
     g_on = 1;
     pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&t, &at, recorder_main, NULL)) die("[vk] recorder thread");
+#ifdef __ANDROID__
+    if (vk_perf_detail) have_recorder_clock = !pthread_getcpuclockid(t, &recorder_clock);
+#endif
     pthread_attr_destroy(&at);
     VKLOG("two-stage replay: vkCmd* calls queued for the recorder thread (DM_VK_MT_REPLAY)");
 }

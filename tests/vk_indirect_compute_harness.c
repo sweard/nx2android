@@ -39,7 +39,12 @@ static fbimg_t g_fbimg[3][FB_MAX]; static int g_fbn[3], g_coll_st = -1, g_fb_red
 static int fb_list_len(int n) { return n < 0 ? 0 : n > FB_MAX ? FB_MAX : n; }
 static nvn_hmap g_cpipes = {.klen = 24};
 static pthread_mutex_t g_cpipe_mu = PTHREAD_MUTEX_INITIALIZER;
+static int submit_stats;
+static struct { uint64_t start, waited; } sub_sample;
+static uint64_t replay_ns(void) { return 0; }
 static uint64_t tick(void) { return 0; }
+static int ch_limit;
+static void ch_observe(const uint64_t *key, uint64_t ns) { (void)key; (void)ns; }
 static VkPipeline compute_build(vkshader_t *s, uint64_t u, uint64_t i) { return (VkPipeline)2; }
 VkPipelineLayout vk_pipeline_layout(VkDescriptorSetLayout a[5], int n) { return (VkPipelineLayout)2; }
 static int mdi_log_now(void) { return 0; }

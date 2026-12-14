@@ -1599,6 +1599,7 @@ struct vksub; static void pools_copy_back(const struct vksub *s);
 // Legacy GPU time: sum of whole submission spans, including any gaps between parts.
 static VkQueryPool g_tsq; uint64_t g_gpu_ns;
 #include "gfx_vk_part_times.inc"
+#include "gfx_vk_submit_stats.inc"
 // Timestamp counters (ReportCounter TIMESTAMP): each writes a GPU timestamp where it is in the command stream (CQ per slot), and at completion it gets the guest
 // clock now less how long before the submission's end the GPU passed it. They used to all get the completion time of their submission: a game timing its GPU
 // work between two counters read 0 when both were in one submission and the gap between completions (our CPU replay included) when not. Xenoblade Chronicles 3
@@ -1742,6 +1743,7 @@ static void slots_init(void) {
     VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 2 * NSLOT};
     if (V.props.limits.timestampComputeAndGraphics && vkCreateQueryPool(V.dev, &qi, NULL, &g_tsq)) g_tsq = VK_NULL_HANDLE;
     part_times_init();
+    { const char *e = getenv("DM_VK_SUBMIT_STATS"); submit_stats = vk_perf_detail && e && atoi(e); }
     VkQueryPoolCreateInfo cqi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, NSLOT * CQ};
     if (!g_tsq || vkCreateQueryPool(V.dev, &cqi, NULL, &g_cq)) g_cq = VK_NULL_HANDLE;
     { const char *e = getenv("DM_VK_PASS_TIMES"); if (e && atoi(e)) { VkQueryPoolCreateInfo pq = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, NSLOT * PASSQ * 2}; if (vkCreateQueryPool(V.dev, &pq, NULL, &g_pq)) g_pq = VK_NULL_HANDLE; } }
@@ -1779,6 +1781,7 @@ static int g_prereset = -1;
 static void slot_recycle(vksub_t *s) {   // the GPU has passed this slot's last submission: free what it held, rewind its allocators
     if (g_prereset < 0) { const char *e = getenv("DM_VK_X_NOPRERESET"); g_prereset = !(e && atoi(e)); }
     if (g_prereset || part_pool || g_pq) mtl_wait(s->fence, ~0ull); else wait_fence(s->fence);
+    if (submit_stats) sub_sample.waited = replay_ns() - sub_sample.start;
     pthread_mutex_lock(&g_df_mu); dfree_t *df = s->df; int ndf = s->ndf; s->df = NULL; s->ndf = s->capdf = 0; pthread_mutex_unlock(&g_df_mu);   // the list taken whole: a game thread may add to it meanwhile
     for (int i = 0; i < ndf; i++) {
         dfree_t *d = &df[i];
@@ -2023,6 +2026,7 @@ static void begin_segment(int continuing) {
     // for the one before to finish on the GPU, which kept the replay of a frame from overlapping the GPU work of the last)
     static int next; g_cur = next; next = (next + 1) % NSLOT; vksub_t *s = &g_slot[g_cur];
     if (vk_perf_detail) vk_dq_replay_scope(1, 0);
+    if (submit_stats) submit_begin(continuing);
     slot_recycle(s);
     if (part_pool) s->part_drain_ns = vk_dq_wait_ns();   // the old fence owns the slot until recycle returns
     s->npost = 0; s->up_used = 0; s->ngw = 0;
@@ -3056,7 +3060,6 @@ uint64_t mtl_sub_commit(void) {
         }
     }
     else vk_bisect_result(1);
-    { extern uint32_t g_sub_ops[64]; memset(g_sub_ops, 0, sizeof g_sub_ops); }
     if (s->up_used) { vk_img_barrier_all(s->up); VKCHK(vkEndCommandBuffer(s->up)); }
     uint64_t f = ++g_fence;
     VkCommandBuffer cbs[1 + MAIN_CBS]; uint32_t ncb = 0; if (s->up_used) cbs[ncb++] = s->up; for (int i = s->nmain_sent; i < s->nmain_used; i++) cbs[ncb++] = s->mains[i];
@@ -3067,10 +3070,16 @@ uint64_t mtl_sub_commit(void) {
         if (f > NFRING) mtl_wait(f - NFRING, ~0ull);
         fe = g_fring[f % NFRING]; VKCHK(vkResetFences(V.dev, 1, &fe)); si.pNext = NULL; si.signalSemaphoreCount = 0;
     }
+    if (submit_stats) sub_sample.final = replay_ns();
     VkResult r = replay_submit(&si, fe, 0);
     if (r) { void vk_crumbs_report(void); vk_crumbs_report(); die("[vk] vkQueueSubmit: %d (device lost?)", r); }
     s->fence = f;
-    cpend *c = calloc(1, sizeof *c); c->fence = f; c->frame = __atomic_load_n(&g_cur_frame, __ATOMIC_RELAXED); c->n = s->npost; c->rslot = g_cur; c->slot = s->no_ts ? -1 : g_cur; s->no_ts = 0;
+    uint64_t frame = __atomic_load_n(&g_cur_frame, __ATOMIC_RELAXED);
+    extern uint32_t g_sub_ops[64];
+    if (submit_stats) submit_end(frame, g_sub_ops, s->nmain_used > 1 || s->nmain_sent, s->npost,
+                                 s->up_used || s->nup_used > 1 || s->ngw || g_shadow_pools, er < 0);
+    memset(g_sub_ops, 0, sizeof g_sub_ops);
+    cpend *c = calloc(1, sizeof *c); c->fence = f; c->frame = frame; c->n = s->npost; c->rslot = g_cur; c->slot = s->no_ts ? -1 : g_cur; s->no_ts = 0;
     if (part_pool) c->part_drain_ns = vk_dq_wait_ns() - s->part_drain_ns;
     c->npass = g_npass[g_cur]; memcpy(c->pmeta, g_pmeta[g_cur], sizeof(pass_meta) * (size_t)c->npass);
     if (s->npost) { c->ops = malloc(s->npost * sizeof *c->ops); memcpy(c->ops, s->post, s->npost * sizeof *c->ops); }

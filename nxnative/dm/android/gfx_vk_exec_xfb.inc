@@ -773,13 +773,49 @@ static VkPipeline compute_build(vkshader_t *cs, uint64_t um, uint64_t im) {   //
     int bs = build_begin();   // (the crash dump's note: build_pipeline)
     if (bs >= 0) { snprintf(g_build[bs].what, sizeof g_build[bs].what, "compute pipeline, shader %016llx, integer-texel views %#llx/%#llx", (unsigned long long)cs->key, (unsigned long long)um, (unsigned long long)im); g_build[bs].phase = 1; }
     // DM_VK_SPV_ALT=1 in env.txt (with DM_VK_SPV_DIR): compute shaders take the alternative code too, from the start (compute_warm builds them all then, and they are kept)
-    static int alt = -1; if (alt < 0) { const char *e = getenv("DM_VK_SPV_ALT"); alt = e && atoi(e); }
+    const char *e = getenv("DM_VK_SPV_ALT"); int alt = e && atoi(e);
     VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0, {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, vk_sg_pin(VK_SHADER_STAGE_COMPUTE_BIT, cs->local), 0, VK_SHADER_STAGE_COMPUTE_BIT, vk_shader_module(cs, um, im, alt && !um && !im ? 1u << 31 : 0, 0, 0, 0), "main", NULL}, vk_pipeline_layout(dsl, 1), VK_NULL_HANDLE, -1};   // (pNext: DM_VK_SUBGROUP_PIN)
     if (bs >= 0) g_build[bs].phase = 2;
     VkResult r = vkCreateComputePipelines(V.dev, V.pcache, 1, &ci, NULL, &p); build_end(bs);
     vk_pipeline_cache_changed();
     if (r) { LOG("[RED] [vk] compute pipeline failed: %016llx", (unsigned long long)cs->key); p = (VkPipeline)1; }
     return p;
+}
+// The existing low-priority worker handles just this bounded list for large
+// bundles. Never hold a cache lock while waiting, compiling or looking up a shader.
+static void compute_warm_selected(void) {
+    int made = 0, hits = 0;
+    uint64_t begin = tick();
+    for (unsigned i = 0; i < ch_boot.n && made < ch_limit; i++) {
+        for (;;) {
+            if (tick() - begin > 60000000000ull) goto done;
+            if (!__atomic_load_n(&g_pw_left, __ATOMIC_ACQUIRE)) {
+                pthread_mutex_lock(&g_pipe_mu); int idle = g_apq_h == g_apq_t && !g_apq_active; pthread_mutex_unlock(&g_pipe_mu);
+                if (idle) break;
+            }
+            usleep(10000);
+        }
+        const ch_entry *e = &ch_boot.entry[i]; const uint64_t *ck = e->key;
+        int vk_shader_stage(uint64_t key);
+        if (vk_shader_stage(ck[0]) != 5) continue;
+        pthread_mutex_lock(&g_cpipe_mu); int have = nvn_hm_get(&g_cpipes, ck) != NULL; pthread_mutex_unlock(&g_cpipe_mu);
+        if (have) { hits++; continue; }
+        vkshader_t *cs = vk_shader(ck[0], 5);
+        if (!cs || (cs->nbind < 64 && ((ck[1] | ck[2]) >> cs->nbind))) continue;
+        uint64_t t = tick();
+        VkPipeline p = compute_build(cs, ck[1], ck[2]);
+        made++;
+        if (p == (VkPipeline)1) continue;   // let a real dispatch retry
+        pthread_mutex_lock(&g_cpipe_mu);
+        int raced = nvn_hm_get(&g_cpipes, ck) != NULL;
+        if (!raced) nvn_hm_put(&g_cpipes, ck, p);
+        pthread_mutex_unlock(&g_cpipe_mu);
+        if (raced) vkDestroyPipeline(V.dev, p, NULL);
+        VKLOG("compute selective shader=%016llx views=%llx/%llx history_ms=%.2f build_ms=%.2f raced=%d",
+              (unsigned long long)ck[0], (unsigned long long)ck[1], (unsigned long long)ck[2], e->ns / 1e6, (tick() - t) / 1e6, raced);
+    }
+done:
+    VKLOG("compute selective: %d attempts, %d already cached, %u recorded", made, hits, ch_boot.n);
 }
 // Compute pipelines made ahead. One depends only on its shader (and integer-texel variants, rare), and building one costs Adreno 45-105 ms: Super Mario Odyssey's
 // particle emitters run on compute shaders (EffectPtcl), and the first cap throw at a breakable object built one on the replay thread (a 65 ms frame), the first scenes
@@ -790,6 +826,7 @@ static void *compute_warm(void *arg) {
     // A bundle with many compute shaders is left to the replay: Monster Hunter Rise's (4096 or more) held ~550 MB more from the title on, and a Retroid Pocket 5
     // (Adreno 650, 8 GB) ran out of GPU memory loading the first area (vkAllocateMemory -2 at a 4 MB pool). DM_VK_COMPUTE_WARM_MAX (start-up, default 256): the most made ahead
     { const char *e = getenv("DM_VK_COMPUTE_WARM_MAX"); int cap = e ? atoi(e) : 256;
+      if (n > cap && cap > 0 && ch_limit) { compute_warm_selected(); return NULL; }
       if (n > cap) { VKLOG("compute pipelines made ahead: none, the bundle has %d%s compute shaders (more than %d, DM_VK_COMPUTE_WARM_MAX)", n, n == 4096 ? " or more" : "", cap); return NULL; } }
     for (int i = 0; i < n; i++) {
         uint64_t ck[3] = {keys[i], 0, 0};
@@ -803,6 +840,8 @@ static void *compute_warm(void *arg) {
 }
 static void compute_warm_start(void) {
     if (getenv("DM_VK_NOPREWARM")) return;
+    const char *cap = getenv("DM_VK_COMPUTE_WARM_MAX");
+    if (!cap || atoi(cap) > 0) ch_init();
     pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED); pthread_create(&t, &a, compute_warm, NULL); pthread_attr_destroy(&a);
 }
 // Validate all three indirect argument words before recording any copy. A pool can have several VkBuffers (chunks), and a slab's
@@ -843,11 +882,13 @@ static void dispatch(const p_dispatch *d) {
     uint64_t ck[3] = {cs->key, g_num_um, g_num_im};
     pthread_mutex_lock(&g_cpipe_mu); VkPipeline p = nvn_hm_get(&g_cpipes, ck); pthread_mutex_unlock(&g_cpipe_mu);
     if (!p) {
-        uint64_t tb = g_prof_on ? tick() : 0; p = compute_build(cs, ck[1], ck[2]);
-        if (g_prof_on) { uint64_t dt = tick() - tb; g_prof_ns[7] += dt; static int n; if (n++ < 300) VKLOG("compute pipeline built here in %.1f ms: shader %016llx, integer-texel views %#llx/%#llx", dt / 1e6, (unsigned long long)ck[0], (unsigned long long)ck[1], (unsigned long long)ck[2]); }
+        uint64_t tb = (g_prof_on || ch_limit) ? tick() : 0; p = compute_build(cs, ck[1], ck[2]);
+        uint64_t elapsed = (g_prof_on || ch_limit) ? tick() - tb : 0;
+        if (g_prof_on) { uint64_t dt = elapsed; g_prof_ns[7] += dt; static int n; if (n++ < 300) VKLOG("compute pipeline built here in %.1f ms: shader %016llx, integer-texel views %#llx/%#llx", dt / 1e6, (unsigned long long)ck[0], (unsigned long long)ck[1], (unsigned long long)ck[2]); }
         pthread_mutex_lock(&g_cpipe_mu); VkPipeline had = nvn_hm_get(&g_cpipes, ck);
         if (had) { if (p != (void *)1) vkDestroyPipeline(V.dev, p, NULL); p = had; } else nvn_hm_put(&g_cpipes, ck, p);   // (compute_warm made it meanwhile)
         pthread_mutex_unlock(&g_cpipe_mu);
+        if (ch_limit && !had && p != (VkPipeline)1) ch_observe(ck, elapsed);
     }
     if (p == (void *)1) return;
     vk_img_barrier_all(cb);

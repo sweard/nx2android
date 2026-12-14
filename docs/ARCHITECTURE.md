@@ -93,6 +93,16 @@ skip identical content by digest; incomplete snapshots and publication failures
 remain retryable. The legacy path cannot provide integrity guarantees absent from
 the old format.
 
+Opt-in compute prewarming keeps a separate ranking of up to 16 slow
+replay-thread builds under `DM_ROOT/vk_compute_<identity>.bin`. The identity
+covers the title, main build and display version, GPU, Vulkan and driver
+versions, pipeline-cache UUID and driver UUID. The record stores shader keys,
+both integer-view masks and elapsed nanoseconds. It contains no driver objects.
+The graphics record writer publishes a snapshot by atomic rename. Invalid
+records are ignored. The compute worker uses the startup snapshot and checks
+each shader against the current bundle. A racing dispatch can still build
+its pipeline immediately. Only one result is retained.
+
 Before committing a single-sample depth pass with all colour channels disabled
 and alpha-to-coverage off, LOAD-only colour attachments without resolves or BC
 stand-ins are omitted. Colour writes, clears or alpha-to-coverage end that pass

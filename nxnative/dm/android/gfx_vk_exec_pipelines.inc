@@ -77,7 +77,7 @@ enum { APQ = 256 };
 // g_pipe_mu protects the FIFO and the transition from pending to building.
 // A key first seen on a recurring target may next be needed by a one-shot draw.
 static uint64_t g_apq_time[APQ];
-static pkey g_apq[APQ]; static unsigned g_apq_h, g_apq_t; static int g_apq_on;
+static pkey g_apq[APQ]; static unsigned g_apq_h, g_apq_t, g_apq_active; static int g_apq_on;
 static pthread_cond_t g_apq_cv = PTHREAD_COND_INITIALIZER, g_apq_done = PTHREAD_COND_INITIALIZER;
 static uint64_t pipe_take(const pkey *k) {   // rare: move a queued build onto the replay thread, preserving FIFO order
     for (unsigned i = g_apq_t; i != g_apq_h; i++) {
@@ -98,7 +98,7 @@ static void *async_pipe_thread(void *arg) {
         pthread_mutex_lock(&g_pipe_mu);
         while (g_apq_h == g_apq_t) pthread_cond_wait(&g_apq_cv, &g_pipe_mu);
         uint64_t queued = g_apq_time[g_apq_t % APQ];
-        pkey k = g_apq[g_apq_t++ % APQ];
+        pkey k = g_apq[g_apq_t++ % APQ]; g_apq_active++;
         nvn_hm_put(&g_pipes, &k, PIPE_BUILDING);
         pthread_mutex_unlock(&g_pipe_mu);
         if (pipe_times) pipe_time(&k, "queued", queued, tick());
@@ -111,6 +111,7 @@ static void *async_pipe_thread(void *arg) {
         pthread_mutex_lock(&g_pipe_mu);
         nvn_hm_put(&g_pipes, &k, p);
         if (p != (void *)1) pipe_record(&k);
+        g_apq_active--;
         pthread_cond_signal(&g_apq_done);
         pthread_mutex_unlock(&g_pipe_mu);
     }
@@ -219,14 +220,27 @@ static FILE *g_prec;
 // pipeline lookups (a 66 ms frame with no pipeline built in it)
 enum { PREC_Q = 64 };
 static pkey g_precq[PREC_Q]; static int g_precq_n, g_precw_on; static pthread_mutex_t g_precq_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_precq_cv = PTHREAD_COND_INITIALIZER;
+#include "gfx_vk_compute_history.inc"
 static void *pipe_record_thread(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk pipe record"); static pkey b[PREC_Q];
     for (;;) {
-        pthread_mutex_lock(&g_precq_mu); while (!g_precq_n) pthread_cond_wait(&g_precq_cv, &g_precq_mu);
+        ch_record history;
+        pthread_mutex_lock(&g_precq_mu);
+        while (!g_precq_n && !ch_dirty) pthread_cond_wait(&g_precq_cv, &g_precq_mu);
+        int save = ch_dirty;
+        if (save) { history = ch_live; ch_dirty = 0; }
         int n = g_precq_n; memcpy(b, g_precq, sizeof *b * (size_t)n); g_precq_n = 0; pthread_mutex_unlock(&g_precq_mu);
-        fwrite(b, sizeof *b, (size_t)n, g_prec); fflush(g_prec);
+        if (n) { fwrite(b, sizeof *b, (size_t)n, g_prec); fflush(g_prec); }
+        if (save) ch_save(&history);
     }
     return NULL;
+}
+static void pipe_record_start(void) {
+    if (g_precw_on) return;
+    pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    g_precw_on = pthread_create(&t, &a, pipe_record_thread, NULL) == 0;
+    pthread_attr_destroy(&a);
+    if (!g_precw_on) VKLOG("[RED] cannot start the pipeline record writer");
 }
 // The keys the record already holds (read at start, or recorded since). A pipeline the game met before the prewarm reached it was recorded again at every start:
 // the Thor's Pokopia record had grown to 33,935 records of 1,158 distinct pipelines (one 435 times), all read, rewritten and walked at each boot (23 Nov)
@@ -236,7 +250,7 @@ static void pipe_record(const pkey *k) {   // (under g_pipe_mu: only queued here
     pthread_mutex_lock(&g_precq_mu);
     if (nvn_hm_get(&g_rec_seen, k)) { pthread_mutex_unlock(&g_precq_mu); return; }
     nvn_hm_put(&g_rec_seen, k, (void *)1);
-    if (!g_precw_on) { g_precw_on = 1; pthread_t t; pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED); pthread_create(&t, &a, pipe_record_thread, NULL); pthread_attr_destroy(&a); }
+    pipe_record_start();
     if (g_precq_n < PREC_Q) g_precq[g_precq_n++] = *k;   // (a full queue drops the record: that pipeline is only not prewarmed next time)
     pthread_cond_signal(&g_precq_cv); pthread_mutex_unlock(&g_precq_mu);
 }

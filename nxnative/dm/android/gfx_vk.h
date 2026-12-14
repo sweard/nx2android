@@ -25,6 +25,7 @@ extern int vk_dq_async_parts;
 void vk_dq_before_queue(void);   // before locking g_vk_queue_mu, never while holding it
 void vk_dq_part(VkQueue q, VkCommandBuffer main, VkCommandBuffer upload, VkCommandBuffer next);
 int vk_dq_finish_parts(void);   // after vkEndCommandBuffer has drained the recorder
+uint64_t vk_dq_cpu_ns(void);   // recorder thread CPU time, 0 if unavailable
 uint64_t vk_dq_wait_ns(void);   // recorder waits on the calling thread only
 typedef struct {
     uint64_t submits, parts, lock_ns, lock_max, submit_ns, drain_ns;

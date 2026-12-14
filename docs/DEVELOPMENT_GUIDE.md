@@ -282,6 +282,19 @@ is the union within each submission summed over the frame. It can include
 stalls and overlapping submissions. It is not GPU utilization. Recorder waits
 are CPU wall time and can overlap it. Leave the final open frame out of averages.
 
+With FPS logging, `DM_VK_SUBMIT_STATS=1` reports each closed submission
+frame. Match its frame number to `GPU parts`. The wall and thread CPU totals
+cover slot acquisition through final submission. Slot waits include completion
+processing. Recorder CPU is sampled between the first commits of successive
+frames and includes presentation work (-1 if unavailable). The core number is
+a single sample. The final-submit time includes queue locking and any recorder
+wait. These times overlap. Do not add them. The tiny bucket counts up to four
+recorded draws, including zero. The small bucket excludes split, resumed,
+failed, synchronization, transfer, post-processing, dispatch, clear and
+transform-feedback work. The exclusion counts overlap. `pair_final_ms` totals
+the first final-submit cost of each adjacent small pair within a frame. NVN
+job fences and resource dependencies can still make those boundaries mandatory.
+
 Use `DM_VK_PASS_TIMES=1` and set `DM_VK_LIST_AT=now#2` once in the scene.
 Join pass timings by fence and query index. A GPU frequency of -1 means
 unavailable. `DM_VK_BARRIER_STATS=1` with FPS logging reports conservative
@@ -298,6 +311,17 @@ Also enable `DM_VK_PROF_SLOW=1` to include observed replay-thread compute
 builds in a separate section of the history. Compute pipelines are outside
 PPE4. Check the logged shader count against `DM_VK_COMPUTE_WARM_MAX` before
 attributing a first-use stall to the order of the graphics record.
+
+To test a large bundle, set `DM_VK_COMPUTE_WARM_TOP=8` at startup. First
+exercise the target scene to record successful synchronous builds over 20 ms.
+On subsequent starts above the normal bundle cap, the existing low-priority
+worker attempts up to that many expensive variants (maximum 16). It waits
+for graphics prewarming and queued or active asynchronous draws before each
+attempt and stops starting work after 60 seconds. A small bundle keeps its
+existing full prewarm. TOP defaults to 0, disabling history and selection.
+A zero MAX or `DM_VK_NOPREWARM` disables both compute prewarm paths. Compare
+TOP 0 and 8 using the same graphics record, compute history, save and driver.
+Check prewarm duration, loading skips, first-use stalls and memory separately.
 
 `DM_VK_DQ_PARTS=1` is an experimental startup option requiring
 `DM_VK_MT_REPLAY=1`. Only early submissions with already allocated successor
