@@ -55,25 +55,35 @@ static void ch_save(ch_record *r) {   // writer thread, never holding a pipeline
         VKLOG("[RED] cannot publish compute history");
     } else VKLOG("compute history saved: %u slow keys", r->n);
 }
-static void ch_init(void) {
-    const char *e = getenv("DM_VK_COMPUTE_WARM_TOP"), *root = getenv("DM_ROOT");
-    if (!e || !*e || !root || !*root || getenv("DM_VK_NOPREWARM")) return;
-    char *end;
-    long limit = strtol(e, &end, 10);
-    if (*end || limit <= 0) return;
+static int warm_identity(uint64_t *out) {
     const char *alt = getenv("DM_VK_SPV_ALT"), *build = dm_main_build(), *ver = getenv("DM_DISPLAY_VERSION");
-    if ((alt && atoi(alt)) || (!*build && (!ver || !*ver))) return;
+    if ((alt && atoi(alt)) || (!*build && (!ver || !*ver))) return 0;
     VkPhysicalDeviceIDProperties ids = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
     VkPhysicalDeviceProperties2 props = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &ids};
     vkGetPhysicalDeviceProperties2(V.pd, &props);
     char label[256];
     int n = snprintf(label, sizeof label, "%s/%s/%s/%u/%u/%u/%u", DM_GAME_ID, build, ver ? ver : "",
                      V.props.vendorID, V.props.deviceID, V.props.driverVersion, V.props.apiVersion);
-    if (n < 0 || (size_t)n + 2 * VK_UUID_SIZE > sizeof label) return;
+    if (n < 0 || (size_t)n + 2 * VK_UUID_SIZE > sizeof label) return 0;
     memcpy(label+n, V.props.pipelineCacheUUID, VK_UUID_SIZE);
     memcpy(label+n+VK_UUID_SIZE, ids.driverUUID, VK_UUID_SIZE);
-    uint64_t id = nvn_hm_hash(label, (uint32_t)n + 2 * VK_UUID_SIZE);
-    n = snprintf(ch_path, sizeof ch_path, "%s/vk_compute_%016llx.bin", root, (unsigned long long)id);
+    *out = nvn_hm_hash(label, (uint32_t)n + 2 * VK_UUID_SIZE);
+    return 1;
+}
+static uint64_t ch_budget;
+static void ch_init(void) {
+    const char *e = getenv("DM_VK_COMPUTE_WARM_TOP"), *root = getenv("DM_ROOT");
+    if (!root || !*root || getenv("DM_VK_NOPREWARM")) return;
+    char *end;
+    const char *ms = getenv("DM_VK_COMPUTE_BUDGET_MS");
+    long budget = ms ? strtol(ms,&end,10) : 0;
+    ch_budget = ms && !*end && budget > 0 && budget <= 5000 ? (uint64_t)budget * 1000000 : 0;
+    if (!e && ch_budget) e = "8";
+    if (!e || !*e) return;
+    long limit = strtol(e, &end, 10);
+    uint64_t id;
+    if (*end || limit <= 0 || !warm_identity(&id)) return;
+    int n = snprintf(ch_path, sizeof ch_path, "%s/vk_compute_%016llx.bin", root, (unsigned long long)id);
     if (n < 0 || (size_t)n >= sizeof ch_path) return;
     ch_limit = limit > CH_MAX ? CH_MAX : (int)limit;
     ch_live = (ch_record){.identity=id, .version=1};

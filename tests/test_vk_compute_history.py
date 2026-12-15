@@ -31,6 +31,7 @@ static const char *dm_main_build(void) { return build; }
 static struct { VkPhysicalDevice pd; VkPhysicalDeviceProperties props; VkDevice dev; } V;
 static void vkGetPhysicalDeviceProperties2(VkPhysicalDevice p, VkPhysicalDeviceProperties2 *v) {}
 typedef int pkey;
+static int gh_on;
 static FILE *g_prec;
 ''' + csrc.between(pipelines, 'enum { PREC_Q', '// The keys the record already holds') + r'''
 static unsigned g_apq_h, g_apq_t, g_apq_active, g_pw_left;
@@ -68,6 +69,20 @@ static VkPipeline compute_build(vkshader_t *s, uint64_t um, uint64_t im) {
 #undef usleep
 static void reload(void) { ch_limit = 0; ch_init(); }
 int main(void) {
+    setenv("DM_VK_WARM_RANK","1",1);
+    int keys[]={2,3,5,1,4};
+    gh_init(getenv("DM_ROOT"),keys,5);
+    assert(gh_on && !gh_live.n);
+    uint64_t slow = nvn_hm_hash(&keys[3],sizeof(int)), hot = nvn_hm_hash(&keys[2],sizeof(int));
+    assert(gh_insert(&gh_live,slow,40000000) && gh_insert(&gh_live,hot,30000000));
+    for(int i=0;i<64;i++) gh_insert(&gh_live,hot,0);
+    assert(gh_live.n==2 && gh_score(gh_live.rows[1])>gh_score(gh_live.rows[0]));
+    gh_save(&gh_live); gh_init(getenv("DM_ROOT"),keys,5);
+    assert(keys[0]==5 && keys[1]==1 && keys[2]==2 && keys[3]==3 && keys[4]==4);
+    V.props.driverVersion++; gh_init(getenv("DM_ROOT"),keys,5); assert(!gh_live.n); V.props.driverVersion--;
+    gh_note(&keys[0],1);
+    setenv("DM_VK_COMPUTE_BUDGET_MS","130",1); reload();
+    assert(ch_limit==8 && ch_budget==130000000); unsetenv("DM_VK_COMPUTE_BUDGET_MS");
     ch_record r = {0};
     uint64_t k[3] = {1,0,0};
     assert(!ch_insert(&r,k,CH_MIN_NS));
@@ -104,6 +119,7 @@ int main(void) {
     }
     uint64_t cached[3]={8,0,0}; nvn_hm_put(&g_cpipes,cached,(void *)8);
     ch_insert(&ch_boot,cached,CH_MIN_NS+110);
+    ch_budget=1; compute_warm_selected(); assert(!builds); ch_budget=0;
     g_pw_left=g_apq_h=g_apq_active=1; compute_warm_selected();
     assert(waits==3 && builds==3 && destroys==1);
     uint64_t key[3]={4,1,0};

@@ -48,6 +48,7 @@ static _Atomic int started, release_compile, builds, records;
 ''' + csrc.between(header, 'typedef struct {\n    uint64_t submits,', 'extern vk_replay_perf') + r'''
 static vk_replay_perf vk_rperf;
 ''' + csrc.between(src, 'typedef struct {\n    uint64_t key[3]', '// ---- pipeline prewarm:') + r'''
+static void gh_note(const pkey *k, uint64_t ns) {}
 static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshader_t *const stg[3]) {
     builds++;
     if (k->key[0] == 8) { started = 1; while (!release_compile) usleep(100); }

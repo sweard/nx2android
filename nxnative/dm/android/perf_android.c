@@ -469,16 +469,29 @@ void dm_perf_frame_cost(int64_t replay_ns, int64_t gpu_ns) { g_frame_cost = repl
 // to 30-45 fps with the GPU at 222-443 MHz in the same scene; that device's GPU clock moved only with its FULL performance mode or its game menu, hints or not)
 // pq: the wait for the present thread, left out of the CPU time where the GPU's time goes beside it (blocked, not CPU work); pace: the part of it that is a
 // longer step's pacing, left out of the work judged over the period (counted, every frame at 40 or 30 fps was over the game's period and signalled)
+// Request the overloaded unit only when the other has headroom. GPU spans
+// include waits, so ambiguous samples retain both. Never report pacing as load.
+static int adaptive_hints;
+static unsigned hint_units(int64_t cpu, int64_t gpu, int64_t target) {
+    if (target <= 0 || gpu <= 0) return 1;
+    if (gpu > target && cpu < target * 7 / 10) return 2;
+    if (cpu > target && gpu < target * 7 / 10) return 1;
+    return 3;
+}
 static void hint_report(int64_t w, int64_t pq, int64_t pace, int64_t now, int64_t target) {
+    int64_t cpu = w > pq ? w - pq : 0;
+    if (adaptive_hints && pace > 0 && pace < w) { w -= pace; pace = 0; }
     if (H.report2) {
         AWorkDuration *d = g_wd;
-        H.wd_start(d, now - w); H.wd_total(d, w); H.wd_cpu(d, w > pq ? w - pq : 0); H.wd_gpu(d, g_frame_gpu > 0 ? g_frame_gpu : 0); if (H.report2(g_hint, d)) H.report(g_hint, w);
+        H.wd_start(d, now - w); H.wd_total(d, w); H.wd_cpu(d, cpu); H.wd_gpu(d, g_frame_gpu > 0 ? g_frame_gpu : 0); if (H.report2(g_hint, d)) H.report(g_hint, w);
     } else H.report(g_hint, w);
     static int over; static int64_t last;
     int64_t worst = w - pace > g_frame_gpu ? w - pace : g_frame_gpu;
     over = worst > target * 105 / 100 ? over + 1 : 0;
     if (H.increase && over >= 3 && now - last > 500000000ll) {
-        last = now; int r = H.increase(g_hint, true, g_frame_gpu > target * 70 / 100, "frame over its period");
+        unsigned units = adaptive_hints ? hint_units(cpu, g_frame_gpu, target) : 1u | (g_frame_gpu > target * 70 / 100 ? 2u : 0u);
+        last = now; int r = H.increase(g_hint, !!(units & 1), !!(units & 2), "frame over its period");
+        if (adaptive_hints) LOG("[perf] ADPF request cpu=%d gpu=%d", !!(units & 1), !!(units & 2));
         static int n; if (n++ < 5) LOG("[perf] ADPF load increase signalled (work %.1f ms, GPU %.1f ms, target %.1f ms)%s", w / 1e6, g_frame_gpu / 1e6, target / 1e6, r ? " refused" : "");
     }
 }
@@ -578,6 +591,8 @@ void dm_perf_frame(double period) {
     // the CPU hint's target is the game's own period, not the adaptive one: with the longer target the CPU clocks drop until the work fills it,
     // and the work then never shows the room to step back up (NEO stayed at 30 fps with frames of 31 to 48 ms)
     if (g_game_period && (int64_t)g_game_period < p) p = (int64_t)g_game_period;
+    static int checked_hints;
+    if (!checked_hints) { const char *e = getenv("DM_ADPF_ADAPT"); adaptive_hints = e && atoi(e) == 1; checked_hints = 1; }
     hint_init(p);
     { static unsigned n; if (++n % 60 == 0) gpu_turbo(); }
     if (g_work_start) {   // (a longer span: the game was held, by the pause menu or the background)
@@ -587,7 +602,7 @@ void dm_perf_frame(double period) {
         g_work_start = 0;
     }
     g_prev_present = t;
-    static unsigned frames; if (frames++ % 300 == 0) hint_threads_scan((int32_t)gettid());
+    static unsigned frames; if (frames++ % (adaptive_hints && g_hint && g_frame_cost > p ? 60 : 300) == 0) hint_threads_scan((int32_t)gettid());
     if (!g_hint) return;
     if (p != g_hint_target && H.update) { H.update(g_hint, p); g_hint_target = p; }
 }

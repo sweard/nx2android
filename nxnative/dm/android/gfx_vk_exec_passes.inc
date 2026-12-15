@@ -25,7 +25,11 @@ static void pruned_color_end(uint64_t *reason) {
     vk_end_pass();
 }
 static void bind_chmask(uint32_t mask) {
-    if (mask) pruned_color_end(&g_prune_split_color);   // restore omitted targets before colour writes resume
+    // The original all-masked pass ends on any colour write. A mixed
+    // pass only needs restoration when one of its omitted slots is written.
+    if (mask && !S.chmask.mask) pruned_color_end(&g_prune_split_color);
+    else for (unsigned i = 0; g_pruned_color && i < 8; ++i)
+        if ((g_pruned_color & (1u << i)) && (mask & (15u << (4*i)))) { pruned_color_end(&g_prune_split_color); break; }
     if (S.pass_open && mask!=S.chmask.mask) {
         uint8_t map[8];color_alias_map((uint32_t)S.ncol,P_alias_views,mask,map);
         if (memcmp(map,P_alias,sizeof map)) vk_end_pass();
@@ -139,12 +143,21 @@ static int pixel_history_busy(void);
 // Pixel history needs the original targets. For colour-format-filtered pass dumps or traces,
 // use DM_VK_X_PRUNE_COLOR=0. Keep the slot count and extent for pipeline/pass compatibility.
 static void prune_masked_color(void) {
-    if (!g_x_prune_color || pixel_history_busy() || S.pass_open != 2 || S.chmask.mask ||
+    if (!g_x_prune_color || pixel_history_busy() || S.pass_open != 2 || (S.chmask.mask && !g_partial_mrt) ||
         S.samples != 1 || S.ms.a2c || !(S.daspect & VK_IMAGE_ASPECT_DEPTH_BIT)) return;
     for (int i = 0; i < S.ncol; i++) if (P_ca[i].imageView &&
         (P_ca[i].loadOp != VK_ATTACHMENT_LOAD_OP_LOAD || P_ca[i].resolveImageView ||
          !P_att[i].im || P_att[i].im->bc_of)) return;
     for (int i = 0; i < S.ncol; i++) if (P_ca[i].imageView) {
+        // A mixed pass keeps every writer and slot zero (including driver
+        // workarounds). Never prune a slot referenced by another alias.
+        if (S.chmask.mask) {
+            if (!i || (S.chmask.mask & (15u << (4*i)))) continue;
+            int shared = 0;
+            for (int j = 0; j < S.ncol; ++j)
+                if (j != i && (P_alias[j] == i || P_att[i].im == P_att[j].im)) shared = 1;
+            if (shared) continue;
+        }
         g_pruned_color |= 1u << i;
         P_ca[i].imageView = VK_NULL_HANDLE; S.cfmt[i] = VK_FORMAT_UNDEFINED; P_att[i].im = NULL;
     }

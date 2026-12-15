@@ -17,6 +17,31 @@ static void bc_index(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkIndexType
     int fresh = bc_fresh(); if (!fresh && !(g_x_nobcm & BCM_IB) && g_bc.ib == b && g_bc.io == o && g_bc.it == t) return;
     vkCmdBindIndexBuffer(cb, b, o, t); g_bc.ib = b; g_bc.io = o; g_bc.it = t;
 }
+uint64_t vk_stencil_saved, vk_vertex_saved;
+typedef void (VKAPI_PTR *stencil_cmd)(VkCommandBuffer, VkStencilFaceFlags, uint32_t);
+static void stencil_set(VkCommandBuffer cb, stencil_cmd set, int old[2], const int val[2], int valid) {
+    unsigned faces = (!valid || old[0] != val[0] ? VK_STENCIL_FACE_FRONT_BIT : 0) |
+                     (!valid || old[1] != val[1] ? VK_STENCIL_FACE_BACK_BIT : 0);
+    if (!faces) return;
+    if (g_pack_state && vk_perf_detail && (faces != 3 || val[0] == val[1]))
+        __atomic_fetch_add(&vk_stencil_saved, 1, __ATOMIC_RELAXED);
+    if (g_pack_state && val[0] == val[1]) set(cb, faces, (uint32_t)val[0]);
+    else {
+        if (!g_pack_state || (faces & VK_STENCIL_FACE_FRONT_BIT)) set(cb, VK_STENCIL_FACE_FRONT_BIT, (uint32_t)val[0]);
+        if (!g_pack_state || (faces & VK_STENCIL_FACE_BACK_BIT)) set(cb, VK_STENCIL_FACE_BACK_BIT, (uint32_t)val[1]);
+    }
+    old[0] = val[0]; old[1] = val[1];
+}
+static void bind_vertex_runs(VkCommandBuffer cb, unsigned dirty) {
+    for (unsigned first = 0; dirty; ) {
+        while (!(dirty & (1u << first))) first++;
+        unsigned end = first;
+        do { dirty &= ~(1u << end); end++; } while (dirty & (1u << end));
+        if (vk_perf_detail && end-first > 1) __atomic_fetch_add(&vk_vertex_saved, end-first-1, __ATOMIC_RELAXED);
+        vkCmdBindVertexBuffers(cb, first, end-first, g_bc.vb+first, g_bc.vo+first);
+        first = end;
+    }
+}
 static void set_dynamic(VkCommandBuffer cb) {
     int fresh = bc_fresh();
     float x = S.vp[0][0], y = S.vp[0][1], w = S.vp[0][2], h = S.vp[0][3];
@@ -44,9 +69,9 @@ static void set_dynamic(VkCommandBuffer cb) {
     if (g_x_nobcm & BCM_DYN) g_bc.stencil = 0;
     if (S.rast_discard) g_bc.stencil = 0; // Ignored stencil state is static in discarded pipelines; re-emit on the next raster draw.
     else {
-        if (!g_bc.stencil || !BC_SAME(sm, S.smask)) { vkCmdSetStencilCompareMask(cb, VK_STENCIL_FACE_FRONT_BIT, (uint32_t)S.smask[0]); vkCmdSetStencilCompareMask(cb, VK_STENCIL_FACE_BACK_BIT, (uint32_t)S.smask[1]); memcpy(g_bc.sm, S.smask, sizeof g_bc.sm); }
-        if (!g_bc.stencil || !BC_SAME(sw, S.swmask)) { vkCmdSetStencilWriteMask(cb, VK_STENCIL_FACE_FRONT_BIT, (uint32_t)S.swmask[0]); vkCmdSetStencilWriteMask(cb, VK_STENCIL_FACE_BACK_BIT, (uint32_t)S.swmask[1]); memcpy(g_bc.sw, S.swmask, sizeof g_bc.sw); }
-        if (!g_bc.stencil || !BC_SAME(sr, S.sref)) { vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_BIT, (uint32_t)S.sref[0]); vkCmdSetStencilReference(cb, VK_STENCIL_FACE_BACK_BIT, (uint32_t)S.sref[1]); memcpy(g_bc.sr, S.sref, sizeof g_bc.sr); }
+        stencil_set(cb, vkCmdSetStencilCompareMask, g_bc.sm, S.smask, g_bc.stencil && !fresh);
+        stencil_set(cb, vkCmdSetStencilWriteMask, g_bc.sw, S.swmask, g_bc.stencil && !fresh);
+        stencil_set(cb, vkCmdSetStencilReference, g_bc.sr, S.sref, g_bc.stencil && !fresh);
         g_bc.stencil = 1;
     }
     if (!BC_SAME_K(po, S.pofs, BCM_DYN)) { vkCmdSetDepthBias(cb, S.pofs.units, S.pofs.clamp, S.pofs.factor); g_bc.po = S.pofs; }
@@ -481,6 +506,9 @@ static int prepare_draw(int prim, int indexed) {
             g_bc.lay = layout; g_bc.nsets = (uint32_t)nsets; g_bc.ndofs = ndofs; memcpy(g_bc.sets, sets, sizeof *sets * (size_t)nsets); memcpy(g_bc.dofs, dall, sizeof *dall * ndofs); } }
     if (vk_perf_detail) vk_rperf.bind_ns += tick() - bind_start;
     // vertex buffers
+    // Only coalesce adjacent dirty bindings. Preserve forced single binds for driver quirks.
+    unsigned dirty_vb = 0;
+    int pack = g_pack_state && !g_x_nobc && !(g_x_nobcm & BCM_VB) && !vk_quirk(VQ_VB_REBIND);
     for (uint32_t i = 0; i < k.nbind; i++) {
         uint32_t b = k.bind[i].binding; VkBuffer buf; VkDeviceSize off;
         uint64_t vlookup = b < 16 && S.vbuf[b].size && nvn_sparse_address_pool(S.vbuf[b].address, 1) ? S.vbuf[b].size : 1;
@@ -490,8 +518,11 @@ static int prepare_draw(int prim, int indexed) {
         else if (S.vbuf[b].size) { vkpool_t *vp = vk_pool_of(S.vbuf[b].address, 1); if (vp && S.vbuf[b].address + S.vbuf[b].size > vp->hi && vp->hi < vp->end) vk_cross(2, S.vbuf[b].address, S.vbuf[b].size, vp); }
         if (g_var_now == 5) { buf = vk_zero_buffer(); off = 0; }
         if (!(dbg_draw() & 2) && b < 17) { int fresh = bc_fresh(); if (fresh || (g_x_nobcm & BCM_VB) || vk_quirk(VQ_VB_REBIND) || g_bc.vb[b] != buf || g_bc.vo[b] != off) {
-            vkCmdBindVertexBuffers(cb, b, 1, &buf, &off); g_bc.vb[b] = buf; g_bc.vo[b] = off; } }
+            if (pack) dirty_vb |= 1u << b;
+            else vkCmdBindVertexBuffers(cb, b, 1, &buf, &off);
+            g_bc.vb[b] = buf; g_bc.vo[b] = off; } }
     }
+    if (dirty_vb) bind_vertex_runs(cb, dirty_vb);
     (void)indexed;
     return 1;
 }

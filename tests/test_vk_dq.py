@@ -237,6 +237,9 @@ int main(int argc, char **argv) {
     def test_every_call_made_in_order_sleeping(self):
         self.run_mode({})
 
+    def test_unaligned_batch_and_partial_drains(self):
+        self.run_mode({'DM_VK_DQ_BATCH': '17'})
+
     def test_every_call_made_in_order_spinning(self):
         self.run_mode({'DM_VK_DQ_SPIN': '1'})
 

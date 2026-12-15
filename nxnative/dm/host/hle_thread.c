@@ -231,6 +231,57 @@ static thr_t *pick(int kind, uint64_t a) {
     }
     return b;
 }
+// Signals used to walk the full list to count waiters, and again for each
+// selection. Snapshot the first few in kernel order while G is held. No links
+// survive the signal or need rebuilding on checkpoint restore.
+enum { WAIT_BATCH = 16 };
+#ifdef __ANDROID__
+static int batch_stats;
+static _Atomic uint64_t batch_scans, batch_selected, batch_overflows;
+void dm_hle_wait_report(void) {
+    uint64_t scans = atomic_exchange_explicit(&batch_scans, 0, memory_order_relaxed);
+    uint64_t matched = atomic_exchange_explicit(&batch_selected, 0, memory_order_relaxed);
+    uint64_t extra = atomic_exchange_explicit(&batch_overflows, 0, memory_order_relaxed);
+    if (scans) LOG("[perf] wait batches scans=%llu candidates=%llu extra=%llu", (unsigned long long)scans,
+                   (unsigned long long)matched, (unsigned long long)extra);
+}
+#endif
+static int wait_batch_on(void) {
+#ifdef __ANDROID__
+    static int enabled = -1;   // protected by G
+    if (enabled < 0) {
+        const char *e = getenv("DM_HLE_WAIT_BATCH"), *stats = getenv("DM_LOG_FPS");
+        enabled = e && atoi(e) == 1;
+        batch_stats = stats && atoi(stats);
+    }
+    return enabled;
+#else
+    return 0;
+#endif
+}
+static int wait_batch(int kind, uint64_t key, int limit, thr_t **out) {
+    int count = 0;
+    int all = limit <= 0 || limit > WAIT_BATCH;
+    if (all) limit = WAIT_BATCH;
+    for (thr_t *t = g_wait; t; t = t->next) {
+        if (t->wkind != kind || (kind == 2 ? t->wkey : t->waddr) != key) continue;
+        int i = count < limit ? count : limit;
+        count++;
+        while (i && (t->prio < out[i-1]->prio || (t->prio == out[i-1]->prio && t->wseq < out[i-1]->wseq))) {
+            if (i < limit) out[i] = out[i-1];
+            --i;
+        }
+        if (i < limit) out[i] = t;
+    }
+#ifdef __ANDROID__
+    if (batch_stats) {
+        atomic_fetch_add_explicit(&batch_scans, 1, memory_order_relaxed);
+        atomic_fetch_add_explicit(&batch_selected, count < limit ? count : limit, memory_order_relaxed);
+        if (all && count > limit) atomic_fetch_add_explicit(&batch_overflows, 1, memory_order_relaxed);
+    }
+#endif
+    return count;
+}
 static void wake(thr_t *t, int64_t res) {
     wait_unlink(t); t->wkind = 0; t->woke = 1; t->wres = res; pthread_cond_signal(&t->cv);
     thr_t *self = pthread_getspecific(g_keythr);   // the woken thread is pinned to this core with a higher priority: on Horizon it preempts at once (see dm_yield_to_core_peers)
@@ -288,9 +339,13 @@ static inline int cas32(uint64_t a, uint32_t *exp, uint32_t v) { return __atomic
 
 // Release the lock at addr: hand it to the first thread waiting on it, or clear it to zero (holding G)
 static void lock_handoff(uint64_t addr) {
-    thr_t *w = pick(1, addr); int more = 0;
+    thr_t *w = NULL; int more = 0;
+    if (wait_batch_on()) more = wait_batch(1, addr, 1, &w) > 1;
+    else {
+        w = pick(1, addr);
+        if (w) for (thr_t *t = g_wait; t; t = t->next) if (t != w && t->wkind == 1 && t->waddr == addr) { more = 1; break; }
+    }
     if (!w) { st32(addr, 0); return; }
-    for (thr_t *t = g_wait; t; t = t->next) if (t != w && t->wkind == 1 && t->waddr == addr) { more = 1; break; }
     st32(addr, w->wtag | (more ? WAITERS_BIT : 0));
     wake(w, 0);
 }
@@ -983,8 +1038,16 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x1D: {  // SignalProcessWideKey(x0 condition key, w1 count, <=0 all)
         uint64_t key = regs[0]; int cnt = (int)regs[1], n = 0;
         G_lock();
-        for (thr_t *w; (cnt <= 0 || n < cnt) && (w = pick(2, key)); n++) lock_acquire_for(w, w->waddr, w->wtag);   // In kernel order; once turned into a lock wait or woken it is no longer kind 2
-        int left = 0; for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 2 && w->wkey == key) { left = 1; break; }
+        thr_t *batch[WAIT_BATCH];
+        int total = wait_batch_on() ? wait_batch(2, key, cnt, batch) : -1;
+        while ((cnt <= 0 || n < cnt) && (total < 0 || n < total)) {
+            thr_t *w = total >= 0 && n < WAIT_BATCH ? batch[n] : pick(2, key);
+            if (!w) break;
+            lock_acquire_for(w, w->waddr, w->wtag);
+            n++;
+        }
+        int left = total > n;
+        if (total < 0) for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 2 && w->wkey == key) { left = 1; break; }
         if (!left) st32(key, 0);
         pthread_mutex_unlock(&G);
         regs[0] = 0; return 1;
@@ -1006,7 +1069,9 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x35: {  // SignalToAddress(x0 address, w1 type, w2 value, w3 count): 0 wake, 1 increment if equal and wake, 2 if equal modify the value by waiter count and wake
         uint64_t addr = regs[0]; int type = (int)regs[1]; int32_t val = (int32_t)regs[2]; int cnt = (int)regs[3];
         G_lock();
-        int nw = 0; for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 3 && w->waddr == addr) nw++;
+        thr_t *batch[WAIT_BATCH];
+        int batched = wait_batch_on(), nw = batched ? wait_batch(3, addr, cnt, batch) : 0;
+        if (!batched && type == 2) for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 3 && w->waddr == addr) nw++;
         int64_t r = 0;
         if (type != 0) {
             int32_t nv = val + 1;
@@ -1019,8 +1084,11 @@ static int svc_thread_impl(int num, uint64_t *regs) {
             uint32_t e = (uint32_t)val;
             if (!cas32(addr, &e, (uint32_t)nv)) r = R_BAD_STATE;
         }
-        if (!r) { int n = 0;
-            for (thr_t *w; (cnt <= 0 || n < cnt) && (w = pick(3, addr)); n++) wake(w, 0); }
+        if (!r) for (int n = 0; (cnt <= 0 || n < cnt) && (!batched || n < nw); n++) {
+            thr_t *w = batched && n < WAIT_BATCH ? batch[n] : pick(3, addr);
+            if (!w) break;
+            wake(w, 0);
+        }
         pthread_mutex_unlock(&G);
         regs[0] = (uint64_t)r; return 1;
     }

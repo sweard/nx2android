@@ -29,7 +29,7 @@ static int g_x_nosetmemo, g_tracing, g_var_now, g_x_nosetc, g_x_nodrvc, g_x_setv
 int g_x_inflkeep;   // gfx_vk_exec.c's (vk_ubd_land reads it)
 int g_ubd_heap = 1;   // gfx_vk_exec.c's (vk_sub_update reads it)
 int g_pool_slots = 1;   // gfx_vk_exec.c's (vk_pool_of reads it)
-static int g_x_tracepass = -1, g_sub_pass, g_prof_on, g_prereset = 1, part_pool, g_pq, completions;
+static int g_x_tracepass = -1, g_sub_pass, g_prof_on, g_prereset = 1, recycle_used, part_pool, g_pq, completions;
 static uint64_t g_prof_ns[8], g_fence;
 static long long g_td_off = -1;
 static struct { uint64_t dispatches; } g_vkst;
@@ -58,7 +58,12 @@ void vk_readback_unknown(void) { abort(); }
 void vk_gpu_wrote(uint64_t a, uint64_t n) {}
 void vk_cross_invalidate(uint64_t a, uint64_t n) { (void)a; (void)n; }
 static void sub_gpu_wrote(uint64_t a, uint64_t n) {}
-uint64_t vk_fence_done(void) { return 0; }
+static uint64_t done_fence;
+uint64_t vk_fence_done(void) { return done_fence; }
+static unsigned pool_resets;
+static VkResult reset_pool(VkDevice dev, VkDescriptorPool pool, VkDescriptorPoolResetFlags flags) {
+    pool_resets++; return VK_SUCCESS;
+}
 static uint64_t mem_handle(uint64_t h) { abort(); }
 static void shader_cpu_ready(const vkshader_t *s,int stage) {
     for(int i=0;i<s->nbind;i++) assert(s->b[i].kind!=RK_SBUF_UBO && s->b[i].kind!=RK_TEX_UBO && s->b[i].samp!=RS_UBO);
@@ -249,7 +254,15 @@ int main(int argc, char **argv) {
         assert((first==moved)==dynamic && cbuf_calls==4);
         assert(descriptor((uintptr_t)moved,2,offsets).offset==1024 && descriptor((uintptr_t)moved,7,offsets).offset==2304);
         assert(vk_rperf.fills==2 && vk_rperf.bindings==6 && vk_rperf.cbuffers==4);
-        g_ubd_gen++; cached_stage(0,&s,offsets); assert(cbuf_calls==6);
+        S.ubo[0][0].addr = 0x10000; S.ubo[0][0].size = 64;
+        range_memo=1; g_ubd_gen++; ubd_note(0x10040,4);
+        assert(cached_stage(0,&s,offsets)==moved && cbuf_calls==4);
+        g_ubd_gen++; ubd_note(0xffff,2);
+        cached_stage(0,&s,offsets); assert(cbuf_calls==6);
+        g_ubd_gen++; cached_stage(0,&s,offsets); assert(cbuf_calls==8);
+        uint64_t before=g_ubd_gen;
+        for(int i=0;i<9;i++) {g_ubd_gen++; ubd_note(0x20000,16);}
+        assert(!vk_ubd_unchanged(before,0x10000,64) && !vk_ubd_unchanged(before+1,UINT64_MAX,2));
         g_set_epoch++; assert(cached_stage(0,&s,offsets)!=moved);
         s=(vkshader_t){.b=b,.nbind=256}; b[255].kind=RK_CBUF;
         assert(set_memo_ok(&s) && s.memo_ci[2]==255);
@@ -292,6 +305,10 @@ int main(int argc, char **argv) {
             // Timed slots belong to the completion thread until its query reads finish.
             g_prereset=0; part_pool=1; g_slot[0].fence=1; slot_recycle(&g_slot[0]);
             assert(completions==1 && waited==1 && g_slot[0].blk[0].used==0);
+            done_fence=1; recycle_used=1; vkResetDescriptorPool=reset_pool;
+            VkDescriptorPool pools[4]={0}; g_slot[0].ndp=4; g_slot[0].dp=pools; g_slot[0].dp_counted=1;
+            slot_recycle(&g_slot[0]); assert(completions==1 && pool_resets==2);
+            slot_recycle(&g_slot[0]); assert(pool_resets==2);
         }
         else run_gpu();
         assert(*(uint32_t *)(buffer(gd.buffer)->bytes+gd.offset+0x644)==0);

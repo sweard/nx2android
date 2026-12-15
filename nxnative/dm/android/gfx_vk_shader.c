@@ -7,6 +7,7 @@
 #include "nvn_hmap.h"
 #include "zstd.h"
 #include "vk_spv_vertex.h"
+#include "vk_spv_dead.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
 #include <string.h>
@@ -567,7 +568,21 @@ static vkshader_t *vk_shader_q(uint64_t key, int stage, int quiet) {
         if (w2) { free(w); w = w2; nw = n2; static int said; if (!said++) VKLOG("shaders: float(select(b, -1, 0)) rewritten as a float select (quirk s2f_mask; shader %016llx: %u)", (unsigned long long)key, sites); } }
     spv_io_locs(w, nw, &s->in_locs, &s->out_locs);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, (size_t)nw * 4, w};
-    VkResult vr = vkCreateShaderModule(V.dev, &ci, NULL, &s->mod); s->spv = w; s->nspv = nw;
+    static int trim = -1;
+    if (trim < 0) { const char *e = getenv("DM_VK_SPV_DCE"); trim = e && atoi(e) == 1; }
+    uint32_t ntrim = nw, *shorter = trim ? spv_trim_dead(w, nw, &ntrim) : NULL;
+    if (shorter) { ci.pCode = shorter; ci.codeSize = (size_t)ntrim * 4; }
+    VkResult vr = vkCreateShaderModule(V.dev, &ci, NULL, &s->mod);
+    if (shorter && vr) {
+        free(shorter);
+        ci.pCode = w; ci.codeSize = (size_t)nw * 4;
+        vr = vkCreateShaderModule(V.dev, &ci, NULL, &s->mod);
+    } else if (shorter) {
+        static unsigned trimmed;
+        if (vk_perf_detail && ++trimmed <= 8) VKLOG("SPIR-V dead code: %u -> %u words", nw, ntrim);
+        free(w); w = shorter; nw = ntrim;
+    }
+    s->spv = w; s->nspv = nw;
     if (vr) { VKLOG("[RED] shader %016llx: vkCreateShaderModule %d", (unsigned long long)key, vr); free(w); free(s); nvn_hm_put(&g_shaders, &hk, (void *)1); pthread_mutex_unlock(&g_sh_mu); return NULL; }
     // descriptor set layout: one entry per binding
     // The game's constant buffers and the driver segment are dynamic uniform buffers: their offset is given when the set is bound, so a set matches any draw's

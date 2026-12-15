@@ -1594,7 +1594,11 @@ static void vk_pools_sync_(VkCommandBuffer cb) {
 struct vksub; static void pools_copy_back(const struct vksub *s);
 
 // ---------------- submission slots ----------------
-#define NSLOT 6
+#define NSLOT 8   // storage ceiling. Still strictly below NFRING, including timing queries.
+static int active_slots = 6, recycle_used;
+static int slot_depth(const char *e) {
+    return e && (e[0] == '7' || e[0] == '8') && !e[1] ? e[0] - '0' : 6;
+}
 #define MAIN_CBS 32   // (allocated as used: DM_VK_PASS_SPLIT cuts inside passes as well)
 // Legacy GPU time: sum of whole submission spans, including any gaps between parts.
 static VkQueryPool g_tsq; uint64_t g_gpu_ns;
@@ -1736,17 +1740,22 @@ static VkFence g_fring[NFRING];
 static pthread_mutex_t g_done_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_done_cv = PTHREAD_COND_INITIALIZER;
 static uint64_t g_done;
 static void slots_init(void) {
+    _Static_assert(NSLOT < NFRING, "a fence must outlive the slot");
+    active_slots = slot_depth(getenv("DM_VK_SLOTS"));
+    const char *reuse = getenv("DM_VK_RECYCLE_USED");
+    recycle_used = reuse && atoi(reuse) == 1;
+    if (vk_perf_detail) VKLOG("submission slots=%d recycle_used=%d", active_slots, recycle_used);
     VkSemaphoreTypeCreateInfo ti = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, NULL, VK_SEMAPHORE_TYPE_TIMELINE, 0};
     VkSemaphoreCreateInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &ti};
     if (V.has_timeline) VKCHK(vkCreateSemaphore(V.dev, &si, NULL, &g_timeline));
     else for (int i = 0; i < NFRING; i++) { VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO}; VKCHK(vkCreateFence(V.dev, &fi, NULL, &g_fring[i])); }
-    VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 2 * NSLOT};
+    VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, 2 * active_slots};
     if (V.props.limits.timestampComputeAndGraphics && vkCreateQueryPool(V.dev, &qi, NULL, &g_tsq)) g_tsq = VK_NULL_HANDLE;
     part_times_init();
     { const char *e = getenv("DM_VK_SUBMIT_STATS"); submit_stats = vk_perf_detail && e && atoi(e); }
-    VkQueryPoolCreateInfo cqi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, NSLOT * CQ};
+    VkQueryPoolCreateInfo cqi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, active_slots * CQ};
     if (!g_tsq || vkCreateQueryPool(V.dev, &cqi, NULL, &g_cq)) g_cq = VK_NULL_HANDLE;
-    { const char *e = getenv("DM_VK_PASS_TIMES"); if (e && atoi(e)) { VkQueryPoolCreateInfo pq = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, NSLOT * PASSQ * 2}; if (vkCreateQueryPool(V.dev, &pq, NULL, &g_pq)) g_pq = VK_NULL_HANDLE; } }
+    { const char *e = getenv("DM_VK_PASS_TIMES"); if (e && atoi(e)) { VkQueryPoolCreateInfo pq = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, NULL, 0, VK_QUERY_TYPE_TIMESTAMP, active_slots * PASSQ * 2}; if (vkCreateQueryPool(V.dev, &pq, NULL, &g_pq)) g_pq = VK_NULL_HANDLE; } }
     { const char *e = getenv("DM_VK_OCCLUSION"); int want = e ? atoi(e) : OQ_DEFAULT;
       const char *pe = getenv("DM_VK_OCCLUSION_PRECISE"); g_oq_precise = V.oq_precise && (!pe || atoi(pe));
       if (want && V.has_hqreset && vkCmdBeginQuery && vkCmdEndQuery && vkResetQueryPool) {
@@ -1755,7 +1764,7 @@ static void slots_init(void) {
               VKLOG("occlusion queries: counted on the GPU (%s; a ring of %d; DM_VK_OCCLUSION=0: the constant)", g_oq_precise ? "precise counts" : "not precise: a nonzero count for any sample", OQ_N); } }
       if (!g_oqpool) { vk_oq_init(0, OQ_N);
           if (want) VKLOG("occlusion queries: %s: every samples-passed report writes the constant", V.has_hqreset ? "no occlusion query pool" : "no hostQueryReset"); } }
-    for (int i = 0; i < NSLOT; i++) {
+    for (int i = 0; i < active_slots; i++) {
         // not TRANSIENT, and reset by command buffer (see slot_recycle)
         VkCommandPoolCreateInfo ci = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, NULL, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, V.qf};
         VKCHK(vkCreateCommandPool(V.dev, &ci, NULL, &g_slot[i].pool));
@@ -1780,7 +1789,11 @@ static void wait_fence(uint64_t f) {
 static int g_prereset = -1;
 static void slot_recycle(vksub_t *s) {   // the GPU has passed this slot's last submission: free what it held, rewind its allocators
     if (g_prereset < 0) { const char *e = getenv("DM_VK_X_NOPRERESET"); g_prereset = !(e && atoi(e)); }
-    if (g_prereset || part_pool || g_pq) mtl_wait(s->fence, ~0ull); else wait_fence(s->fence);
+    // Acquire the completion thread's release. An early GPU signal alone
+    // cannot authorize reuse while queries or CPU readbacks remain pending.
+    if (!recycle_used || vk_fence_done() < s->fence) {
+        if (g_prereset || part_pool || g_pq) mtl_wait(s->fence, ~0ull); else wait_fence(s->fence);
+    }
     if (submit_stats) sub_sample.waited = replay_ns() - sub_sample.start;
     pthread_mutex_lock(&g_df_mu); dfree_t *df = s->df; int ndf = s->ndf; s->df = NULL; s->ndf = s->capdf = 0; pthread_mutex_unlock(&g_df_mu);   // the list taken whole: a game thread may add to it meanwhile
     for (int i = 0; i < ndf; i++) {
@@ -1793,7 +1806,10 @@ static void slot_recycle(vksub_t *s) {   // the GPU has passed this slot's last 
     }
     free(df);
     for (int i = 0; i < s->nblk; i++) s->blk[i].used = 0;
-    for (int i = 0; i < s->ndp; i++) vkResetDescriptorPool(V.dev, s->dp[i], 0);
+    // dp_counted reaches every attempted pool in ascending order. A small
+    // submission need not reset all the pools allocated for an earlier large one.
+    int touched = recycle_used && s->dp_counted + 1 < s->ndp ? s->dp_counted + 1 : s->ndp;
+    for (int i = 0; i < touched; i++) vkResetDescriptorPool(V.dev, s->dp[i], 0);
     s->dp_cur = 0; s->dp_counted = -1;
     // The pool is not reset: each command buffer is reset as it is begun again (the pool allows it). A reset of the transient pool made Adreno's driver free the
     // command memory and map it again as the next submission grew (ioctl, mmap and munmap): in Xenoblade Chronicles 3's battles the submission's start took 21%
@@ -2024,7 +2040,7 @@ static void begin_segment(int continuing) {
     pthread_mutex_lock(&g_sub_lock);
     // the next slot of the ring (g_cur is -1 between submissions, so it cannot say where the ring is: every submission took slot 0 and waited in slot_recycle
     // for the one before to finish on the GPU, which kept the replay of a frame from overlapping the GPU work of the last)
-    static int next; g_cur = next; next = (next + 1) % NSLOT; vksub_t *s = &g_slot[g_cur];
+    static int next; g_cur = next; next = (next + 1) % active_slots; vksub_t *s = &g_slot[g_cur];
     if (vk_perf_detail) vk_dq_replay_scope(1, 0);
     if (submit_stats) submit_begin(continuing);
     slot_recycle(s);
@@ -2162,6 +2178,23 @@ void mtl_sub_fill(uint64_t dst, uint64_t n, uint32_t value) {
 typedef struct { uint64_t lo, hi; VkBuffer sb; VkDeviceSize so; const uint8_t *p; uint8_t *own; } ubd_t;   // p: the bytes for CPU readers (own, or the scratch copy); own: their heap copy, freed with the entry
 enum { UBD_MAX = 512 };
 static ubd_t g_ubd[UBD_MAX]; static int g_nubd; extern int g_ubd_heap; uint64_t g_ubd_gen = 1, g_ubd_landed, g_ubd_shadows, g_ubd_bytes, g_ubd_superseded;
+// A generation without a recorded interval (landing, drop or overrun) is a
+// full invalidation. Only the replay thread produces and consumes this history.
+static struct { uint64_t gen, lo, hi; } ubd_writes[8];
+static int range_memo = -1;
+static void ubd_note(uint64_t lo, uint64_t n) {
+    if (range_memo < 0) { const char *e = getenv("DM_VK_MEMO_RANGES"); range_memo = e && atoi(e) == 1; }
+    if (range_memo && n && n <= UINT64_MAX - lo)
+        ubd_writes[g_ubd_gen % 8] = (typeof(ubd_writes[0])){g_ubd_gen, lo, lo+n};
+}
+int vk_ubd_unchanged(uint64_t gen, uint64_t addr, uint64_t size) {
+    if (range_memo != 1 || !addr || !size || size > UINT64_MAX - addr || gen > g_ubd_gen || g_ubd_gen - gen > 8) return 0;
+    while (gen < g_ubd_gen) {
+        const typeof(ubd_writes[0]) *w = &ubd_writes[++gen % 8];
+        if (w->gen != gen || (addr < w->hi && addr + size > w->lo)) return 0;
+    }
+    return 1;
+}
 void vk_end_pass_land(void);
 void vk_sub_update(uint64_t dst, const void *data, uint64_t n) {
     VkBuffer db, sb; VkDeviceSize dof, so;
@@ -2185,7 +2218,7 @@ void vk_sub_update(uint64_t dst, const void *data, uint64_t n) {
     // few reads). Switched within one run, standing in that game's woods (4,850 draws, Turnip 26.2.3): descriptor sets 7.0 -> 4.7 ms a frame, the replay 12.8 ->
     // 11.3 ms, vk_ubd_read 25-39% -> 6% of the samples. DM_VK_UBD_HEAP=0 (live): none, as before
     uint8_t *own = g_ubd_heap && n <= 4096 ? malloc(n) : NULL; if (own) memcpy(own, data, n);
-    g_ubd[g_nubd++] = (ubd_t){dst, dst + n, sb, so, own ? own : p, own}; g_ubd_gen++;
+    g_ubd[g_nubd++] = (ubd_t){dst, dst + n, sb, so, own ? own : p, own}; g_ubd_gen++; ubd_note(dst, n);
 }
 // the draw bisection (gfx_vk_exec.c draw_allowed): the outcome of this submission
 extern int g_bis_on, g_bis_lo, g_bis_hi, g_bis_trace, g_bis_var; void vk_bisect_reset_count(void);
@@ -3001,7 +3034,11 @@ static void *completion_main(void *a) {
         }
         pthread_mutex_lock(&g_cmu); g_ch = c->next; if (!g_ch) g_ct = NULL; pthread_mutex_unlock(&g_cmu);
         if (g_prereset > 0 && c->rslot >= 0) { vksub_t *s = &g_slot[c->rslot];   // its command buffers reset here (slot_recycle); the slot is not taken before g_done passes this fence
-            if (s->fence == c->fence) { for (int i = 0; i < s->nmain_alloc; i++) vkResetCommandBuffer(s->mains[i], 0); for (int i = 0; i < s->nup_alloc; i++) vkResetCommandBuffer(s->ups[i], 0); } }
+            if (s->fence == c->fence) {
+                int used = recycle_used && c->slot >= 0 && !s->cb_err;
+                for (int i = 0; i < (used ? s->nmain_used : s->nmain_alloc); i++) vkResetCommandBuffer(s->mains[i], 0);
+                for (int i = 0; i < (used ? s->nup_used : s->nup_alloc); i++) vkResetCommandBuffer(s->ups[i], 0);
+            } }
         pthread_mutex_lock(&g_done_mu); if (c->fence > g_done) __atomic_store_n(&g_done, c->fence, __ATOMIC_RELEASE); pthread_cond_broadcast(&g_done_cv); pthread_mutex_unlock(&g_done_mu);
         free(c->ops); free(c);
     }

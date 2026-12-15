@@ -29,4 +29,7 @@ class WriteTexels(unittest.TestCase):
             subprocess.run([*args, str(src), str(DM / 'gfx/tex/nvn_deswizzle.c'),
                             str(DM / 'gfx/nvn/nvn_tex.c'), str(DM / 'third_party/zstd/nx2a_zstd.c'),
                             '-o', str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
+            env = os.environ.copy()
+            env.pop('DM_VK_WT_COMPACT', None)
+            subprocess.run([str(exe)], check=True, env=env)
+            subprocess.run([str(exe)], check=True, env=dict(env, DM_VK_WT_COMPACT='1'))

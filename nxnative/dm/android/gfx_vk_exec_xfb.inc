@@ -785,8 +785,10 @@ static VkPipeline compute_build(vkshader_t *cs, uint64_t um, uint64_t im) {   //
 // bundles. Never hold a cache lock while waiting, compiling or looking up a shader.
 static void compute_warm_selected(void) {
     int made = 0, hits = 0;
-    uint64_t begin = tick();
+    uint64_t begin = tick(), spent = 0;
     for (unsigned i = 0; i < ch_boot.n && made < ch_limit; i++) {
+        // Smaller entries can still fit. A running driver call is never cancelled.
+        if (ch_budget && (spent >= ch_budget || ch_boot.entry[i].ns > ch_budget - spent)) continue;
         for (;;) {
             if (tick() - begin > 60000000000ull) goto done;
             if (!__atomic_load_n(&g_pw_left, __ATOMIC_ACQUIRE)) {
@@ -804,6 +806,7 @@ static void compute_warm_selected(void) {
         if (!cs || (cs->nbind < 64 && ((ck[1] | ck[2]) >> cs->nbind))) continue;
         uint64_t t = tick();
         VkPipeline p = compute_build(cs, ck[1], ck[2]);
+        spent += tick() - t;
         made++;
         if (p == (VkPipeline)1) continue;   // let a real dispatch retry
         pthread_mutex_lock(&g_cpipe_mu);
@@ -815,6 +818,7 @@ static void compute_warm_selected(void) {
               (unsigned long long)ck[0], (unsigned long long)ck[1], (unsigned long long)ck[2], e->ns / 1e6, (tick() - t) / 1e6, raced);
     }
 done:
+    if (ch_budget) VKLOG("compute warm spent=%.2f budget=%.2f ms", spent / 1e6, ch_budget / 1e6);
     VKLOG("compute selective: %d attempts, %d already cached, %u recorded", made, hits, ch_boot.n);
 }
 // Compute pipelines made ahead. One depends only on its shader (and integer-texel variants, rare), and building one costs Adreno 45-105 ms: Super Mario Odyssey's
@@ -826,7 +830,7 @@ static void *compute_warm(void *arg) {
     // A bundle with many compute shaders is left to the replay: Monster Hunter Rise's (4096 or more) held ~550 MB more from the title on, and a Retroid Pocket 5
     // (Adreno 650, 8 GB) ran out of GPU memory loading the first area (vkAllocateMemory -2 at a 4 MB pool). DM_VK_COMPUTE_WARM_MAX (start-up, default 256): the most made ahead
     { const char *e = getenv("DM_VK_COMPUTE_WARM_MAX"); int cap = e ? atoi(e) : 256;
-      if (n > cap && cap > 0 && ch_limit) { compute_warm_selected(); return NULL; }
+      if ((n > cap || ch_budget) && cap > 0 && ch_limit) { compute_warm_selected(); return NULL; }
       if (n > cap) { VKLOG("compute pipelines made ahead: none, the bundle has %d%s compute shaders (more than %d, DM_VK_COMPUTE_WARM_MAX)", n, n == 4096 ? " or more" : "", cap); return NULL; } }
     for (int i = 0; i < n; i++) {
         uint64_t ck[3] = {keys[i], 0, 0};

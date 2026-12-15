@@ -43,6 +43,38 @@ static void prewarm_start(void); static void compute_warm_start(void); static vo
 static uint64_t g_set_epoch = 1;   // the submission the descriptor set cache belongs to (stage_set)
 static int32_t g_pass_bb[4];   // bounding box of the scissors the open pass's draws used (x0 y0 x1 y1)
 static int g_cb_draws;   // draws in the command buffer being recorded (vk_cmd_split after DM_VK_CB_DRAWS draws, 0 = never)
+// The same draw count can leave the GPU waiting or saturate it. Require two
+// complete windows in the same direction. Never let a loading spike set policy.
+typedef struct { uint64_t replay, gpu; unsigned n; int vote; } split_window;
+static int split_direction, g_partial_mrt, g_pack_state;
+static int split_sample(split_window *w, int current, uint64_t replay, uint64_t gpu) {
+    if (!replay || !gpu || replay >= 100000000 || gpu >= 100000000) {
+        *w = (split_window){0}; return 0;
+    }
+    w->replay += replay; w->gpu += gpu;
+    if (++w->n < 24) return current;
+    int next = w->replay * 4 > w->gpu * 5 ? -1 : w->gpu * 4 > w->replay * 5 ? 1 : 0;
+    int confirmed = next == w->vote;
+    *w = (split_window){ .vote = next };
+    return confirmed ? next : current;
+}
+void vk_split_sample(uint64_t replay, uint64_t gpu) {
+    static split_window w;
+    static int enabled = -1;
+    if (enabled < 0) { const char *e = getenv("DM_VK_AUTO_SPLIT"); enabled = e && atoi(e) == 1; }
+    if (!enabled) return;
+    int prev = __atomic_load_n(&split_direction, __ATOMIC_RELAXED);
+    int next = split_sample(&w, prev, replay, gpu);
+    if (prev != next) {
+        __atomic_store_n(&split_direction, next, __ATOMIC_RELAXED);
+        if (vk_perf_detail) VKLOG("adaptive pass split direction=%d", next);
+    }
+}
+static int split_limit(int base, int direction) {
+    if (base < 0 || base > 4096 || !direction) return base;
+    if (direction < 0) return !base ? 128 : base > 64 ? base / 2 : base;
+    return base * 2;
+}
 static int g_psplit, g_psplit_depth, g_psplit_now, g_ord_parts, g_setsplit;   // DM_VK_PASS_SPLIT / _DEPTH (prepare_draw); g_psplit_now: the pass being begun goes on with the one just ended (begin_pass cuts before it);
                                                                     // g_ord_parts: ordinary DM_VK_CB_DRAWS cuts in this submission, kept to the old 15 (MAIN_CBS was 16): the extra parts are for pass splits
 static int g_var_now;   // the bisection's change for the draw being recorded (see g_bis_var)
@@ -227,7 +259,11 @@ static void x_read(void) { cpu_ready_config(); prune_color_config(); { const cha
     g_x_depth_clear_color = (e = getenv("DM_VK_X_DEPTH_CLEAR_COLOR")) && atoi(e);
     g_x_nokeep = (e = getenv("DM_VK_X_NOKEEP")) && atoi(e); g_x_nobc = (e = getenv("DM_VK_X_NOBC")) && atoi(e); g_x_nobcm = (e = getenv("DM_VK_X_NOBC_MASK")) ? (int)strtol(e, NULL, 0) : 0; g_x_noshc = (e = getenv("DM_VK_X_NOSHC")) && atoi(e); g_x_cutany = (e = getenv("DM_VK_X_CUTANY")) && atoi(e); g_x_nogs = (e = getenv("DM_VK_X_NOGS")) && atoi(e); g_spv_alt = (e = getenv("DM_VK_SPV_ALT")) && atoi(e); g_rd_touch = !((e = getenv("DM_VK_RD_TOUCH")) && !atoi(e));
     g_lrz_touch = (e = getenv("DM_VK_LRZ_TOUCH")) ? atoi(e) : vk_quirk(VQ_LRZ_TOUCH); if (g_lrz_touch == 1) g_lrz_touch = LRZ_ALL;   /* 0 none, 1 all, else LRZ_* bits */ g_fdz = !((e = getenv("DM_VK_FDZ")) && !atoi(e)); g_xfb_on = !((e = getenv("DM_VK_XFB")) && !atoi(e));
-    g_psplit = (e = getenv("DM_VK_PASS_SPLIT")) ? atoi(e) : 0; g_setsplit = (e = getenv("DM_VK_SETSPLIT")) && atoi(e); g_x_inflkeep = (e = getenv("DM_VK_UBD_KEEP")) && atoi(e); g_ubd_heap = !((e = getenv("DM_VK_UBD_HEAP")) && !atoi(e)); g_pool_slots = !((e = getenv("DM_VK_POOL_SLOTS")) && !atoi(e)); g_psplit_depth = (e = getenv("DM_VK_PASS_SPLIT_DEPTH")) && atoi(e);
+    g_psplit = split_limit((e = getenv("DM_VK_PASS_SPLIT")) ? atoi(e) : 0,
+                           __atomic_load_n(&split_direction, __ATOMIC_RELAXED));
+    g_partial_mrt = (e = getenv("DM_VK_PRUNE_MRT")) && atoi(e) == 1;
+    g_pack_state = (e = getenv("DM_VK_PACK_STATE")) && atoi(e) == 1;
+    g_setsplit = (e = getenv("DM_VK_SETSPLIT")) && atoi(e); g_x_inflkeep = (e = getenv("DM_VK_UBD_KEEP")) && atoi(e); g_ubd_heap = !((e = getenv("DM_VK_UBD_HEAP")) && !atoi(e)); g_pool_slots = !((e = getenv("DM_VK_POOL_SLOTS")) && !atoi(e)); g_psplit_depth = (e = getenv("DM_VK_PASS_SPLIT_DEPTH")) && atoi(e);
     g_x_rdkeep = (e = getenv("DM_VK_X_RDKEEP")) && atoi(e); g_vbound = !((e = getenv("DM_VK_VBOUND")) && !atoi(e)); g_x_logfs = (e = getenv("DM_VK_LOG_FS")) ? strtoull(e, NULL, 16) : 0; g_x_nflat = 0; if ((e = getenv("DM_VK_X_FLAT_VS"))) for (char *q = (char *)e; *q && g_x_nflat < 8; ) { char *nx; uint64_t v = strtoull(q, &nx, 16); if (nx == q) break; int m = 7; if (*nx == ':') m = (int)strtol(nx + 1, &nx, 10); g_x_flat_mode[g_x_nflat] = m; g_x_flat[g_x_nflat++] = v; q = *nx ? nx + 1 : nx; } g_samp_snap = !((e = getenv("DM_NVN_SAMP_SNAP")) && !atoi(e)); g_lin_back = !((e = getenv("DM_VK_LIN_BACK")) && !atoi(e)); g_async_pipe = !((e = getenv("DM_VK_ASYNC_PIPE")) && !atoi(e)); g_sync_pipe_ns = (e = getenv("DM_VK_SYNC_PIPE_MS")) && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000000ull : 0; g_sync_pipe_span_ns = (e = getenv("DM_VK_SYNC_PIPE_SPAN_MS")) && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000000ull : 0; g_prof_on = (e = getenv("DM_VK_PROF_SLOW")) && atoi(e); { extern volatile int g_vk_samp_log, g_vk_samp_log_boot; static int first = 1;   // the first read sees the start-up value, which mtl_reg_samp (game threads, no setenv there) may have taken already: not armed twice
       if ((e = getenv("DM_VK_SAMP_LOG")) && atoi(e) > 0) { if (!(first && atoi(e) == g_vk_samp_log_boot)) g_vk_samp_log = atoi(e); setenv("DM_VK_SAMP_LOG", "0", 1); } first = 0; } g_x_nosetmemo = (e = getenv("DM_VK_X_NOSETMEMO")) && atoi(e); g_x_setverify = (e = getenv("DM_VK_X_SETVERIFY")) && atoi(e); g_gs_split = (e = getenv("DM_VK_GS_SPLIT")) && atoi(e); g_gs_split_batch = !((e = getenv("DM_VK_GS_SPLIT_BATCH")) && !atoi(e)); g_cross_bridge = (e = getenv("DM_VK_CROSS_BRIDGE")) && atoi(e);
     g_x_nskipvs = 0; for (const char *q = getenv("DM_VK_X_SKIPVS"); q && *q && g_x_nskipvs < 8;) { char *n; uint64_t v = strtoull(q, &n, 16); if (n == q) break; if (v) g_x_skipvs[g_x_nskipvs++] = v; q = *n ? n + 1 : n;  }

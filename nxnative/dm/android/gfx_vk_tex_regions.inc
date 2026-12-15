@@ -195,6 +195,33 @@ static int wt_overlap(const VkBufferImageCopy *a, const VkBufferImageCopy *b) {
            a->imageOffset.x < b->imageOffset.x + (int)b->imageExtent.width && b->imageOffset.x < a->imageOffset.x + (int)a->imageExtent.width &&
            a->imageOffset.y < b->imageOffset.y + (int)b->imageExtent.height && b->imageOffset.y < a->imageOffset.y + (int)a->imageExtent.height;
 }
+// After validating all guest bytes, keep only copies that can contribute to
+// the final image. Partial overlaps retain wave barriers and their original order.
+static int wt_covers(const VkBufferImageCopy *b, const VkBufferImageCopy *a) {
+    return a->imageSubresource.aspectMask == b->imageSubresource.aspectMask &&
+           a->imageSubresource.mipLevel == b->imageSubresource.mipLevel &&
+           a->imageSubresource.baseArrayLayer == b->imageSubresource.baseArrayLayer &&
+           a->imageSubresource.layerCount == b->imageSubresource.layerCount &&
+           a->imageOffset.z == b->imageOffset.z && a->imageExtent.depth == b->imageExtent.depth &&
+           b->imageOffset.x <= a->imageOffset.x && b->imageOffset.y <= a->imageOffset.y &&
+           (int64_t)b->imageOffset.x + b->imageExtent.width >= (int64_t)a->imageOffset.x + a->imageExtent.width &&
+           (int64_t)b->imageOffset.y + b->imageExtent.height >= (int64_t)a->imageOffset.y + a->imageExtent.height;
+}
+uint64_t vk_wt_bytes_saved;
+static void wt_compact(wt_batch *b) {
+    unsigned out = 0;
+    for (unsigned i = 0; i < b->ncopy; ++i) {
+        unsigned j = i+1;
+        while (j < b->ncopy && !wt_covers(&b->copies[j], &b->copies[i])) ++j;
+        if (j < b->ncopy) {
+            if (vk_perf_detail) __atomic_fetch_add(&vk_wt_bytes_saved, b->lengths[i], __ATOMIC_RELAXED);
+            continue;
+        }
+        if (out != i) { b->copies[out] = b->copies[i]; b->lengths[out] = b->lengths[i]; }
+        out++;
+    }
+    b->ncopy = out;
+}
 static int wt_upload(VkCommandBuffer cb, vkimg_t *im, const tex_t *t, uint64_t stamp, size_t *bytes) {
     pthread_mutex_lock(&wt_mu);
     wt_slot *slot = &wt_slots[t->serial % WT_BATCHES];
@@ -216,6 +243,10 @@ static int wt_upload(VkCommandBuffer cb, vkimg_t *im, const tex_t *t, uint64_t s
             size_t index = addr / page - (uintptr_t)t->mem / page;
             pkg_hash_pages(im->pkg_page_hashes + index, addr, b->data + w.data, w.end - w.start, 0);
         }
+    }
+    if (b->ncopy > 1) {
+        const char *e = getenv("DM_VK_WT_COMPACT");
+        if (e && atoi(e) == 1) wt_compact(b);
     }
     size_t total = 0;
     for (unsigned i = 0; i < b->ncopy; i++) total += (b->lengths[i] + 15) & ~(size_t)15;

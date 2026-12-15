@@ -2444,6 +2444,8 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
     vk_init();
     { uint64_t vk_replay_ns(void); double vk_gpu_ms_recent(void);   // what else the frame costs: its replay and its GPU time
       static uint64_t last_exec; uint64_t ex = vk_replay_ns(), rp = ex - last_exec; last_exec = ex; double g = vk_gpu_ms_recent(); int64_t gn = g > 0 ? (int64_t)(g * 1e6) : 0;
+      void vk_split_sample(uint64_t, uint64_t);
+      vk_split_sample(rp, (uint64_t)gn);
       dm_perf_frame_cost((int64_t)rp, gn); }
     dm_perf_frame(period);   // paced to the game's frame period, and its work time reported to ADPF
     uint64_t n = ++g_presents;
@@ -2467,6 +2469,15 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
         VKLOG("replay per frame (last 600): %.0f draws, replay %.2f ms (descriptor sets %.2f, pipeline keys %.2f), queue submit %.2f ms, uniform shadows %.0f KB; GPU busy %.2f ms; texture uploads %.1f (%.2f MB, %.2f ms); descriptor sets reused %llu, new %llu, key arena bypasses %llu (collecting %.2f ms, hashing %.2f, new ones %.2f), kept per stage %.0f a frame (memo differences %llu)",
               nd, (g_vkst.ns_exec - pe) / 6e8, (g_vkst.ns_desc - pd) / 6e8, (g_vkst.ns_pipe - pp) / 6e8, (g_ns_submit - ps) / 6e8, (g_ubd_bytes - pb) / 600.0 / 1024, (g_gpu_ns - pg) / 6e8, (g_pkg_n - pkn) / 600.0, (g_pkg_bytes - pkb) / 600.0 / 1048576, (g_pkg_ns - pkt) / 6e8, (unsigned long long)g_set_hits, (unsigned long long)g_set_new, (unsigned long long)g_set_key_bypass, (g_ns_set_build - psb) / 6e8, (g_ns_set_hash - psh) / 6e8, (g_ns_set_new - psn) / 6e8,
               (g_set_memo - psm) / 600.0, (unsigned long long)g_set_memo_bad);
+        if (vk_perf_detail) {
+            extern uint64_t vk_stencil_saved, vk_vertex_saved, vk_wt_bytes_saved;
+            void dm_hle_wait_report(void);
+            dm_hle_wait_report();
+            VKLOG("saved in last 600: stencil calls=%llu vertex binds=%llu texture bytes=%llu",
+                  (unsigned long long)__atomic_exchange_n(&vk_stencil_saved, 0, __ATOMIC_RELAXED),
+                  (unsigned long long)__atomic_exchange_n(&vk_vertex_saved, 0, __ATOMIC_RELAXED),
+                  (unsigned long long)__atomic_exchange_n(&vk_wt_bytes_saved, 0, __ATOMIC_RELAXED));
+        }
         { extern uint64_t g_prune_passes, g_prune_split_color, g_prune_split_clear, g_prune_split_a2c;
           static uint64_t p, c, cl, a;
           if (g_prune_passes) VKLOG("pruned colour passes (last 600): %.2f pruned, %.2f ended by colour writes, %.2f by clears, %.2f by alpha-to-coverage; totals %llu/%llu/%llu/%llu",

@@ -297,6 +297,18 @@ or device loss ends the run. The ordinary blit skips the black clear and its
 write barrier only when the final rectangle covers the entire composition target,
 including any area reserved for the gamepad.
 
+## Android runtime performance experiments
+
+The [developer controls](DEVELOPMENT_GUIDE.md#runtime-performance-experiments) are opt-in runtime environment entries. They leave title profiles, shader bundles, checkpoint layouts and frame-rate targets unchanged.
+
+- Two-stage Vulkan replay can publish commands in batches. Producers still serialize record copies. The completed cursor covers short batches and a monotonic publication cursor lets either producer drain without acquiring the other producer's lock. A split submission and ring pressure force publication. The consumer advances the read cursor only after executing each call.
+- The submission ring has six active slots by default and at most eight, below the fence ring size. Reuse observes the completion thread's release, including query reads and CPU-visible effects. Resetting just the touched command buffers and descriptor pools preserves the fallback after failed recordings.
+- A per-replay history of eight deferred uniform writes can avoid a constant-buffer recheck for disjoint ranges. A missing generation, rollover outside history, changed binding, pool, epoch or unknown range takes the original path. The existing descriptor verification remains available.
+- The presenter derives a split direction from replay and GPU spans. Replay reads this hint atomically and applies the existing depth and command-buffer limits. Mixed colour passes can omit masked load-only targets, retaining slot zero, aliases, clear and resolve targets. A later write, clear or alpha-to-coverage transition restores the pass. Optional state packing combines adjacent vertex binds and emits only changed stencil faces.
+- Android performance hints can remove intentional pacing time and distinguish CPU and GPU pressure. This never overrides an engine limit or pins a CPU core.
+- The graphics prewarm ranking stores only hashes, times and bounded frequency samples. It orders the in-memory list of already validated full keys. The compute scheduler uses the existing shader and integer-view keys. Both histories share the game, build, GPU and driver identity and the background file writer. Shader dead-code removal runs on the Android module after compatibility fixes. Validated texture updates may discard a fully overwritten region before scratch allocation, preserving guest bytes and all remaining overlaps.
+- Address and condition signals can select a bounded group of waiters under the existing HLE lock. The priority and sequence comparison is unchanged, excess waiters use the original selector, and the snapshot ends before releasing the lock.
+
 ## Descriptor cache hashing
 
 The Android backend's descriptor caches (`gfx_vk_exec_descriptors.inc`) find candidates by hash. Two kinds of path decide reuse differently:

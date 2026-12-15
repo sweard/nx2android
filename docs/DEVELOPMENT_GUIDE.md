@@ -439,6 +439,31 @@ The `sync-scan`, `sync-protect`, `sync-upload` and `sync-baseline` phases report
 
 Eligible transfer-only completion also reuses NVN CPU_UNCACHED baselines. Native cases cover coherent and simulated non-coherent memory, empty/disjoint writes, independent CPU changes, incremental and clean snapshot volume, and fallback-to-eligible transitions. The old exclusion fails these tests. This does not change CPU_UNCACHED merge coverage for uncertain submissions; their baselines are reused too (no full snapshot of the pool at the next sync).
 
+## Runtime performance experiments
+
+These twelve experiments default off. For a normal Android port, put **one** setting from the table in the data pack's `env.txt` and restart the game. Remove it and restart to restore the original path. Use the same APK and game data on both sides. No profile, rendering resolution, game clock or interpolation changes are required.
+
+| Priority | Example setting | Behavior and limits |
+| --- | --- | --- |
+| P0-1 | `DM_VK_DQ_BATCH=8` | With multithread replay enabled, publish groups of 2–64 recorded commands. Drains include partially filled groups. Check the publication count and waits by call site. |
+| P0-2 | `DM_VK_RECYCLE_USED=1` | Recycle completed slots without blocking and reset only touched pools and command buffers. Independently test `DM_VK_SLOTS=7` or `8` against the usual 6. Measure slot waits, input latency and memory separately. |
+| P0-3 | `DM_VK_MEMO_RANGES=1` | Keep a stage's cached constant buffers across disjoint deferred writes. Check disjoint hits and run `DM_VK_X_SETVERIFY=1` in a separate correctness run. |
+| P0-4 | `DM_VK_AUTO_SPLIT=1` | Two consecutive 24-frame windows with a 25% cost difference change the draw threshold. Replay-heavy frames halve a large threshold or start at 128 if unset. GPU-heavy frames double an existing threshold. Missing timings or a 100 ms spike restore the baseline. The existing depth gate still applies. |
+| P0-5 | `DM_VK_PRUNE_MRT=1` | Extend masked-colour pruning to individual unused targets in mixed passes. Requires the existing colour pruning path. Compare pruned passes, forced pass endings and pixels. |
+| P0-6 | `DM_ADPF_ADAPT=1` | Use pacing-adjusted work reports, refresh thread membership sooner under sustained load and direct overload hints to the pressured unit where available. The existing ADPF disable switch takes precedence. |
+| P1-1 | `DM_VK_WARM_RANK=1` | Learn up to 128 slow graphics pipelines (at least 20 ms), sampling every 127th lookup. Reorder the next startup in memory by peak cost weighted by sampled use, up to twice the peak cost. Keep the PPE4 list order on disk. |
+| P1-2 | `DM_VK_COMPUTE_BUDGET_MS=250` | Select historical slow compute keys for both small and large bundles after graphics prewarm and while the async draw queue is idle. Accept 1–5000 ms of driver compilation and default to the top 8 unless `DM_VK_COMPUTE_WARM_TOP` is set. The first run learns keys. An in-progress driver call can exceed the budget. |
+| P1-3 | `DM_VK_SPV_DCE=1` | Drop unreferenced chains of pure arithmetic, conversions and comparisons from the final Android SPIR-V. Keep annotated results and all loads, stores and calls. Retry the original module if creation fails. |
+| P1-4 | `DM_VK_PACK_STATE=1` | Batch adjacent dirty vertex bindings and combine or suppress redundant stencil-face updates. Retain forced vertex rebinding on affected drivers. |
+| P1-5 | `DM_VK_WT_COMPACT=1` | Skip earlier copies completely covered by later writes to the same mip, layer and depth slice in one validated WriteTexels batch. Inspect saved texture bytes. |
+| P1-6 | `DM_HLE_WAIT_BATCH=1` | Select up to 16 waiters in priority and FIFO order in one scan. Check scans, selected candidates and batches over capacity. Compare signal-heavy scenes and check synchronization, timeouts and checkpoint restore. |
+
+The prewarm switches honor `DM_VK_NOPREWARM`. The compute budget also honors `DM_VK_COMPUTE_WARM_MAX=0`. The graphics ranking file is `vk_graphics_<identity>.bin`. Missing or invalid ranking data leaves the normal order intact.
+
+Use `DM_LOG_FPS=1` for diagnostic runs. Pair `DM_VK_SUBMIT_STATS=1` with `DM_VK_PART_TIMES=1` to separate submission and recording waits from GPU spans. Spans can include waits. Avoid adding overlapping times. For timing runs disable tracing and interpolation, keep the same actual viewport, driver, save and input, and alternate baseline and experiment in ABBA order. Separate cold and warm runs. Record native FPS, P95/P99 frame times, skipped draws, memory, thermal state and image correctness. A lower call count alone does not establish higher FPS.
+
+Host checks include `test_runtime_optimizations`, `test_vk_dq`, `test_vk_indirect_compute`, `test_masked_color_attachments`, `test_vk_compute_history` and `test_vk_write_texels`. Put the NDK's `spirv-as` and `spirv-val` on PATH to validate a complete shader before and after optimization. No device performance claim follows from these tests.
+
 ## Pull requests
 
 A pull request needs at least one run on a real Android device by its author, named in its text (device, driver, game and version, commit, what was played, proof). Community testers only confirm a tested result. [CONTRIBUTING.md](../CONTRIBUTING.md) has the full rule; `.github/pull_request_template.md` asks for each item.

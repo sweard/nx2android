@@ -72,6 +72,7 @@ static uint64_t counted_hash(const void *data, size_t size) {
     return dm_xxh64(data, size);
 }
 #define dm_xxh64 counted_hash
+static int vk_perf_detail=1;
 #include "gfx_vk_tex_regions.inc"
 #undef dm_xxh64
 #define __ANDROID__ 1
@@ -147,7 +148,10 @@ static void run_case(nvn_texdesc desc, unsigned lv, unsigned ly, NVNcopyRegion r
     hash_calls = hash_bytes = 0;
     assert(wt_upload(0, &im, &t, im.pkg_stamp, &uploaded));
     assert(hash_calls && hash_bytes < t.L.size);
-    assert(uploaded == 2 * w * h * r.depth && regions == 2 * r.depth && calls >= 2 && barriers >= 2);
+    int count = getenv("DM_VK_WT_COMPACT") ? 1 : 2;
+    assert(vk_wt_bytes_saved == (2-count)*w*h*r.depth);
+    vk_wt_bytes_saved = 0;
+    assert(uploaded == count * w * h * r.depth && regions == count * r.depth && calls >= count && barriers >= 2);
     assert(!memcmp(gpu, expected, len));
     // A different serial over this image sees the updated equality baseline.
     tex_t peer = t; peer.serial += WT_BATCHES + 2;
@@ -186,6 +190,10 @@ static void run_case(nvn_texdesc desc, unsigned lv, unsigned ly, NVNcopyRegion r
 }
 int main(void) {
     check_hash_policy();
+    VkBufferImageCopy a = {.imageExtent={8,8,1}}, b = a;
+    b.imageOffset.x = 1; assert(!wt_covers(&b,&a));
+    a.imageOffset.x = 2; b.imageExtent.width = 9; assert(wt_covers(&b,&a));
+    b.imageSubresource.mipLevel = 1; assert(!wt_covers(&b,&a));
     run_case((nvn_texdesc){.target=1,.format=0x25,.width=512,.height=512,.depth=1,.levels=3}, 1, 0, (NVNcopyRegion){37, 19, 0, 9, 7, 1});
     // Non-block-sized extents at the BC1 mip edge; layer 2 of the array.
     run_case((nvn_texdesc){.target=4,.format=0x42,.width=257,.height=129,.depth=4,.levels=2}, 0, 2, (NVNcopyRegion){240, 120, 0, 17, 9, 1});

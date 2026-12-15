@@ -16,7 +16,8 @@ static void *g_hint = (void *)1;
 static int64_t g_hint_target = 16666667, g_frame_gpu = 6000000;
 static int64_t g_work_start, g_prev_present, g_pace, g_pq, now, observed_work;
 static int increases, reports;
-static int report(void *session, int64_t work) { (void)session; assert(work == 33333333); reports++; return 0; }
+static int64_t g_frame_cost, expected_report=33333333;
+static int report(void *session, int64_t work) { (void)session; assert(work == expected_report); reports++; return 0; }
 static int increase(void *session, bool cpu, bool gpu, const char *reason) {
     (void)session; (void)gpu; (void)reason; assert(cpu); increases++; return 0;
 }
@@ -36,7 +37,7 @@ static int32_t gettid(void) { return 1; }
 static void adapt_frame(int64_t work, int64_t time) { (void)time; observed_work = work; }
 /* PRODUCTION */
 int main(void) {
-    unsetenv("DM_ADAPTIVE_FPS"); unsetenv("DM_FPS_PIN");
+    unsetenv("DM_ADPF_ADAPT"); unsetenv("DM_ADAPTIVE_FPS"); unsetenv("DM_FPS_PIN");
     dm_perf_game_mode(2); game_mode_sync();
     g_prev_present = 1000000000;
     for (int i = 0; i < 60; i++) {
@@ -51,5 +52,11 @@ int main(void) {
     assert(reports == 60);
     // A cap's present-thread wait is pacing. Real uncapped work must still signal load.
     assert(PROFILE_CEILING == 30 ? increases == 0 : increases > 0);
+    adaptive_hints = 1;
+    expected_report = 33333333 - g_pq;
+    now = g_prev_present + 33333333;
+    g_work_start = g_prev_present + g_pq;
+    dm_perf_frame(PROFILE_CEILING == 30 ? 0.033333333 : 0.016666667);
+    assert(reports == 61 && observed_work == expected_report);
     return 0;
 }

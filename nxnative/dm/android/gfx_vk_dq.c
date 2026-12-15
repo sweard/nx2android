@@ -85,11 +85,25 @@ enum { DQ_EXTERNAL, DQ_REPLAY, DQ_SPLIT, DQ_SCOPES };
 static _Thread_local unsigned dq_scope;
 static struct { _Atomic uint64_t waits, ns; } dq_sites[DQ_SCOPES][DQ_SITES];
 void vk_dq_replay_scope(int replay, int split) { dq_scope = !replay ? DQ_EXTERNAL : split ? DQ_SPLIT : DQ_REPLAY; }
+// Producers serialize the copies. Drains must see even a short batch without
+// waiting for the other producer's in-progress copy. Publish the larger cursor
+// when a drain races the next batch. Rec_end's release covers the entire prefix.
+static unsigned dq_batch, dq_pending;
+static _Atomic uint64_t dq_ready, dq_publications;
+static void dq_publish(uint64_t w) {
+    uint64_t old = atomic_load(&g_pub);
+    while (old < w) if (atomic_compare_exchange_weak(&g_pub, &old, w)) {
+        if (vk_perf_detail) atomic_fetch_add_explicit(&dq_publications, 1, memory_order_relaxed);
+        wake();
+        break;
+    }
+}
 static void drain_at(unsigned site) {
     if (!g_on) return;
     // rec_end publishes before returning to either producer. Snapshot all completed
     // calls without waiting for an unrelated command still being copied into the ring.
-    uint64_t w = atomic_load_explicit(&g_pub, memory_order_acquire);
+    uint64_t w = atomic_load_explicit(dq_batch ? &dq_ready : &g_pub, memory_order_acquire);
+    if (dq_batch) dq_publish(w);
     if (atomic_load_explicit(&g_rd, memory_order_acquire) >= w) return;
     atomic_fetch_add_explicit(&g_dq_drains, 1, memory_order_relaxed); wake();
     uint64_t t0 = dq_ns(); int done;
@@ -119,6 +133,7 @@ static void ring_room(uint64_t n) {   // under g_pl: until n more bytes fit; the
     while (g_w + n - g_p.rd_seen > RING) {
         g_p.rd_seen = atomic_load_explicit(&g_rd, memory_order_acquire);
         if (g_w + n - g_p.rd_seen <= RING) break;
+        if (dq_batch) dq_publish(g_w);
         wake(); sched_yield();
     }
 }
@@ -129,7 +144,10 @@ static void *rec_begin(uint32_t op, VkCommandBuffer cb, size_t n) {   // room fo
     size_t off = (size_t)(g_w % RING);
     if (off + need > RING) {   // the rest of the ring is skipped
         ring_room(RING - off);
-        rec_hdr *h = (rec_hdr *)(g_ring + off); h->op = OP_WRAP; h->size = (uint32_t)(RING - off); g_w += RING - off; atomic_store_explicit(&g_pub, g_w, memory_order_release); off = 0;
+        rec_hdr *h = (rec_hdr *)(g_ring + off); h->op = OP_WRAP; h->size = (uint32_t)(RING - off); g_w += RING - off;
+        if (dq_batch) { atomic_store_explicit(&dq_ready, g_w, memory_order_release); dq_publish(g_w); dq_pending = 0; }
+        else atomic_store_explicit(&g_pub, g_w, memory_order_release);
+        off = 0;
     }
     ring_room(need);
     rec_hdr *h = (rec_hdr *)(g_ring + off); h->op = op; h->size = (uint32_t)need; h->cb = cb;
@@ -137,6 +155,15 @@ static void *rec_begin(uint32_t op, VkCommandBuffer cb, size_t n) {   // room fo
 }
 static void rec_end(void *payload) {
     rec_hdr *h = (rec_hdr *)payload - 1; g_w += h->size; g_dq_recs++;
+    if (dq_batch) {
+        atomic_store_explicit(&dq_ready, g_w, memory_order_release);
+        int publish = ++dq_pending >= dq_batch || h->op == OP_PART;
+        uint64_t end = g_w;
+        if (publish) dq_pending = 0;
+        pthread_spin_unlock(&g_pl);
+        if (publish) dq_publish(end);
+        return;
+    }
     atomic_store(&g_pub, g_w);   // (seq_cst, against the recorder's sleep flag: either it sees this record or this sees it asleep)
     pthread_spin_unlock(&g_pl);
     wake();
@@ -466,6 +493,9 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
 #define DQ_SWAP(f) r_##f = f; if (r_##f) f = w_##f;
     DQ_CMDS(DQ_SWAP) DQ_SYNC(DQ_SWAP)
     { const char *sp = getenv("DM_VK_DQ_SPIN"); g_spin = sp && atoi(sp) > 0; if (g_spin) VKLOG("DM_VK_DQ_SPIN=1: the replay queue waits in sched_yield loops (as before)"); }
+    const char *batch = getenv("DM_VK_DQ_BATCH");
+    int n = batch ? atoi(batch) : 0;
+    if (n >= 2 && n <= 64) dq_batch = (unsigned)n;
     const char *parts_env = getenv("DM_VK_DQ_PARTS");
     vk_dq_async_parts = parts_env && atoi(parts_env) && r_vkQueueSubmit && r_vkBeginCommandBuffer && r_vkEndCommandBuffer;
     if (vk_dq_async_parts) VKLOG("experimental recorder early submits enabled");
@@ -485,6 +515,7 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
 void vk_dq_report(void) {
     if (!g_on) return;
     if (vk_perf_detail) {
+        if (dq_batch) VKLOG("queue batch=%u publications=%llu", dq_batch, (unsigned long long)atomic_exchange(&dq_publications, 0));
         static const char *const scope[] = {"external", "replay", "split"};
         static const char *const site[] = {"begin", "end", "allocate", "reset", "submit", "present", "queue_idle", "device_idle", "other"};
         for (int i = 0; i < DQ_SCOPES; i++) for (int j = 0; j < DQ_SITES; j++) {

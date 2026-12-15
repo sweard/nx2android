@@ -42,7 +42,7 @@ static struct { image *im; } P_att[8];
 static VkRenderingAttachmentInfo P_ca[8];
 static VkImageView P_alias_views[8];
 static uint8_t P_alias[8];
-static int g_x_prune_color = 1, g_sub_pass = 3, history, ends, logs;
+static int g_partial_mrt, g_x_prune_color = 1, g_sub_pass = 3, history, ends, logs;
 static char last_log[256];
 static const char *setting;
 static char *read_setting(const char *key) {
@@ -120,6 +120,14 @@ int main(void) {
     // Dropping a pending pass (e.g. a failed commit) is not an early native split.
     setup(4,0); prune_masked_color(); pruned_color_end(&g_prune_split_clear);
     assert(ends==1 && !g_prune_split_clear);
+    setup(4,0); g_partial_mrt=1; S.chmask.mask=0xf0f;
+    prune_masked_color(); assert(g_pruned_color==10 && P_ca[0].imageView && P_ca[2].imageView);
+    S.pass_open=1; bind_chmask(15); assert(!ends);
+    bind_chmask(0x10); assert(ends==1 && !g_pruned_color);
+    setup(3,0); P_att[1].im=P_att[0].im; S.chmask.mask=1;
+    prune_masked_color(); assert(g_pruned_color==4);
+    setup(3,0); P_ca[1].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR; S.chmask.mask=1;
+    prune_masked_color(); assert(!g_pruned_color);
     return 0;
 }
 '''

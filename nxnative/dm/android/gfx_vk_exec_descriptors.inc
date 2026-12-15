@@ -417,6 +417,23 @@ static int sparse_sbuf_desc(uint64_t a, uint64_t n, VkDescriptorBufferInfo *bi) 
 }
 static uint64_t g_verify_n, g_verify_slot_bad, g_verify_bad;   // DM_VK_X_SETVERIFY checks: made, slot descriptors differing, anything differing
 static uint64_t g_verify_dofs[8];   // DM_VK_X_SETVERIFY: dynamic offsets that differ from the memo's, by binding kind (1 constant buffer, 3 driver segment)
+int vk_ubd_unchanged(uint64_t gen, uint64_t addr, uint64_t size);
+static uint64_t memo_ranges_kept;
+static void memo_ranges_refresh(int st, vkshader_t *s) {
+    set_memo_t *m = g_smemo[st];
+    if (m->s != s || m->epoch != g_set_epoch || m->ubo != g_ubo_gen[st] || m->ubd == g_ubd_gen || !m->ncb) return;
+    for (int c = 0; c < m->ncb; c++) {
+        int reg = s->b[m->ci[c]].reg;
+        if (reg < 0 || reg >= 16) return;
+        const p_bind_buf *u = &S.ubo[st][reg];
+        if (!vk_ubd_unchanged(m->ubd, u->addr, u->size ? u->size : 65536)) return;
+    }
+    m->ubd = g_ubd_gen;
+    if (vk_perf_detail) {
+        memo_ranges_kept++;
+        if (!(memo_ranges_kept & (memo_ranges_kept-1))) VKLOG("memo disjoint hits=%llu", (unsigned long long)memo_ranges_kept);
+    }
+}
 static int set_memo_get(int st, vkshader_t *s, uint32_t *dofs, const VkDescriptorBufferInfo *cbd) {   // cbd: the stage's constant buffer descriptors by binding (stage_set), or NULL
     set_memo_t *m = g_smemo[st];
     if (m->s != s) { g_memo_why[1]++; return 0; }
@@ -537,7 +554,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
     // the constant buffer descriptors now, unless the last set holds without looking at them (nothing moved since)
     VkDescriptorBufferInfo cbd[CBD_MAX]; int have_cbd = 0;
     uint64_t memo_start = memo && vk_perf_detail ? tick() : 0;
-    if (memo) { const set_memo_t *m0 = g_smemo[st]; if (!(m0->s == s && m0->ubo == g_ubo_gen[st] && m0->ubd == g_ubd_gen)) { cbd_fill(st, s, cbd); have_cbd = 1; } }
+    if (memo) { memo_ranges_refresh(st, s); const set_memo_t *m0 = g_smemo[st]; if (!(m0->s == s && m0->ubo == g_ubo_gen[st] && m0->ubd == g_ubd_gen)) { cbd_fill(st, s, cbd); have_cbd = 1; } }
     int got = memo && set_memo_get(st, s, dofs, have_cbd ? cbd : NULL); uint64_t cbs = 0; int have_cbs = 0;
     if (!got && memo) { if (!have_cbd) { cbd_fill(st, s, cbd); have_cbd = 1; }
         cbs = cb_sig(s, cbd); have_cbs = 1; if (rmemo_take(st, s, dofs, cbs, cbd)) { got = 1; g_rmemo_hit++; } }

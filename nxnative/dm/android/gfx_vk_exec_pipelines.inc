@@ -46,7 +46,8 @@ static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshade
 static void pipe_record(const pkey *k);
 // DM_VK_PIPE_TIMES=1: correlate launch-specific queue, driver and critical-draw
 // waits by full key hash. Timing never participates in cache identity.
-static int pipe_times;
+static int pipe_times, gh_on;
+static void gh_note(const pkey *k, uint64_t ns);
 static _Thread_local const char *pipe_worker;
 static void pipe_time(const pkey *key, const char *event, uint64_t start, uint64_t end) {
     VKLOG("pipeline time key=%016llx event=%s start_ns=%llu elapsed_ns=%llu",
@@ -156,6 +157,8 @@ static VkPipeline pipe_result(VkPipeline p) {
     return VK_NULL_HANDLE;
 }
 static VkPipeline graphics_pipeline(const pkey *k, VkPipelineLayout layout) {
+    static unsigned gh_draw;
+    if (gh_on && !(++gh_draw % 127)) gh_note(k, 0);
     if (g_last_p && !memcmp(k, &g_last_k, sizeof *k)) return pipe_result(g_last_p);
     // The pipelines of the last few hundred keys, in front of the locked map: where materials alternate the one-entry memo above misses most draws, and each miss
     // took the mutex and the map's hash of the whole key (Donkey Kong Bananza's hub on an Odin 3: nvn_hm_get 2.6 % of the replay thread). One slot a hash of a few
@@ -221,17 +224,21 @@ static FILE *g_prec;
 enum { PREC_Q = 64 };
 static pkey g_precq[PREC_Q]; static int g_precq_n, g_precw_on; static pthread_mutex_t g_precq_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_precq_cv = PTHREAD_COND_INITIALIZER;
 #include "gfx_vk_compute_history.inc"
+#include "gfx_vk_graphics_history.inc"
 static void *pipe_record_thread(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk pipe record"); static pkey b[PREC_Q];
     for (;;) {
         ch_record history;
+        gh_record graphics;
         pthread_mutex_lock(&g_precq_mu);
-        while (!g_precq_n && !ch_dirty) pthread_cond_wait(&g_precq_cv, &g_precq_mu);
-        int save = ch_dirty;
+        while (!g_precq_n && !ch_dirty && !gh_dirty) pthread_cond_wait(&g_precq_cv, &g_precq_mu);
+        int save = ch_dirty, save_graphics = gh_dirty;
+        if (save_graphics) { graphics = gh_live; gh_dirty = 0; }
         if (save) { history = ch_live; ch_dirty = 0; }
         int n = g_precq_n; memcpy(b, g_precq, sizeof *b * (size_t)n); g_precq_n = 0; pthread_mutex_unlock(&g_precq_mu);
         if (n) { fwrite(b, sizeof *b, (size_t)n, g_prec); fflush(g_prec); }
         if (save) ch_save(&history);
+        if (save_graphics) gh_save(&graphics);
     }
     return NULL;
 }
@@ -327,6 +334,7 @@ static void prewarm_start(void) {
     if (bad || sbad) LOG("[RED] [vk] prewarm: left out %zu of the device's records and %zu of the starter list's: their counts do not decode sanely (a damaged file or another host's)", bad, sbad);
     // rewrite the file with the distinct records (dropping a torn last record, duplicates and the keys left out), then append to it
     g_prec = fopen(path, "wb"); if (g_prec) { fwrite(hdr, sizeof hdr, 1, g_prec); if (g_pw_n) fwrite(g_pw, sizeof(pkey), g_pw_n, g_prec); fflush(g_prec); }
+    gh_init(root, g_pw, g_pw_n);
     if (!g_pw_n || getenv("DM_VK_NOPREWARM")) { VKLOG("prewarm: %zu pipelines recorded%s", g_pw_n, g_pw_n ? ", off (DM_VK_NOPREWARM)" : ""); return; }
     // DM_VK_PREWARM_WAIT=<s>: the first frame waits up to s seconds while every core builds the records (a few seconds once the driver's pipeline cache holds them:
     // Pokemon Sword's 139 took 42 ms), so places met before draw whole from the start; past s the rest goes on in the background as without it
@@ -506,9 +514,10 @@ static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshade
     if (!prp && !V.has_dynrender) { build_end(bs); return (VkPipeline)1; }   // no compatible render pass and no dynamic rendering: no valid pipeline (pass_commit skips such passes)
     VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, prp ? NULL : &rci, 0, ns, ss, &vi, &ia, NULL, &vs, &rs, &ms, &ds, &cb, &dy, layout, prp, 0, VK_NULL_HANDLE, -1};
     if (bs >= 0) g_build[bs].phase = 2;
-    uint64_t begin_ns = pipe_times ? tick() : 0;
+    uint64_t begin_ns = pipe_times || gh_on ? tick() : 0;
     VkResult r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &p);
     if (pipe_times) pipe_time(k, r ? "failed" : pipe_worker ? pipe_worker : "sync", begin_ns, tick());
+    if (gh_on && !r) gh_note(k, tick() - begin_ns);
     vk_pipeline_cache_changed();
     build_end(bs);
     static uint64_t n; uint64_t c = __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED);
