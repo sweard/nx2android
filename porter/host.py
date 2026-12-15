@@ -195,6 +195,21 @@ def checkpoint_build(adb, package, src, requested):
     return True
 
 
+def materialize_host_profile(g, recipe, root, name, main, env_text):
+    """Keep the archived layout when an installed pack has since enabled reviewed engine rates."""
+    from porter import export_presets
+    omitted = recipe.get('omit_tables', [])
+    # Android applies env.txt in order. The last assignment wins.
+    review = next((line.rstrip().partition('=')[2] for line in reversed(env_text.splitlines())
+                   if line.startswith('DM_FPS_REVIEW=')), None)
+    if 'fps_locks.tsv' in omitted and review == '1':
+        rates = android_profile.fps_reviews(g).get(main)
+        if main != recipe['modules']['main']['build'] or not rates or rates.method != 'locks':
+            raise BuildError(f'{g.id}: no matching FPS lock table for main Build ID {main!r}')
+        recipe = {**recipe, 'omit_tables': [table for table in omitted if table != 'fps_locks.tsv']}
+    return export_presets.materialize(g, recipe, root, name)
+
+
 def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None):
     """package's libdmhost.so built again from this checkout and installed. → {'package', 'title_id', 'debug', 'host', 'field_checkpoint'}"""
     files = datapack.files_folder(package)
@@ -225,14 +240,15 @@ def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None):
     if not ndk: raise BuildError('no Android NDK found: python -m porter tools --download')
     with tempfile.TemporaryDirectory(prefix='nx2a_host_') as t:
         build_env = clean_env()
-        if recipe:
-            pdir = Path(t) / 'profile'
-            export_presets.materialize(game.Game(DM / 'games' / title_id), recipe, pdir, preset['name'])
-            build_env.update(DM_GAMES_DIR=str(pdir), DM_GAMES_FIRST='1')
-        src, out = Path(t) / 'installed.apk', Path(t) / 'host.apk'
         fixups = adb.read_text(f'{files}/mods/main.fixups.tsv')
         match = re.search(r'^# BUILD_ID\s+([0-9a-f]{32})\s*$', fixups, re.MULTILINE)
         main = match[1] if match else ''
+        if recipe:
+            pdir = Path(t) / 'profile'
+            env_text = adb.read_text(f'{files}/env.txt') if 'fps_locks.tsv' in recipe.get('omit_tables', []) else ''
+            materialize_host_profile(game.Game(DM / 'games' / title_id), recipe, pdir, preset['name'], main, env_text)
+            build_env.update(DM_GAMES_DIR=str(pdir), DM_GAMES_FIRST='1')
+        src, out = Path(t) / 'installed.apk', Path(t) / 'host.apk'
         adb.run('pull', installed_apk(adb, package), src, timeout=600)
         enabled = checkpoint_build(adb, package, src, field_checkpoint)
         registered = main in android_profile.checkpoint_builds(title_id)

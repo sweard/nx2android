@@ -52,6 +52,39 @@ class ExportPresets(unittest.TestCase):
                     with self.assertRaisesRegex(BuildError, 'preset changed'):
                         host.check_profile('org.example.test', manifest, g.id)
 
+    def test_digimon_receipts_before_android_notes_still_select_their_own_recipe(self):
+        g = game.load('010062E01FE0C000')
+        receipts = {'x9u': 'd9b911c6e247835324c063fddf37a397587ec8fd7c5d9b362fe44a8f0dd215ae',
+                    'x9u-sdk-cuts': 'bb223b9f5030db15226deeb01d42a709e7bf83f1d8014c7ee852fdd1e9109b77'}
+        for name, digest in receipts.items():
+            manifest = {'version': exports.load(g, name)['version'],
+                        'profile_h': hashlib.sha256(host.profile_header(g.id, name)).hexdigest(),
+                        'export_preset': {'name': name, 'sha256': digest}}
+            host.check_profile('org.example.test', manifest, g.id)
+            manifest['export_preset']['sha256'] = next(v for k, v in receipts.items() if k != name)
+            with self.assertRaisesRegex(BuildError, 'preset changed'):
+                host.check_profile('org.example.test', manifest, g.id)
+
+    def test_host_restores_only_the_enabled_builds_fps_table(self):
+        for title in ('0100505021440000', '0100A3501946E000'):
+            g = game.load(title)
+            recipe = exports.load(g, 'x9u')
+            main = recipe['modules']['main']['build']
+            digest = exports.digest(recipe)
+            with self.subTest(title=title), tempfile.TemporaryDirectory() as tmp:
+                archived = exports.materialize(g, recipe, tmp, 'x9u')
+                original = game.header(archived).encode()
+                self.assertNotIn(main, android_profile.fps_reviews(archived))
+                off = host.materialize_host_profile(g, recipe, tmp, 'x9u', main, 'DM_FPS_REVIEW=1\nDM_FPS_REVIEW=0\n')
+                self.assertEqual(game.header(off).encode(), original)
+                enabled = host.materialize_host_profile(g, recipe, tmp, 'x9u', main, 'DM_FPS_REVIEW=0\nDM_FPS_REVIEW=1\r\n')
+                self.assertEqual(android_profile.fps_reviews(enabled)[main].rates, (30, 40, 45, 60))
+                self.assertEqual(host.without_moved(game.header(enabled).encode()), original)
+                self.assertFalse((enabled.dir / 'ue_malloc.tsv').exists())
+                self.assertEqual(exports.digest(recipe), digest)
+                with self.assertRaisesRegex(BuildError, 'Build ID'):
+                    host.materialize_host_profile(g, recipe, tmp, 'x9u', '0' * 32, 'DM_FPS_REVIEW=1')
+
     def test_memory_and_runtime_env_are_not_inherited_from_other_exports(self):
         g = game.load('010062E01FE0C000')
         r = exports.load(g, 'x9u')

@@ -121,7 +121,10 @@ tables can request regeneration from its pinned update. This is distinct from
 verifying the shader bundle currently installed on a phone.
 
 The new data pack records the preset name and digest. `porter host` requires the
-same recipe and generated header before updating such a pack; old packs without
+same recipe and generated header before updating such a pack. If the installed
+pack already sets `DM_FPS_REVIEW=1` and its recipe omits `fps_locks.tsv`, the
+host rebuild includes the pinned lock table for the exact main Build ID. Other
+omissions and the archived export itself stay unchanged. Old packs without
 a preset receipt retain the existing strict checks. Archiving a recipe does not
 retroactively certify an old header hash. The archived `pack_profile_h` is
 provenance, not an update bypass. Presets neither import nor replace player
