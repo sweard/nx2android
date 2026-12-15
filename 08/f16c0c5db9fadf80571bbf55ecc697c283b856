@@ -1,0 +1,33 @@
+tests/test_export_presets.py
+  s_e2654036b71187::t_3507de9cb46780 55-87
+docs/DEVELOPMENT_GUIDE.md
+  s_de4f2e00809c00::t_f4035761345180 124-127
+nxnative/dm/games/010062E01FE0C000/export_presets.json
+  s_de4f2e00809c00::t_f4035761345180 147-152
+porter/host.py
+  s_de4f2e00809c00::t_f4035761345180 198-212,243-245,248-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "08f16c0c5db9fadf80571bbf55ecc697c283b856",
+  "prompts": {},
+  "sessions": {
+    "s_de4f2e00809c00": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a277c9-0ff7-7c93-8fc6-f78c1a2b577b",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_e2654036b71187": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c9-0ff7-7c93-8fc6-f78c1a2b577b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
