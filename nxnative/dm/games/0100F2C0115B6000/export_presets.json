@@ -107,7 +107,11 @@
           "obs": []
         }
       },
-      "game": {},
+      "game": {
+        "mem_reserve": "0x140000000",
+        "mem_alias": "0x98000000",
+        "sys_resource": []
+      },
       "android": {
         "package": "org.nx2a.zeldatearsofthekingdom",
         "env": [
@@ -150,7 +154,7 @@
         "scope": "Installed export metadata and previous release deployment; player settings, saves and checkpoints excluded."
       },
       "profile_sources": {
-        "game.tsv": "42a9d813f48623f0850716aceb7e009b907d77b995fd132cb737b5ee7e7084a6",
+        "game.tsv": "bef002880490db13e5ef4172c3ecb1e2cf94657cc5f8820912653996291d4cd7",
         "android.tsv": "421e75b1cd4c10a78eb191def358a71e8b1c18c8cf444dd2ffe75112b57acd54",
         "fps_locks.tsv": null,
         "ue_malloc.tsv": null,
@@ -163,6 +167,7 @@
     "d2291b904a109273c71de2155ccbd53bed25f986281107afef49739fc7c98384": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
     "e11fa44a0951ca6d0046dc5debec44fbfdc87258f3c44e167dea32868a376b51": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
     "b5eff80ddda890f9c82445fef77953c15001a6a80417ef97ab8d3f408741e5e5": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
-    "b266a669a73f02e73f5506edb5593f351e58b4b325f313cdcbd9a5ec622f3c6e": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb"
+    "b266a669a73f02e73f5506edb5593f351e58b4b325f313cdcbd9a5ec622f3c6e": "0f68ddb8e2c81ca3d9b38a7f95d92a768db7ee8be3d2b1330ebbaff194fccedb",
+    "e06a8a68dea9214c1eefb6d456abe722e795beb2219fd57ea4baf3d80e98394a": "e91e8161d16f2d2b9648b284ceb16a4952458b6b7384ab8613eaa845006a52a4"
   }
 }

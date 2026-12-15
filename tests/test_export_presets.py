@@ -28,6 +28,10 @@ class ExportPresets(unittest.TestCase):
                     one = exports.materialize(g, recipe, a, name)
                     two = exports.materialize(g, recipe, b, name)
                     enabled = g.id == '0100F2C0115B6000' and name == 'x9u'
+                    if enabled:
+                        self.assertEqual((one.int('mem_reserve'), one.int('mem_alias')), (0x140000000, 0x98000000))
+                        self.assertFalse(one.values('sys_resource'))
+                        self.assertNotEqual(one.int('mem_alias'), g.int('mem_alias'))
                     base = android_profile.header(android_profile.AndroidProfile(g))
                     exported = android_profile.header(android_profile.AndroidProfile(one))
                     for flag in ('DM_ANDROID_NO_LIMIT_DISABLES_HOLD', 'DM_ANDROID_NO_LIMIT_STARTUP_REFRESH'):
