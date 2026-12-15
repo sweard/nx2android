@@ -6,6 +6,8 @@
 
 ## Frame rate
 
+On a normal port, `--fps60` checks the [1.1.2 Warehouse file](https://github.com/masagrator/FPSLocker-Warehouse/blob/v4/SaltySD/plugins/FPSLocker/patches/01003E601E324000/A6BD61CFB142E663.yaml) for the exact main build. It sets the engine cap, VSync and dynamic resolution budget for 30, 40, 45 or 60 FPS. With 2× interpolation the corresponding output targets are 60, 80, 90 and 120 FPS. These choices await device validation.
+
 The archived export keeps the guest frame limit (`fps_target 0`). No new FPS or allocator patch is enabled.
 
 ## Tested devices

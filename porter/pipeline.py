@@ -1119,7 +1119,7 @@ class Port:
             self.fps_env = ['DM_FPS_CEILING=0']; PROG.end('the game profile\'s 30 fps ceiling lifted (fps_ceiling)'); return
         review = None
         main = self.game / 'ExeFS/main'
-        if (self.g.dir / 'fps_modes.tsv').is_file():
+        if any((self.g.dir / name).is_file() for name in ('fps_modes.tsv', 'fps_locks.tsv')):
             bid = nsp.build_id(main)
             review = android_profile.fps_reviews(self.g).get(bid)
             if not review:
@@ -1127,7 +1127,9 @@ class Port:
                 return
             if review.method != 'warehouse':
                 self.fps_env = ['DM_FPS_TARGET=60', 'DM_FPS_REVIEW=1']
-                PROG.end('using the reviewed game clock')
+                if review.method in ('locks', 'interval'):
+                    self.fps_env += ['DM_PRESENT_INTERVAL=display', 'DM_FPS_PIN=0']
+                PROG.end(f'{review.method} engine rates {", ".join(map(str, review.rates))} fps')
                 return
         elif self.g.get('fps_target', '0') != '0':
             self.fps_env = ['DM_FPS_TARGET=60']; PROG.end('the game profile\'s own frame-rate cap (fps_target), at 60'); return

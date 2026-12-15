@@ -58,8 +58,9 @@ static struct { char what[32]; uint8_t type, ncopy, ctype, cop; imp_chain a, c; 
 static int g_nimp, g_imp_mask;
 static uint8_t *g_imp_aux;
 #ifdef __ANDROID__
-static _Atomic int g_review_mask;
+static _Atomic int g_review_mask, g_interval_clock;
 int dm_fps_review_mask(void) { return atomic_load(&g_review_mask); }
+int dm_fps_interval_clock(void) { return atomic_load(&g_interval_clock); }
 #endif
 static int imp_type(const char *s) { for (int t = 0; t < T_N; t++) if (!strcmp(s, k_tname[t])) return t; return -1; }
 static int imp_chain_parse(char *s, imp_chain *c) {   // "0x7a642d8" or "0x1ba1a90,0x80,-0x4"
@@ -197,14 +198,51 @@ static void imp_tick(uint8_t *base, int target) {
 }
 
 #ifdef __ANDROID__
+// Some fixed-step engines keep one integer interval per render mode and a
+// matching float for animation. The registered cuts initialize both tables to
+// one. Check both in full before selecting the two columns for a 60 Hz clock.
+static int interval_plan(module_t *m, uint32_t ticks, uint32_t steps, uint32_t count, int mask) {
+    const uint32_t offsets[] = {ticks, steps};
+    if (!count || count > IMP_COPIES || mask != ((1 << fps_rate_index(30)) | (1 << fps_rate_index(60)))) return 0;
+    size_t bytes = count * sizeof(uint32_t), rx = (m->text_end + 0x3fff) & ~(size_t)0x3fff;
+    if ((ticks < steps ? steps - ticks : ticks - steps) < bytes) return 0;
+    for (int f = 0; f < 2; ++f) {
+        uint32_t off = offsets[f], original[IMP_COPIES];
+        if (off % 4 || off < rx || off > m->key_page_off || bytes > m->key_page_off - off ||
+            !rd((uintptr_t)(m->base + off), original, bytes)) return 0;
+        for (uint32_t c = 0; c < count; ++c)
+            if (original[c] != (f ? 0x3f800000u : 1u)) return 0;
+    }
+    for (int f = 0; f < 2; ++f) {
+        typeof(g_imp[0]) *r = &g_imp[f];
+        memset(r, 0, sizeof *r);
+        snprintf(r->what, sizeof r->what, "%s", f ? "animation step" : "render interval");
+        r->type = f ? T_F32 : T_I32;
+        r->ncopy = (uint8_t)count;
+        r->a.n = 1;
+        r->a.off[0] = offsets[f];
+        for (uint32_t c = 0; c < count; ++c) {
+            r->v[fps_rate_index(30)][c] = f ? 0x40000000u : 2u;
+            r->v[fps_rate_index(60)][c] = f ? 0x3f800000u : 1u;
+        }
+    }
+    g_nimp = 2;
+    g_imp_mask = mask;
+    return 1;
+}
+
 // Initialize auxiliary values before any guest instruction can reference them.
 void dm_fps_review_init(void) {
-    enum { FPS_FIXED, FPS_ELAPSED, FPS_WAREHOUSE };
-    static const struct { const char *id; int method, mask, rows, variables; } reviews[] = {
+    enum { FPS_FIXED, FPS_ELAPSED, FPS_WAREHOUSE, FPS_LOCKS, FPS_INTERVAL };
+    static const struct {
+        const char *id;
+        int method, mask, rows, variables;
+        uint32_t ticks, steps, count;
+    } reviews[] = {
 #ifdef DM_ANDROID_FPS_REVIEWS
         DM_ANDROID_FPS_REVIEWS,
 #endif
-        {NULL, 0, 0, 0, 0}
+        {0}
     };
     const char *enable = getenv("DM_FPS_REVIEW");
     for (int i = 0; i < g_nmod; i++) {
@@ -215,12 +253,25 @@ void dm_fps_review_init(void) {
             int mask = reviews[k].mask;
             if (!!reviews[k].variables != !!m->fps_aux_off || dm_pacing_target(NULL) != 60 ||
                 (reviews[k].method == FPS_ELAPSED && !m->fps_state_off)) break;
-            if (reviews[k].method == FPS_WAREHOUSE) {
+            int interval_clock = 0;
+            if (reviews[k].method == FPS_LOCKS) {
+                int matched = 0;
+                for (int j = 0; j < NLOCKS; ++j) if (!strcmp(m->build_id, k_locks[j].build)) {
+                    matched++;
+                    if (k_locks[j].kind == VSYNCS_I32) interval_clock = 1;
+                }
+                if (!matched || matched != reviews[k].rows) break;
+            } else if (reviews[k].method == FPS_INTERVAL) {
+                if (!interval_plan(m, reviews[k].ticks, reviews[k].steps, reviews[k].count, mask)) break;
+                interval_clock = 1;
+            } else if (reviews[k].method == FPS_WAREHOUSE) {
                 if (!imp_load(m->build_id, mask, reviews[k].rows, reviews[k].variables,
                               m->fps_aux_off ? m->base + m->fps_aux_off : NULL,
                               m->key_page_off, m->text_end)) break;
             }
+            atomic_store(&g_interval_clock, interval_clock);
             atomic_store(&g_review_mask, mask);
+            if (reviews[k].method == FPS_INTERVAL) imp_tick(m->base, dm_engine_rate());
             if (m->fps_aux_off) {
                 int slot = fps_rate_index(dm_engine_rate());
                 for (int v = 0; v < reviews[k].variables; ++v)
@@ -253,7 +304,7 @@ void dm_fps_lock_tick(void) {
         target = t; state = 0;
     }
 #ifdef __ANDROID__
-    if (g_imp_mask) target = dm_engine_rate();
+    if (dm_fps_review_mask()) target = dm_engine_rate();
 #endif
     if (g_nimp) { imp_tick(base, target); return; }
     for (int r = 0; r < nrow; r++) {
@@ -269,7 +320,8 @@ void dm_fps_lock_tick(void) {
                 snprintf(was, sizeof was, ms ? "%.3f ms" : "%g", ms ? f * (float)ms : f);
             } else {
                 int fps = k_locks[k].kind == FPS_I32;
-                want = fps ? (uint32_t)target : 60 / (uint32_t)target;
+                // 40 and 45 use the independent limiter with a single vsync.
+                want = fps ? (uint32_t)target : target == 30 ? 2u : 1u;
                 if (cur == want || cur < (fps ? 10u : 1u) || cur > (fps ? 120u : 4u)) continue;
                 snprintf(was, sizeof was, "%u", cur);
             }

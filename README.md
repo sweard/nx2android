@@ -116,14 +116,23 @@ Select **Game → Frame generation → LSFG 2×** after importing a compatible D
 
 For experimental per-build engine limits, make a fresh port with **60 fps / per-build FPS options** (`--fps60`) and install its APK and data together. Use a normal port for this option. Archived export presets keep their original settings. Choose **Game → FPS limit** after starting the game.
 
+All nine [X9U game versions](docs/X9U_EXPORT_ARCHIVE.md) have per-build controls on normal ports. When more than one update is available, use the version shown below.
+
 | Game and update | Engine FPS with frame generation off | 2× output targets |
 | --- | --- | --- |
 | Digimon Story Time Stranger 1.2.2 | 30, 40, 45, 60, 90, 120 | 60, 80, 90, 120 |
 | DRAGON QUEST I & II HD-2D Remake 1.0.2 | 30, 40, 45, 60 | 60, 80, 90, 120 |
+| DRAGON QUEST III HD-2D Remake 1.1.2 | 30, 40, 45, 60 | 60, 80, 90, 120 |
+| DRAGON QUEST VII Reimagined 1.2.0 | 30, 40, 45, 60 | 60, 80, 90, 120 |
+| OCTOPATH TRAVELER 0 1.0.4 (Chinese release) | 30, 40, 45, 60 | 60, 80, 90, 120 |
+| OCTOPATH TRAVELER II 1.1.1 | 30, 40, 45, 60 | 60, 80, 90, 120 |
+| FINAL FANTASY RESONANCE 1.0.1 (Asian release) | 30, 40, 45, 60 | 60, 80, 90, 120 |
 | Tears of the Kingdom 1.4.3 | 30, 40, 45, 60 | 60, 80, 90, 120 |
-| Fire Emblem Three Houses 1.2.0 | 60 | 120 |
+| Fire Emblem Three Houses 1.2.0 | 30, 60 | 60, 120 |
 
-The first two builds need a matching FPSLocker-Warehouse file. Porter fetches it from GitHub and checks its contents against the profile. The new rates are targets awaiting device validation. For example, 90 FPS with working 2× generation targets 45 real frames per second. A slower display can lower that target.
+Digimon, DRAGON QUEST I & II and DRAGON QUEST III need matching FPSLocker-Warehouse files. Porter fetches them from GitHub and checks their contents against the profiles. For the 15 Android profiles with built-in `fps_locks.tsv` tables, porter uses the local rows for the exact main build. These offer 30, 40, 45 and 60 FPS except for Advance Wars 1+2, whose integer render interval supports 30 and 60.
+
+The new rates are targets awaiting device validation. For example, 90 FPS with working 2× generation targets 45 real frames per second. A slower display can lower that target. Fire Emblem keeps its 60 Hz game clock at both render rates.
 
 For ports using the original **Game → FPS limit** menu, **60 FPS** and **90 FPS** request the corresponding display mode and target that native render rate. With working **2× Frame generation**, the game targets half the usable output rate (30 → 60 or 45 → 90). **No limit** requests the highest refresh rate the phone supports at its current resolution. The X9U export of *Tears of the Kingdom* prefers 120 Hz when the current resolution supports it. It requests the selected rate for both the window and the game Surface before the first frame and disables automatic frame-step downshifts in No limit. The phone and external game window request the same target. Native rendering is capped by that target and the active output’s refresh rate. With 2× generation it targets half the measured refresh rate (60 → 120 on a 120 Hz display). Device performance, engine limits and game logic tied to fixed ticks can limit the result. Higher native rates can speed up frame-counted logic.
 

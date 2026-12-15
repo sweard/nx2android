@@ -37,6 +37,7 @@ static inline int fps_engine_rate(int mask, int output, int usable2x, int displa
 }
 #ifdef __ANDROID__
 int dm_fps_review_mask(void);
+int dm_fps_interval_clock(void);
 int dm_engine_rate(void);
 #else
 static inline int dm_fps_review_mask(void) { return 0; }

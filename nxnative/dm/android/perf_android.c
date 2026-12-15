@@ -424,6 +424,10 @@ static uint64_t menu_render_period(int limit, uint64_t fg_period) {
 int dm_vi_vsync_hz(void) {
     int limit = dm_menu_pacing_hz();
     if (limit < 0 || fps_pin() >= 0) return 0;
+#ifdef __ANDROID__
+    // A two-tick render interval still counts ticks at 60 Hz. Acquire uses the real frame rate.
+    if (limit == 30 && dm_fps_interval_clock()) return 60;
+#endif
     uint64_t period = menu_render_period(limit, fg_render_period());
     return (int)((1000000000ull + period / 2) / period);
 }
