@@ -1,0 +1,230 @@
+nxnative/dm/games/game.py
+  s_e2654036b71187::t_4e771ab9a617ab 165-168,238
+nxnative/dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/SpirvGenerator.cs
+  s_e2654036b71187::t_4e771ab9a617ab 33-78,171
+  s_e2654036b71187::t_d22ccfe001f0bf 172
+nxnative/dm/android/gfx_vk_exec_passes.inc
+  s_e2654036b71187::t_4e771ab9a617ab 474-516,528-531,533-538,545-546,549-550,552-558
+nxnative/dm/games/01006960121A8001/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-15
+nxnative/dm/games/0100E000191B4000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 8,11
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_e2654036b71187::t_4e771ab9a617ab 336-337,359-363,536-541,586,706,708-709,711,716-722,725,730-731,736-742,756-758,760-782,784-786,800,830-834,848,869,874-875,903-911,1369-1372,2283-2288
+nxnative/dm/games/01006960121A8001/shader_facts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-250
+nxnative/dm/games/01006C5027060000/shader_map.tsv.conflicts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/0100B04011742000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 23,29
+nxnative/dm/games/01006960121A8002/bf_want.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1
+nxnative/dm/games/01006960121A8002/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-44
+tests/test_vk_bc_draw.py
+  s_e2654036b71187::t_4e771ab9a617ab 4-5,29,31,35-38,43-47,86-103,134-187,205-206,219-222
+  s_e2654036b71187::t_70fde274ff7892 223-224
+nxnative/dm/tools/patch_nso.py
+  s_e2654036b71187::t_4e771ab9a617ab 306,313-324,327
+docs/PORT_CHECKLIST.md
+  s_e2654036b71187::t_4e771ab9a617ab 9,23,65,83,94,147-148,169-170,176,202,206
+nxnative/dm/games/01006960121A8002/shader_facts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-250
+nxnative/dm/games/01002F7013224000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 8
+nxnative/dm/gfx/nvn/nvn_dirty.c
+  s_e2654036b71187::t_4e771ab9a617ab 365,367,378
+nxnative/dm/games/01006960121A8001/shader_facts_manual.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-4
+nxnative/dm/android/gfx_vk_exec.c
+  s_e2654036b71187::t_4e771ab9a617ab 11
+nxnative/dm/android/gfx_vk_exec_state.inc
+  s_e2654036b71187::t_4e771ab9a617ab 42,197-200,246
+nxnative/dm/games/01006960121A8002/shader_map.tsv.conflicts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/01006C5027060000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-18
+nxnative/dm/games/01006C5027060000/shader_map.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2424
+nxnative/dm/games/01008B701BEE8000/bf_want.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1
+tests/test_checkpoint_resources.py
+  s_e2654036b71187::t_4e771ab9a617ab 47
+nxnative/dm/games/010033500E444000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-18
+nxnative/dm/games/01004D5023B32000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 14-15,22-32
+docs/ARCHITECTURE.md
+  s_e2654036b71187::t_4e771ab9a617ab 501
+nxnative/dm/android/compat/darwin_compat.c
+  s_e2654036b71187::t_4e771ab9a617ab 11,23,322-351,353
+nxnative/dm/games/01006960121A8002/pso_manifest.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/01006C5027060000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-48
+tests/vk_indirect_compute_harness.c
+  s_e2654036b71187::t_4e771ab9a617ab 45
+tests/test_vk_compute_history.py
+  s_e2654036b71187::t_4e771ab9a617ab 51,124,127
+nxnative/dm/games/01006960121A8002/shader_pairs.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-363
+nxnative/dm/games/010033500E444000/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-38
+nxnative/dm/games/01008B701BEE8000/shader_map.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-4722
+nxnative/dm/settings.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 51-53,62,67,153-154,189,294,301
+nxnative/dm/android/gl_android.c
+  s_e2654036b71187::t_4e771ab9a617ab 193-218,221,321,345-351,668-713
+nxnative/dm/android/gfx_vk_exec_xfb.inc
+  s_e2654036b71187::t_4e771ab9a617ab 774,802,838,873
+nxnative/dm/android/gfx_vk_tex.c
+  s_e2654036b71187::t_4e771ab9a617ab 459-477,512,844-846,848,879-881,889
+nxnative/dm/games/01002F7013224000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 3-4
+nxnative/dm/games/01006960121A8001/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-43
+nxnative/dm/games/01009C000E442000/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-35
+nxnative/dm/games/0100E000191B4000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 5-7
+nxnative/dm/android/gfx_vk.h
+  s_e2654036b71187::t_4e771ab9a617ab 137,178,208
+nxnative/dm/games/01006560184E6000/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-20
+nxnative/dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/CodeGenContext.cs
+  s_e2654036b71187::t_4e771ab9a617ab 37-39
+nxnative/dm/games/01006560184E6000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-49
+nxnative/dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/StructuredIr/AstOptimizer.cs
+  s_e2654036b71187::t_4e771ab9a617ab 43-48,79-84
+  s_e2654036b71187::t_d4bc3243487e1a 85-88
+nxnative/dm/games/010033500E444000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-45
+nxnative/dm/games/01006C5027060000/pso_manifest.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/01006C5027060000/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-40
+nxnative/dm/third_party/bcdec/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 2
+nxnative/dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+  s_e2654036b71187::t_4e771ab9a617ab 1717-1735
+nxnative/dm/android/shaders/bcdec.comp
+  s_e2654036b71187::t_4e771ab9a617ab 1-74
+nxnative/dm/games/0100199023B2E000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 23-34
+nxnative/dm/games/01008B701BEE8000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-22
+nxnative/dm/games/profile_guess.py
+  s_e2654036b71187::t_4e771ab9a617ab 198-200
+nxnative/dm/gfx/nvn/nvn_obj.h
+  s_e2654036b71187::t_4e771ab9a617ab 31,42
+tests/test_nvn_program_copy_keys.py
+  s_e2654036b71187::t_4e771ab9a617ab 1-2,8-12,18-20,31-32,135-137,142,144,149,151-155,157-162,164-167,171-180,216-217,221-223,225-227,229-231,233-242
+nxnative/dm/games/01006560184E6000/shader_facts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-9530
+nxnative/dm/games/01006960121A8002/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-15
+nxnative/dm/games/01008B701BEE8000/shader_pairs.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2325
+nxnative/dm/games/01006C5027060000/bf_want.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1
+nxnative/dm/games/01006960121A8001/bf_want.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1
+nxnative/dm/games/0100F2C0115B6000/export_presets.json
+  s_e2654036b71187::t_4e771ab9a617ab 110-114,157,170-171
+tests/texture_cache_harness.c
+  s_e2654036b71187::t_4e771ab9a617ab 22
+tests/test_x18_thread_pointer.py
+  s_e2654036b71187::t_4e771ab9a617ab 1-96
+README.md
+  s_e2654036b71187::t_4e771ab9a617ab 44-52,68-76,82-88
+nxnative/dm/games/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 85
+tests/test_dirty_reuse.py
+  s_e2654036b71187::t_4e771ab9a617ab 1-133
+nxnative/dm/android/compat/include/sys/clonefile.h
+  s_e2654036b71187::t_4e771ab9a617ab 2,10-11
+nxnative/dm/games/0100199023B2E000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 20-22
+nxnative/dm/games/01006960121A8002/shader_map.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-1577
+nxnative/dm/games/01007EF00011E000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 25
+nxnative/dm/games/010054B01AD92000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-2,4,6-13,15,17-26,28-29,31,33-35,37,39-40,42,44-47,49-65
+nxnative/dm/games/01008B701BEE8000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-54
+nxnative/dm/games/01009C000E442000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-44
+nxnative/dm/games/01006960121A8002/shader_facts_manual.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-4
+tests/test_export_presets.py
+  s_e2654036b71187::t_4e771ab9a617ab 31-34
+nxnative/dm/android/gfx_vk_exec_walker.inc
+  s_e2654036b71187::t_4e771ab9a617ab 201-202,204-209
+nxnative/dm/games/01006960121A8001/shader_map.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-1593
+nxnative/dm/games/01006960121A8001/pso_manifest.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/01008B701BEE8000/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-43
+nxnative/dm/games/01006560184E6000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-12
+nxnative/dm/games/01006C5027060000/shader_facts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-69
+nxnative/dm/android/gfx_vk_exec_render_cond.inc
+  s_e2654036b71187::t_4e771ab9a617ab 62
+nxnative/dm/games/01006960121A8001/shader_map.tsv.conflicts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/0100B04011742000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 8-14,18-19
+nxnative/dm/host/hle_fs.c
+  s_e2654036b71187::t_4e771ab9a617ab 20,199-203,255-256,267,278,284,286,289-313,320,416,422,433,735-740,810-812,1010,1016,1051-1053,1055,1101-1105,1107,1110-1116,1118
+nxnative/dm/games/01008B701BEE8000/shader_facts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-73
+nxnative/dm/games/01006960121A8001/shader_pairs.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-358
+nxnative/dm/games/01004D5023B32000/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 8,19-21
+nxnative/dm/android/saves_android.c
+  s_e2654036b71187::t_4e771ab9a617ab 22,91
+nxnative/dm/games/01006560184E6000/shader_pairs.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-73666
+nxnative/dm/games/01008B701BEE8000/pso_manifest.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/01006960121A8002/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-43
+nxnative/dm/games/01008B701BEE8000/shader_map.tsv.conflicts.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-2
+nxnative/dm/games/01009C000E442000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-15
+nxnative/dm/games/0100F2C0115B6000/game.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 32-39
+nxnative/dm/games/010054B01AD92000/android.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-11,31-32
+nxnative/dm/android/gfx_vk_exec_pipelines.inc
+  s_e2654036b71187::t_4e771ab9a617ab 357,359,362-382,389-392
+nxnative/dm/games/01006C5027060000/shader_pairs.tsv
+  s_e2654036b71187::t_4e771ab9a617ab 1-1184
+nxnative/dm/games/01006960121A8001/README.md
+  s_e2654036b71187::t_4e771ab9a617ab 1-44
+nxnative/dm/games/01006560184E6000/shader_map.tsv
+  s_e2654036b71187::t_de9116d3de70b8 1-123380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "58d046d80f0a262880f73604b2758b2a2a9e94d5",
+  "prompts": {},
+  "sessions": {
+    "s_e2654036b71187": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c9-0ff7-7c93-8fc6-f78c1a2b577b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
