@@ -1,0 +1,107 @@
+nxnative/dm/host/loader.c
+  s_ce2e0b80a9d4ff::t_33bb805cc44a58 231,267-270,289-294
+nxnative/dm/games/0100D7C01F254000/fps_modes.tsv
+  s_6b4ae228a39d95::t_dc1cc72a5fe410 1
+  s_6b4ae228a39d95::t_64ad89177487bd 2
+nxnative/dm/android/front_android.c
+  s_ce2e0b80a9d4ff::t_0ededcdc62e7e3 233,307-310,317,889,994,1030
+nxnative/dm/android/overlay_layout.h
+  s_ce2e0b80a9d4ff::t_0ededcdc62e7e3 8,419-437,439-443,446-449,460-462
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_ce2e0b80a9d4ff::t_0ededcdc62e7e3 271,285-286
+  s_ce2e0b80a9d4ff::t_68a37d8ade778e 113,272-284
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseMenu.kt
+  s_ce2e0b80a9d4ff::t_68a37d8ade778e 45-46,115-118
+tests/test_fpslocker_rates.py
+  s_ce2e0b80a9d4ff::t_269dd0ff42611d 150-203,206-266
+  s_6b4ae228a39d95::t_f16ab68e3bf28f 1-25,28-35,37-46,53-63,65-72,74-83,85-139,141-144,146-149
+  s_6b4ae228a39d95::t_4f51c9695135cf 204-205
+  s_ce2e0b80a9d4ff::t_bdf05066503132 26-27,36,47-52,64,73,84,140,145
+nxnative/dm/android/fps_rates.h
+  s_6b4ae228a39d95::t_a4c5f4725519dd 1-43
+nxnative/dm/android/gfx_vk_present.c
+  s_ce2e0b80a9d4ff::t_0ededcdc62e7e3 600,702-703,705,709-712,717,719-720,2218-2219,2232
+  s_6b4ae228a39d95::t_61471cc965065b 704,706-708
+  s_6b4ae228a39d95::t_9f5f6f61b774c7 2204-2205,2214,2216-2217
+nxnative/dm/games/010055D009F78000/fps_modes.tsv
+  s_6b4ae228a39d95::t_dc1cc72a5fe410 1
+  s_6b4ae228a39d95::t_64ad89177487bd 2
+tests/test_menu_scroll.py
+  s_ce2e0b80a9d4ff::t_68a37d8ade778e 32
+nxnative/dm/tools/patch_nso.py
+  s_ce2e0b80a9d4ff::t_33bb805cc44a58 69,74,78,98-110,1328
+tests/test_vk_present_timing.py
+  s_ce2e0b80a9d4ff::t_68a37d8ade778e 145
+  s_6b4ae228a39d95::t_61471cc965065b 146-147,334-339
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_6b4ae228a39d95::t_9f5f6f61b774c7 2067,2130-2136,2145-2146,2154,2194-2195,2203
+porter/fpslocker.py
+  s_6b4ae228a39d95::t_4f51c9695135cf 81,196
+  s_6b4ae228a39d95::t_64ad89177487bd 4,6,157-159,164,193,202
+  s_6b4ae228a39d95::t_d41cd0d0ee805f 8,11,107-150,155-156,160-161,163,165,178,186-187,201,203-205,209-210,212
+nxnative/dm/android/pause_compose.inc
+  s_ce2e0b80a9d4ff::t_0ededcdc62e7e3 56,59
+  s_ce2e0b80a9d4ff::t_68a37d8ade778e 57-58,125-138,204-213
+nxnative/dm/games/0100F2C0115B6000/fps_modes.tsv
+  s_6b4ae228a39d95::t_64ad89177487bd 2
+  s_6b4ae228a39d95::t_dc1cc72a5fe410 1
+nxnative/dm/android/perf_android.c
+  s_ce2e0b80a9d4ff::t_0ededcdc62e7e3 8,385-398,400-402,409-411
+docs/DEVELOPMENT_GUIDE.md
+  s_6b4ae228a39d95::t_72aac014e9de46 521-528
+README.md
+  s_6b4ae228a39d95::t_72aac014e9de46 117-128
+nxnative/dm/games/010062E01FE0C000/fps_modes.tsv
+  s_6b4ae228a39d95::t_64ad89177487bd 2
+  s_6b4ae228a39d95::t_dc1cc72a5fe410 1
+nxnative/dm/host/hle_fpslock.c
+  s_6b4ae228a39d95::t_4f51c9695135cf 177-182,186-187,222-228
+  s_ce2e0b80a9d4ff::t_1878a411105025 10-13,58-63,82-83,86-89,91-92,94-103,105-116,118-127,129-130,132-147,151-156,175-176,189,199-202,204-206,208-215,217-218,221,229-237,245-246,255-257
+  s_6b4ae228a39d95::t_9f5f6f61b774c7 48,51,57,72-73,84-85,104,131,149,203,207,216,219-220,247
+porter/pipeline.py
+  s_ce2e0b80a9d4ff::t_202a60c2ffa623 1120-1124,1134
+  s_6b4ae228a39d95::t_d41cd0d0ee805f 1125-1127,1129-1132,1144-1147,1150-1151,1154,1156
+  s_6b4ae228a39d95::t_64ad89177487bd 1128
+tests/arch_rules.py
+  s_6b4ae228a39d95::t_dc1cc72a5fe410 69
+nxnative/dm/host/dm.h
+  s_ce2e0b80a9d4ff::t_33bb805cc44a58 61
+tests/test_overlay_layout.py
+  s_6b4ae228a39d95::t_61471cc965065b 23-25,27,159-176
+docs/ARCHITECTURE.md
+  s_6b4ae228a39d95::t_72aac014e9de46 287-289,343-344,396,527-531,621,623
+gui/app.py
+  s_6b4ae228a39d95::t_61471cc965065b 110
+porter/cli.py
+  s_6b4ae228a39d95::t_61471cc965065b 36
+nxnative/dm/android/tools/android_profile.py
+  s_6b4ae228a39d95::t_dc1cc72a5fe410 33,59-61,72-76,78-80,83-84,86,92-94,98-99,254,260,262
+  s_ce2e0b80a9d4ff::t_202a60c2ffa623 85,96-97
+  s_6b4ae228a39d95::t_64ad89177487bd 22,62-71,77,81-82,87-91,95,255-259
+nxnative/dm/settings.tsv
+  s_6b4ae228a39d95::t_61471cc965065b 43,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b447dfa83700fb09b4d52ee1751a2031279c61d3",
+  "prompts": {},
+  "sessions": {
+    "s_6b4ae228a39d95": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2743c-87d3-7cd3-a4e8-f34611d6fdf1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_ce2e0b80a9d4ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2743c-87d3-7cd3-a4e8-f34611d6fdf1",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
