@@ -159,6 +159,38 @@ static uint64_t mono_ns(void) { return 1; }
 static uint64_t dm_display_refresh_ns(void) { ++refresh_queries; return platform_refresh; }
 static int dm_opmode(void) { return 0; }
 static int dm_external_active(void) { return external; }
+static _Atomic int g_fg_refresh[FPS_RATE_COUNT];
+static _Atomic int g_set_fg_target;
+static void settings_save(void) {}
+static void dm_haptics_android_tap(void) {}
+static void dm_overlay_redraw(void) {}
+''' + csrc.function(front, 'int dm_fg_refresh_hz(') + csrc.function(front, 'int dm_framegen_target(void) {').replace('dm_framegen_target', 'menu_target') + csrc.function(front, 'static void menu_set_backend(') + r'''
+static void check_backends(void) {
+    review_mask = 15; available = 1;
+    npu_available = (1 << FG_RIFE_ULTRA_FAST) | (1 << FG_RIFE_QUALITY);
+    g_set_framegen = FG_OFF;
+    for (int i = 0; i < 4; ++i) {
+        int native = fps_rates[i];
+        g_set_fg_target = native;
+        menu_set_backend(FG_LSFG);
+        assert(menu_target() == native * 2 && g_set_fg_target == native * 2);
+        menu_set_backend(FG_RIFE_QUALITY);
+        assert(menu_target() == native * 2);
+        menu_set_backend(FG_OFF);
+        assert(menu_target() == native && g_set_fg_target == native);
+    }
+    g_set_framegen = FG_RIFE_QUALITY; g_set_fg_target = 40;  // previous APK's settings
+    assert(menu_target() == 80);
+    menu_set_backend(FG_OFF); assert(menu_target() == 40);
+    menu_set_backend(FG_LSFG); available = 0;
+    assert(menu_target() == 40);  // a missing backend cannot double the real rate
+    available = 1; assert(menu_target() == 80);
+    menu_set_backend(FG_OFF);
+    review_mask = 0; g_set_fg_target = 90;
+    menu_set_backend(FG_LSFG); assert(menu_target() == 90);
+    menu_set_backend(FG_OFF); assert(menu_target() == 90);
+    available = npu_available = 0;
+}
 static int dm_framegen_target(void) { return goal; }
 static void dm_perf_framegen_rate(int fps) { usable_rate = fps; }
 static int dm_game_held(void) { return held; }
@@ -200,6 +232,7 @@ static void run_frames(void) {
     for (int i = 1; i <= 8; ++i) present_game_frame(NULL, NULL, 1.0/30, i, 1000000000ull + i * 33333333ull, 0);
 }
 int main(void) {
+    check_backends();
     unsetenv("DM_VK_PACE");
     g_set_framegen = 0;
     goal = 0; poll_framegen(mono_ns()); assert(preferred_hz == 120 && window_mode_changes == 1);
@@ -337,6 +370,25 @@ int main(void) {
     platform_refresh = 11764706; run_frames(); assert(usable_rate == 80);
     platform_refresh = 16666667; run_frames(); assert(usable_rate == 60);
     review_mask = 8; run_frames(); assert(usable_rate == 0);  // cannot interpolate fixed 60 on a 60 Hz display
+    // X9U at the current resolution has no 80 Hz mode. Both Android votes
+    // need 90 Hz, but the frame generator must keep targeting 80 FPS.
+    external = 0; review_mask = 15; goal = 80; platform_refresh = 11111111;
+    int modes[] = {144,120,90,72,60,48,45,40,36,30};
+    for (int i = 0; i < 4; ++i) {
+        int best = 0;
+        for (int j = 0; j < 10; ++j) best = fps_refresh_choice(2 * fps_rates[i], best, modes[j]);
+        g_fg_refresh[i] = best;
+    }
+    assert(g_fg_refresh[0] == 60 && g_fg_refresh[1] == 90 && g_fg_refresh[2] == 90 && g_fg_refresh[3] == 120);
+    run_frames();
+    assert(preferred_hz == 90 && fabs(window_vote - 1.0/90) < 1e-9);
+    assert(usable_rate == 80 && fps_engine_rate(review_mask, goal, usable_rate, 90) == 40);
+    platform_refresh = 16666667; run_frames();
+    assert(preferred_hz == 90 && usable_rate == 60 && fps_engine_rate(review_mask, goal, usable_rate, 60) == 30);
+    assert(fps_refresh_choice(80, 90, 80) == 80 && fps_refresh_choice(80, 60, 72) == 72);
+    g_set_framegen = 0; goal = 40; run_frames();
+    assert(preferred_hz == 40 && usable_rate == 0);
+
     assert(framegen_followup_deadline(1000000000ull, .025) == 1025000000ull);
     assert(forgets > 0);
     return 0;

@@ -306,7 +306,9 @@ int dm_framegen_enabled(void) {
 }
 int dm_framegen_target(void) {
     int mask = dm_fps_review_mask();
-    return fps_output_goal(mask, mask && dm_framegen_enabled(), atomic_load(&g_set_fg_target));
+    int saved = atomic_load(&g_set_fg_target);
+    if (!mask) return fps_output_goal(0, 0, saved);
+    return fps_backend_target(mask, saved, atomic_load(&g_set_framegen) != FG_OFF, dm_framegen_enabled());
 }
 #if DM_ANDROID_NO_LIMIT_DISABLES_HOLD
 int dm_menu_disables_frame_hold(void) { return dm_framegen_target() == 0; }
@@ -979,7 +981,16 @@ static void menu_display(int v) {   // Display: the next present places the pict
 static void menu_tab(int t) { t = (t % OVM_TABS + OVM_TABS) % OVM_TABS; if (atomic_exchange(&g_menu_tab, t) != t) { atomic_store(&g_menu_scroll, 0); dm_haptics_android_tap(); } dm_overlay_redraw(); }
 static void menu_set_backend(int mode) {
     if (mode < FG_OFF || mode >= FG_MODE_COUNT || !(dm_framegen_modes() & (1 << mode))) return;
-    if (atomic_exchange(&g_set_framegen, mode) != mode) { settings_save(); dm_haptics_android_tap(); }
+    int old = atomic_load(&g_set_framegen);
+    if (old != mode) {
+        int mask = dm_fps_review_mask();
+        if (mask && (old == FG_OFF || mode == FG_OFF)) {
+            int target = fps_backend_target(mask, atomic_load(&g_set_fg_target), old != FG_OFF, mode != FG_OFF);
+            atomic_store(&g_set_fg_target, target);
+        }
+        atomic_store(&g_set_framegen, mode);
+        settings_save(); dm_haptics_android_tap();
+    }
     dm_overlay_redraw();
 }
 static void menu_next_backend(int direction) {
@@ -1769,6 +1780,14 @@ uint64_t dm_display_refresh_ns(void) {
     return atomic_load(&g_display_refresh_ns);
 }
 static int g_rot;   // the display's rotation, Surface.ROTATION_0..270 = 0..3
+static _Atomic int g_fg_refresh[FPS_RATE_COUNT];
+int dm_fg_refresh_hz(int output) {
+    if (dm_external_active()) return output;
+    int i = fps_rate_index(output / 2);
+    int hz = i >= 0 ? atomic_load(&g_fg_refresh[i]) : 0;
+    return hz ? hz : output;
+}
+static uint64_t phone_max_period(JNIEnv *e, uint64_t current);
 static void display_init(JNIEnv *E) {
     jclass cA = (*E)->GetObjectClass(E, g_act->clazz); jmethodID mWm = (*E)->GetMethodID(E, cA, "getWindowManager", "()Landroid/view/WindowManager;");
     jobject wm = mWm ? (*E)->CallObjectMethod(E, g_act->clazz, mWm) : NULL; if (jx(E) || !wm) { LOG("[RED] front end: no WindowManager: motion keeps rotation 0"); return; }
@@ -1784,6 +1803,7 @@ static void display_init(JNIEnv *E) {
         g_mWidth = (*E)->GetMethodID(E, mode, "getPhysicalWidth", "()I");
         g_mHeight = (*E)->GetMethodID(E, mode, "getPhysicalHeight", "()I");
         g_mModeHz = (*E)->GetMethodID(E, mode, "getRefreshRate", "()F"); jx(E);
+        if (getenv("DM_FPS_REVIEW")) phone_max_period(E, 0);   // cache the 2x votes before the first present
     }
 }
 static uint64_t phone_max_period(JNIEnv *e, uint64_t current) {
@@ -1794,22 +1814,26 @@ static uint64_t phone_max_period(JNIEnv *e, uint64_t current) {
         int w = (*e)->CallIntMethod(e, mode, g_mWidth), h = (*e)->CallIntMethod(e, mode, g_mHeight);
         jobjectArray modes = (*e)->CallObjectMethod(e, g_display, g_mModes);
         int n = !jx(e) && modes ? (*e)->GetArrayLength(e, modes) : 0;
+        int votes[FPS_RATE_COUNT] = {0};
+        uint64_t preferred = 0;
         for (int i = 0; i < n; i++) {
             jobject m = (*e)->GetObjectArrayElement(e, modes, i);
             if (!m) break;
             if ((*e)->CallIntMethod(e, m, g_mWidth) == w && (*e)->CallIntMethod(e, m, g_mHeight) == h) {
                 float hz = (*e)->CallFloatMethod(e, m, g_mModeHz);
                 uint64_t ns = refresh_period_ns(hz);
+                if (ns) for (int k = 0; k < FPS_RATE_COUNT; ++k)
+                    votes[k] = fps_refresh_choice(2 * fps_rates[k], votes[k], (int)(hz + 0.5f));
 #if DM_ANDROID_NO_LIMIT_PREFERRED_HZ
-                if (fabsf(hz - DM_ANDROID_NO_LIMIT_PREFERRED_HZ) < 0.5f) {
-                    current = ns;
-                    break;   // PopLocalFrame releases m as well
-                }
+                if (fabsf(hz - DM_ANDROID_NO_LIMIT_PREFERRED_HZ) < 0.5f) preferred = ns;
 #endif
                 if (ns && (!current || ns < current)) current = ns;
             }
             (*e)->DeleteLocalRef(e, m);
         }
+        if (preferred) current = preferred;
+        for (int k = 0; k < FPS_RATE_COUNT; ++k)
+            if (votes[k]) atomic_store(&g_fg_refresh[k], votes[k]);
     }
     jx(e); (*e)->PopLocalFrame(e, NULL);
     return current;
@@ -2080,7 +2104,7 @@ static void start_game(ANativeActivity *act) {
 #endif
     // ColorOS can choose the window's refresh rate before the first Vulkan present.
     int hz = dm_framegen_target();
-    if (hz > 0) dm_fps_window_mode(hz);
+    if (hz > 0) dm_fps_window_mode(dm_fps_review_mask() && dm_framegen_enabled() ? dm_fg_refresh_hz(hz) : hz);
     dm_haptics_android_start(act, atomic_load(&g_set_rumble)); dm_lan_android_start(act);
     pthread_t t;
     { pthread_t w; if (!pthread_create(&w, NULL, pad_watch, act->vm)) pthread_detach(w); }

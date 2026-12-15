@@ -168,6 +168,7 @@ __attribute__((weak)) int dm_framegen_backend(void) { return FG_OFF; }
 __attribute__((weak)) int dm_framegen_enabled(void) { return 0; }
 __attribute__((weak)) int dm_framegen_target(void) { return 60; }
 __attribute__((weak)) void dm_fps_window_mode(int hz) { (void)hz; }
+__attribute__((weak)) int dm_fg_refresh_hz(int output) { return output; }
 void dm_perf_framegen_rate(int fps);
 void dm_perf_display_period(uint64_t period);
 __attribute__((weak)) uint64_t dm_phone_max_period_ns(void) { return 0; }
@@ -2175,6 +2176,8 @@ static int poll_framegen(uint64_t now_ns) {
     int limit = dm_framegen_target();
     int hz = limit ? limit : framegen_output_rate(0, dm_phone_max_period_ns());
     if (!hz) hz = 60;
+    // A display vote for 90 Hz still feeds the 40 -> 80 cadence, never 45 -> 90.
+    if (limit && backend != FG_OFF && dm_fps_review_mask()) hz = dm_fg_refresh_hz(limit);
     if (hz != requested_hz) {
         dm_fps_window_mode(hz);
         requested_hz = hz;
