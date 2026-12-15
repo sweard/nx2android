@@ -42,6 +42,7 @@ static pthread_mutex_t g_cpipe_mu = PTHREAD_MUTEX_INITIALIZER;
 static int submit_stats;
 static struct { uint64_t start, waited; } sub_sample;
 static uint64_t replay_ns(void) { return 0; }
+static int g_ncskip; static int cskip_has(uint64_t key) { (void)key; return 0; }   // (gfx_vk_exec_pipelines.inc: no compute shader crashed the driver here)
 static uint64_t tick(void) { return 0; }
 static int ch_limit;
 static void ch_observe(const uint64_t *key, uint64_t ns) { (void)key; (void)ns; }

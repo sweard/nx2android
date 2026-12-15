@@ -59,7 +59,7 @@ static void rd_sync_init(void) {
 }
 
 static void exec_begin(int continuing) {   // internal segments retain the current logical NVN and conditional state
-    static int inited; if (!inited) { inited = 1; state_reset(); rd_sync_init(); crash_add_note_hook(build_dump); prewarm_start(); compute_warm_start(); }
+    static int inited; if (!inited) { inited = 1; state_reset(); rd_sync_init(); crash_add_note_hook(build_dump); prewarm_start(); cskip_load(); compute_warm_start(); }
     if (!continuing) {
         g_rc_skip = 0; g_rd_sync_nwrites = 0;
         g_gs_qn = 0; g_gs_wr.n = 0; gs_fx_reset(&g_gs_fx); g_gs_flushing = 0; g_gs_fx_pass = 0;

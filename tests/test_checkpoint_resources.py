@@ -44,7 +44,7 @@ static int vm_read_overwrite(int task, uintptr_t addr, size_t size, uintptr_t ds
     memcpy((void *)dst, (void *)addr, size); *got = size; return 0;
 }
 static uint64_t g_nvn_serial;
-''' + csrc.between(nvn, 'enum { PK_CAP', 'uint64_t dm_nvn_frame_count(void);') + csrc.function(
+''' + csrc.between(nvn, 'enum { PK_CAP', 'static void pk_log_gone(') + csrc.function(
             timeline, 'static int checkpoint_program_keys(') + r'''
 static void cold_start(void) {
     for (unsigned i = 0; i < g_pk_n; ++i)
