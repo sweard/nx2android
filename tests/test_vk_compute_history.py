@@ -48,6 +48,7 @@ static void pause_worker(int us) {
     clock_ns += (uint64_t)us * 1000;
 }
 #define usleep pause_worker
+static int cskip_has(uint64_t key) { return key == 9; }
 int vk_shader_stage(uint64_t key) { return key == 1 ? 0 : 5; }
 static vkshader_t *vk_shader(uint64_t key, int stage) {
     static vkshader_t cs; cs = (vkshader_t){2, key}; return key == 2 ? NULL : &cs;
@@ -120,8 +121,10 @@ int main(void) {
     uint64_t cached[3]={8,0,0}; nvn_hm_put(&g_cpipes,cached,(void *)8);
     ch_insert(&ch_boot,cached,CH_MIN_NS+110);
     ch_budget=1; compute_warm_selected(); assert(!builds); ch_budget=0;
+    uint64_t crashed[3]={9,1,0}; ch_insert(&ch_boot,crashed,CH_MIN_NS+120);
     g_pw_left=g_apq_h=g_apq_active=1; compute_warm_selected();
     assert(waits==3 && builds==3 && destroys==1);
+    assert(!nvn_hm_get(&g_cpipes,crashed));  // a skipped shader consumes no warm-up slot
     uint64_t key[3]={4,1,0};
     assert(!nvn_hm_get(&g_cpipes,key));   // failed builds remain retryable
     key[0]=5; assert(nvn_hm_get(&g_cpipes,key)==(void *)99);

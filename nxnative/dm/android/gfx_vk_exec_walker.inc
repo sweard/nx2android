@@ -198,13 +198,15 @@ static void exec_ops(const uint8_t *p) {
         case OP_DISPATCH: dispatch((const p_dispatch *)a); break;
         case OP_BARRIER: {   // the pass ends at every barrier: kept across XC3's fragment- and primitive-order barriers (0x1 0x2 0x4) its characters drew torn in some frames
             int32_t bits = *(const int32_t *)a;
-            int order_only = !(bits & ~0x7) && !g_rd_sync_nwrites;
-            // A deferred pass has only folded loadOp clears, which already precede the first draw.
-            int deferred = order_only && S.pass_open == 2;
-            int keep = order_only && g_order_keep && !g_gs_qn && S.pass_open == 1;
+            int deferred = !g_rd_sync_nwrites && S.pass_open == 2 && (!(bits & ~0x7) || !g_gs_qn);
+            int keep = !g_rd_sync_nwrites && g_order_keep && !g_gs_qn && S.pass_open == 1 && !(bits & ~g_order_keep);
             if (g_x_listpasses) VKLOG("    barrier %#x%s", bits, deferred ? " (deferred pass: kept for loadOp clear)" :
-                                      keep ? " (order only: decided at the next draw)" : "");
-            if (deferred) break;
+                                      keep ? " (kept open: decided at the next draw)" : "");
+            // A deferred pass (pass_open == 2) has no draws yet, only folded loadOp=CLEARs, and is not begun: the barrier is recorded before the pass begins (still a full one, as
+            // it orders the earlier passes' and dispatches' writes, indirect data included, against the pass's first draws), and the pass stays deferred. Ending it instead ran its
+            // clears as a pass of their own, stored, then loaded again by the next: Stacklands puts 0x13 (orders + INVALIDATE_TEXTURE) between clearing its 8x MSAA RGBA16F +
+            // depth scene targets and the first draw, 2.35 ms a frame on an Adreno 830
+            if (deferred) { vk_img_barrier_all(vk_cmd()); break; }
             if (keep) { g_order_pending = 1; break; }   // (g_order_keep)
             vk_end_pass(); vk_img_barrier_all(vk_cmd());
             if (g_rd_sync_nwrites) {
