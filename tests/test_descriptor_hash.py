@@ -35,7 +35,9 @@ class DescriptorHash(unittest.TestCase):
 #include <string.h>
 static uint64_t g_set_epoch = 1, g_set_hits, g_set_new, g_set_key_bypass, g_ns_set_hash, g_ns_set_new;
 static int g_tracing, g_x_nosetc, updates, force_collision;
-static struct { VkDevice dev; } V;
+static struct { VkDevice dev; int bindless; } V;
+#define indexed_writes(...) abort()
+static int nii;
 static uint64_t tick(void) { return 0; }
 static VkDescriptorSet vk_alloc_set(VkDescriptorSetLayout layout) {
     (void)layout; return (VkDescriptorSet)(uintptr_t)(g_set_new + 1);

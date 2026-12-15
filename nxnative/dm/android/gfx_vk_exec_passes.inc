@@ -170,6 +170,7 @@ static void pruned_color_commit(void) {
         g_sub_pass - 1, S.pass_w, S.pass_h, S.dfmt, g_pruned_color); }
 }
 // 0: no pass could be begun (no render pass or framebuffer, and no dynamic rendering to fall back on): the caller records nothing that needs one
+static int g_bc_stale;
 static int pass_commit(void) {
     if (S.pass_open != 2) return S.pass_open == 1;
     vk_tbuf_land(vk_cmd());   // buffer textures read from a copy that GPU writes marked: copied on the GPU before the pass, where its draws' binds take them (#707)
@@ -216,6 +217,7 @@ static int pass_commit(void) {
         VkFramebuffer fb = rp && fk.rp ? fb_get(&fk) : VK_NULL_HANDLE;
         if (fb) { VkRenderPassAttachmentBeginInfo abi = {VK_STRUCTURE_TYPE_RENDER_PASS_ATTACHMENT_BEGIN_INFO, NULL, na, views};
             VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, &abi, rp, fb, P_ri.renderArea, na, cv};
+            if (vk_secondary) { vk_secondary_begin(vk_cmd()); g_bc_stale = 1; }
             vkCmdBeginRenderPass(vk_cmd(), &rbi, VK_SUBPASS_CONTENTS_INLINE); S.rp_pass = 1; }
         else if (V.has_dynrender) { vkCmdBeginRendering(vk_cmd(), &P_ri); S.rp_pass = 0; }
         else { VKRED_ONCE(76, "render pass or framebuffer failed without dynamic rendering: pass skipped"); return 0; }   // (still pass_open 2: vk_end_pass drops it)
@@ -582,6 +584,7 @@ void vk_end_pass(void) {
     if (S.pass_open == 2 && P_cleared) (void)pass_commit();   // only clears: the pass still runs, for its load ops
     if (S.pass_open == 1 && g_barrier_stats) bs_end();
     if (S.pass_open == 1) { vk_oq_end_pass(); if (S.rp_pass) vkCmdEndRenderPass(vk_cmd()); else vkCmdEndRendering(vk_cmd());
+        if (vk_secondary && S.rp_pass) g_bc_stale = 1;
         if (shadow_guest_depth) {
             copy_shadow_area(P_att[8].im, shadow_guest_depth);
             shadow_guest_depth = NULL;
@@ -884,7 +887,6 @@ static VkPipeline mc_pipeline(uint32_t mask) {
     vk_pipeline_cache_changed();
     g_mc.k[g_mc.n] = k; g_mc.p[g_mc.n++] = p; return p;
 }
-static int g_bc_stale;
 static int clear_masked(const p_clear_color *c, VkRect2D r) {   // 1 = done
     const vkfmt_t *f = vk_fmt(S.rt_col[c->index].d.format);
     if (c->index != 0 || (f && f->is_int)) return 0;

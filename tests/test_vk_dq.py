@@ -30,6 +30,7 @@ class ReplayQueue(unittest.TestCase):
         # the stand-in gfx_vk.h: the device's entry points as the variables gfx_vk.h declares, the log and die
         (d / 'gfx_vk.h').write_text(r'''
 #define VK_NO_PROTOTYPES
+extern int vk_secondary;
 static int vk_perf_detail = 1;
 static struct { unsigned long long submits, parts, lock_ns, lock_max, submit_ns; } vk_rperf;
 #include <vulkan/vulkan_core.h>
@@ -52,8 +53,14 @@ typedef pthread_mutex_t pthread_spinlock_t;
 ''' + cmds.group(1) + '\n#define STUB_SYNC(X) ' + sync.group(1) + r'''
 #define STUB_DECL(f) PFN_##f f;
 STUB_CMDS(STUB_DECL) STUB_SYNC(STUB_DECL)
+STUB_DECL(vkCmdExecuteCommands) STUB_DECL(vkCreateCommandPool)
+static struct { VkDevice dev; uint32_t qf; } V;
+static struct { PFN_vkCmdBindDescriptorBuffersEXT bind; PFN_vkCmdSetDescriptorBufferOffsetsEXT set; } vk_db;
 ''', encoding='utf-8')
         (d / 'gfx_vk_dq.c').write_text(src, encoding='utf-8')
+        for inc in ('gfx_vk_access.inc', 'gfx_vk_capture.inc', 'gfx_vk_secondary.inc'):
+            (d / inc).write_text(csrc.read('nxnative/dm/android/' + inc), encoding='utf-8')
+        (d / 'vk_dq_experiments.c').write_text(csrc.read('tests/vk_dq_experiments.c'), encoding='utf-8')
         harness = r'''
 #define _GNU_SOURCE
 #include "gfx_vk_dq.c"
@@ -166,7 +173,9 @@ static int async_test(void) {
     assert(vk_rperf.parts == (mode == 1 ? 0 : 256));
     return 0;
 }
+#include "vk_dq_experiments.c"
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "experiments")) return experiments();
     (void)argc; N0 = strtoull(argv[1], NULL, 10); N1 = N0 / 20;
     setenv("DM_VK_MT_REPLAY", "1", 1);
     vkCmdDraw = s_draw; vkCmdBindVertexBuffers = s_vb; vkEndCommandBuffer = s_end; vkQueuePresentKHR = s_present;
@@ -222,6 +231,10 @@ int main(int argc, char **argv) {
         self.assertIn('replay queue per frame', r.stderr)
         self.assertIn('scope=split site=end', r.stderr)
         return r.stdout
+
+    def test_experiments(self):
+        r = subprocess.run([str(self.exe), 'experiments'], capture_output=True, text=True, timeout=15)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_early_submit_order_and_failures(self):
         for mode in range(4):

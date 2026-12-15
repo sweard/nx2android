@@ -14,6 +14,10 @@
 #define MAIN_CBS 4
 #define MAXPOOL 8
 vkdev_t V;
+static int db_trial;
+#define db_offer(...) 0
+#define indexed_writes(...) abort()
+#define vk_db_host(...) NULL
 int vk_perf_detail;
 vk_replay_perf vk_rperf;
 #define DEFINE(f) PFN_##f f;

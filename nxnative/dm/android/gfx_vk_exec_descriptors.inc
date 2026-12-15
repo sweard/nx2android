@@ -548,7 +548,8 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
     // Writable graphics buffers must be collected every draw (opt-in DM_VK_GRAPHICS_STORAGE_WRITE=1): a later CPU-decoded handle can depend on this draw's writes.
     static int gfx_storage_write = -1; if (gfx_storage_write < 0) { const char *e = getenv("DM_VK_GRAPHICS_STORAGE_WRITE"); gfx_storage_write = e && atoi(e) != 0; }
     int gfx_wmem = st != 5 && gfx_storage_write && shader_wmem(s);
-    int memo = st < 3 && !gfx_wmem && !g_x_nosetmemo && !g_tracing && !g_var_now && !g_fb_redirect && !g_x_nosetc && !g_x_nodrvc && !g_ubolog_key && g_td_off < 0 && set_memo_ok(s), verify = 0;
+    int offer = st < 2 && db_trial;
+    int memo = !offer && st < 3 && !gfx_wmem && !g_x_nosetmemo && !g_tracing && !g_var_now && !g_fb_redirect && !g_x_nosetc && !g_x_nodrvc && !g_ubolog_key && g_td_off < 0 && set_memo_ok(s), verify = 0;
     uint32_t vd[96]; uint64_t vum = 0, vim = 0;   // verify: what the memo gave
     if (!memo) g_memo_why[5]++;
     // the constant buffer descriptors now, unless the last set holds without looking at them (nothing moved since)
@@ -736,6 +737,7 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
     }
     g_c2_check = 0;
     // the set's content, then an earlier identical set of this submission or a new one
+    if (offer && db_offer(st, s, w, nw, dofs)) { g_ns_set_build += tick()-tb0; return VK_NULL_HANDLE; }
     uint64_t tb1 = tick(); g_ns_set_build += tb1 - tb0;
     uint64_t key[SET_KEY_WORDS]; size_t nk = set_key(key, s->dsl, w, nw);
     uint64_t h = fnv(0xcbf29ce484222325ull, key, nk * sizeof *key);
@@ -746,7 +748,8 @@ static VkDescriptorSet stage_set(int st, vkshader_t *s, uint32_t *dofs, VkDescri
         !memcmp(g_set_keys + g_setc[k].off, key, nk * sizeof *key)) { g_set_hits++; set = g_setc[k].set; }
     else { set = vk_alloc_set(s->dsl); g_set_new++;
         for (uint32_t i = 0; i < nw; i++) w[i].dstSet = set;
-        vkUpdateDescriptorSets(V.dev, nw, w, 0, NULL);
+        if (V.bindless && nii > 1 && cacheable) indexed_writes(g_set_epoch, w, nw);
+        else vkUpdateDescriptorSets(V.dev, nw, w, 0, NULL);
         if (cacheable && nk <= SET_KEY_ARENA_WORDS - g_set_key_used) {
             memcpy(g_set_keys + g_set_key_used, key, nk * sizeof *key);
             g_setc[k].h = h; g_setc[k].epoch = g_set_epoch; g_setc[k].l = s->dsl; g_setc[k].set = set; g_setc[k].off = g_set_key_used; g_setc[k].n = nk;

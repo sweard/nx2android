@@ -392,6 +392,7 @@ static void build_dump(void) {   // (the crash handler: no locks, no allocation)
             int fd = open(g_cskip_path, O_WRONLY | O_CREAT | O_APPEND, 0644); if (fd >= 0) { if (write(fd, ln, (size_t)k) == k) fprintf(stderr, "[dm] [vk] noted in %s: this compute pipeline is not made again on this driver version\n", g_cskip_path); close(fd); } } }
     if (!n) fprintf(stderr, "[dm] [vk] no pipeline was being built\n");
 }
+static _Thread_local int db_build;
 static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshader_t *const stg_in[3]) {
     // #404: the Samsung driver crashed compiling a pipeline after reporting no vertex-buffer support for RGB16F.
     // Check the final formats here, after integer remapping and for keys restored by prewarm.
@@ -537,6 +538,7 @@ static VkPipeline build_pipeline(const pkey *k, VkPipelineLayout layout, vkshade
     VkRenderPass prp = rp_on() ? rp_compat(k->ncol, k->cfmt, k->dfmt, k->samples) : VK_NULL_HANDLE;   // with render passes, pipelines are made against a compatible one
     if (!prp && !V.has_dynrender) { build_end(bs); return (VkPipeline)1; }   // no compatible render pass and no dynamic rendering: no valid pipeline (pass_commit skips such passes)
     VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, prp ? NULL : &rci, 0, ns, ss, &vi, &ia, NULL, &vs, &rs, &ms, &ds, &cb, &dy, layout, prp, 0, VK_NULL_HANDLE, -1};
+    if (db_build) ci.flags |= VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
     if (bs >= 0) g_build[bs].phase = 2;
     uint64_t begin_ns = pipe_times || gh_on ? tick() : 0;
     VkResult r = vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &p);

@@ -26,6 +26,8 @@ int prog_key(const prog_t *p, unsigned st, uint8_t key[8]);
 #include "gfx_vk_exec_passes.inc"   // render passes: attachments, aliases, LRZ touches, clears at pass start, pass splits
 #include "gfx_vk_exec_formats.inc"   // formats and enums: NVN to Vulkan
 #include "gfx_vk_exec_pipelines.inc"   // programs and pipelines: creation, the prewarm record, the per-thread build note for crash dumps
+#include "gfx_vk_descriptor_buffer.inc"
+#include "gfx_vk_bindless.inc"
 #include "gfx_vk_exec_descriptors.inc"   // descriptors: sets, the descriptor hash, texture and sampler handles
 #include "gfx_vk_exec_draws.inc"   // draws: vertex input, index and indirect draws, the BC stand-in draw
 #include "gfx_vk_exec_xfb.inc"   // transform feedback and the geometry-shader split

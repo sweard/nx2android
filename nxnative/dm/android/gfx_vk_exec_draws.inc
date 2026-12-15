@@ -414,6 +414,8 @@ static int prepare_draw(int prim, int indexed) {
     g_var_now = var;
     VkDescriptorSet sets[5] = {0};
     uint32_t dofs[5][96], ndofs = 0, dall[3 * 96];
+    db_trial = V.db && !g_tracing && !g_x_setverify && !var && !k.raster_discard &&
+        !S.sh[2] && nsets == 2 && !(dbg_draw() & 4) && db_supported(S.sh[0]) && db_supported(S.sh[1]) && db_ready();
     uint64_t t1d = tick();
     for (int st = 0; st < 3; st++) if (S.sh[st] && !(st == 1 && k.raster_discard)) {
         uint64_t m0 = g_set_memo; int n0 = g_stn[st]; g_stn[st] = g_fbn[st] = 0; g_coll_st = st;   // the images it is collected with (vk_watch; fb_note, which a memoized set restores itself); a memoized set keeps the last ones
@@ -474,6 +476,8 @@ static int prepare_draw(int prim, int indexed) {
     VkPipeline p = graphics_pipeline(&k, layout);
     uint64_t t1 = tick(); g_vkst.ns_pipe += t1 - t0 - tdesc;
     if (!p) { g_vkst.skip_pipe++; return 0; }
+    VkPipelineLayout buffered = VK_NULL_HANDLE; VkDeviceSize offsets[2];
+    if (db_trial && !db_draw(&k, (unsigned)nsets, layout, &p, &buffered, offsets)) db_fallback(sets, dsl, (unsigned)nsets);
     texbind(&k);
     if (g_ubolog_key && g_ubolog_n > 0 && S.sh[0] && S.sh[0]->key == g_ubolog_key) {   // DM_VK_UBO_LOG: the pipeline the draw got, and its key's hash
         uint64_t kh = fnv(1469598103934665603ull, &k, sizeof k); VKLOG("ubo: present %llu pipeline %p key %016llx um %llx/%llx im %llx/%llx", (unsigned long long)g_tex_frame, (void *)p, (unsigned long long)kh,
@@ -481,6 +485,7 @@ static int prepare_draw(int prim, int indexed) {
     if (g_barrier_stats) bs_draw(k.raster_discard);
     g_vkst.draws++; if (++g_pass_draws > g_vkst.max_pass_draws) g_vkst.max_pass_draws = g_pass_draws;
     if (!k.raster_discard) vk_oq_begin_draw();   // this pass's first counted draw begins the occlusion query the rest of the pass counts into; a rasterizer-discard draw has no fragments, so it would count zero anyway
+    if (vk_secondary && vk_secondary_cut()) { g_bc_stale = 1; S.bound_pipe = VK_NULL_HANDLE; }
     if (p != S.bound_pipe) { uint64_t tb = g_prof_on ? tick() : 0; vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); S.bound_pipe = p; if (g_prof_on) g_prof_ns[4] += tick() - tb; }
     set_dynamic(cb);
     if (var == 1) { vkCmdSetDepthBias(cb, 0, 0, 0); memset(&g_bc.po, 0xff, sizeof g_bc.po); }
@@ -488,11 +493,14 @@ static int prepare_draw(int prim, int indexed) {
     for (int i = 0; i < nsets; i++) { at[i] = ndofs; for (int st = 0; st < 3; st++)   // the dynamic offsets: by set, then binding
         if (S.sh[st] && !(st == 1 && k.raster_discard) && S.sh[st]->set == i) { memcpy(dall + ndofs, dofs[i], sizeof(uint32_t) * (size_t)S.sh[st]->ndyn); ndofs += (uint32_t)S.sh[st]->ndyn; } }
     at[nsets] = ndofs;
-    for (int i = 0; i < nsets; i++) if (!sets[i]) sets[i] = vk_alloc_set(dsl[i]);   // an absent stage's set: from the empty layout vk_pipeline_layout filled in
+    if (!buffered) for (int i = 0; i < nsets; i++) if (!sets[i]) sets[i] = vk_alloc_set(dsl[i]);   // an absent stage's set: from the empty layout vk_pipeline_layout filled in
     // DM_VK_SETSPLIT=1 (live): under the same layout, only the run of sets whose handle or dynamic offsets changed is bound again. Adreno's vkCmdBindDescriptorSets
     // took ~22% of the replay thread on Unicorn Overlord's battle map (one load in it), and a draw that moves only its vertex stage's offsets sent the fragment set too
     uint64_t bind_start = vk_perf_detail ? tick() : 0;
-    if (!(dbg_draw() & 4) && g_setsplit && !bc_fresh() && !(g_x_nobcm & BCM_SETS) && g_bc.lay == layout && g_bc.nsets == (uint32_t)nsets && g_bc.ndofs == ndofs) {
+    if (buffered) {
+        vk_dq_descriptors(cb, buffered, db_current->base, (unsigned)nsets, offsets);
+        g_bc.lay = VK_NULL_HANDLE;   // standard sets must be rebound after a buffer
+    } else if (!(dbg_draw() & 4) && g_setsplit && !bc_fresh() && !(g_x_nobcm & BCM_SETS) && g_bc.lay == layout && g_bc.nsets == (uint32_t)nsets && g_bc.ndofs == ndofs) {
         int lo = -1, hi = -1;
         for (int i = 0; i < nsets; i++) if (g_bc.sets[i] != sets[i] || memcmp(g_bc.dofs + at[i], dall + at[i], sizeof *dall * (at[i + 1] - at[i]))) { if (lo < 0) lo = i; hi = i; }
         if (lo >= 0) {

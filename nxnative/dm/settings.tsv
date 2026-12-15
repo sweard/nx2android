@@ -287,11 +287,13 @@ DM_TOUCH_STATES	int		profile	start	hle_hid.c	GetTouchScreenStates hands back thi
 DM_UDC_SELFTEST	str		debug,ios	?	nvn_mtl.m	
 DM_UI_LANG	str		app	start	front_android.c	overlay UI language: unset follows the device locale (persist.sys.locale / ro.product.locale); any value starting with "z" ("zh", "zh-CN", "zh-TW") gives Chinese, anything else English. The Chinese strings are Simplified, so every zh* locale gets Simplified Chinese
 DM_UNBUFFERED	bool	1	debug	start	front_android.c	0 = motion events (sticks, the d-pad hat, touch moves) come batched to the view's frames as before; default asks for unbuffered dispatch (View.requestUnbufferedDispatch, Android 11+) for joystick and pointer sources
+DM_VK_ACCESS_TRACK	bool	0	debug	start	gfx_vk_dq.c	track transfer dependencies with multithread replay and enable render pass image diagnostics
 DM_VK_ALPHA_TEST	bool	0	profile	start	gfx_vk_exec_draws.inc	1 = apply NVN's alpha test (SetAlphaTest / SetAlphaRef): fragments whose colour-0 alpha fails the comparison are discarded
 DM_VK_ASYNC_PIPE	bool	1	profile	live	gfx_vk_exec.c	0 = new pipelines are built on the replay thread, not in the background
 DM_VK_AUTO_SPLIT	bool	0	debug	start	gfx_vk_exec_state.inc	adapt the long-pass split threshold after two consistent timing windows
 DM_VK_BARRIER_STATS	bool	0	debug	live	gfx_vk_exec_state.inc	count potential independent pairs of adjacent render passes and exclusions. Diagnostic only, keeps all barriers. Use DM_LOG_FPS for 600-present totals
 DM_VK_BC_DRAW	int	0	profile	start	gfx_vk_tex.c	a BC texture the game draws blocks into through an uncompressed view (one texel a block, as a GPU encoder writes) gets a stand-in image in that view's format, sized in blocks, that its passes draw into: 0 = off (draws go into the image itself), 1 = 3D textures only, 2 = every BC texture. Blocks go back into the image after each pass; on a device without BC textures (PowerVR) BC1-BC5 are decoded into its CPU-decoded image on the GPU (shaders/bcdec.comp), with the stand-in seeded once from guest memory, so a GPU copy into the image (at any time) or a CPU upload after its first pass is undone where a pass leaves blocks uncovered. BC6H and BC7 there keep the direct path. Breath of the Wild's teleport noise needs it
+DM_VK_BINDLESS	bool	0	debug	start	gfx_vk_descriptor_device.inc	reuse shader-indexed image and sampler arrays and use a slot-local 64-pair table for drawn texture blits
 DM_VK_BIND_DUMP	str		debug	start	gfx_vk_exec.c	writes the storage of the texture that binding of that pixel shader really resolved to (at most 8 files) to `$DM_ROOT/bind_<fs>_b<binding>_<w>x<h>_f<format>_s<serial>.bin` (the current folder when `DM_ROOT` is unset); slots alone are polluted by stale entries of earlier draws
 DM_VK_BLIT_DRAW	bool		debug	live	gfx_vk_exec_copies.inc	0: a texture blit between formats that needs a transfer image (an sRGB texture over a UNORM image) goes through transfer images, as before (default: drawn into a view of the destination in its texture's format, blit_draw; Link's Awakening's per-frame scene blit)
 DM_VK_C2_FAST	bool	1	debug	live	gfx_vk_exec.c	c2 driver segments found by the hash of their slots instead of built and hashed for every draw whose bindings changed (drv_shared; docs/ARCHITECTURE.md, Descriptor cache hashing); 0 = built every time (A/B)
@@ -308,6 +310,8 @@ DM_VK_CUBE_ATT_1LAYER	bool	0	profile	start	gfx_vk_tex.c	1 = a cube render target
 DM_VK_CUBE_WIDEN	bool	0	profile	start	gfx_vk_tex.c	1 = a cube read through fewer than six faces of a cube-compatible image takes the whole cube (Pokemon Sword's reflection probe; otherwise refused and read as zero)
 DM_VK_DBG_DRAW	int		debug	live	gfx_vk_exec.c	bisection aids: skip command kinds; 1 no draw calls, 2 no vertex buffers, 4 no descriptor sets
 DM_VK_DEFER_CLEAR	bool	0	profile	live	gfx_vk_exec.c	opt-in (default 0): on 0-draw deferred clear passes, drop unmodified attachments (loadOp != CLEAR) and forward full-image cleared depth copies as vkCmdClearDepthStencilImage (saves two 1080p attachment load/store round trips per frame on The Great Ace Attorney Chronicles)
+DM_VK_DESCRIPTOR_BUFFER	bool	0	debug	start	gfx_vk_descriptor_device.inc	use descriptor buffers for eligible graphics draws on Vulkan 1.3 with EXT descriptor buffer
+DM_VK_DESCRIPTOR_CAPS	bool	0	debug	start	gfx_vk_descriptor_device.inc	log descriptor indexing and descriptor buffer capabilities without enabling either path
 DM_VK_DISPLAY_STORAGE	bool	0	profile	start	gfx_vk_tex.c	1 = a display texture may also be bound as a storage image without the NVN IMAGE flag (gfx_vk_tex.c)
 DM_VK_DQ_BATCH	int	0	debug	start	gfx_vk_dq.c	batch 2-64 Vulkan commands per recorder publication with multithread replay
 DM_VK_DQ_PARTS	bool	0	debug	start	gfx_vk_dq.c	experimental recorder-thread early submits with DM_VK_MT_REPLAY=1 and preallocated buffers. Final submit stays synchronous.
@@ -316,6 +320,7 @@ DM_VK_DRIVER	str		porter	start	gfx_vk_core.c	the Vulkan driver library in the AP
 DM_VK_DYN_UBO	bool		debug	start	gfx_vk_shader.c	no dynamic uniform-buffer offsets (descriptor reuse drops)
 DM_VK_FDZ	bool	1	profile	live	gfx_vk_exec.c	no fragment-depth variants: draws that test a depth buffer a fragment shader wrote through `gl_FragDepth` (in the last two presents) normally get a variant of their fragment shader that writes `gl_FragDepth = gl_FragCoord.z`, the same depth tested after the shader, out of Adreno's early culling, whi
 DM_VK_FEEDBACK_COPY	bool		profile	start	gfx_vk_exec.c	a draw that samples an attachment of its own pass (a feedback loop Vulkan leaves undefined) samples a copy made before it (1) or the attachment in place (0); unset: the feedback_copy quirk row decides (on for PowerVR)
+DM_VK_FINE_BARRIERS	bool	0	debug	start	gfx_vk_dq.c	narrow internal barriers of complete transfer groups and omit redundant barriers with multithread replay
 DM_VK_FLIPY	bool		debug	live	gfx_vk_exec.c	the old clip-space y convention (pictures flip)
 DM_VK_FMT_4444	bool	0	profile	start	gfx_vk_tex.c	1 = NVN RGBA4 textures (format 0x39) get VK_FORMAT_A4B4G4R4_UNORM_PACK16 where the device samples it, not the 16-bit table value (64033, not a format); Star Ocean First Departure R's UI text
 DM_VK_FRONT	int		debug	start	gfx_vk_exec.c	2`
@@ -401,6 +406,9 @@ DM_VK_RP	bool		debug	start	gfx_vk_exec.c	dynamic rendering instead of cached `Vk
 DM_VK_SAMP_LOG	bool		debug	live	gfx_vk_exec.c gfx_vk_tex.c	log the next n sampler registrations (ID, LOD range, wrap, aniso, compare, border, present, thread) and each submission's start, in time order with the replay's lines
 DM_VK_SCALED_FETCH	bool	0	profile	start	gfx_vk_exec.c	a USCALED / SSCALED vertex format the device cannot fetch, read by a float input, is fetched as the UINT / SINT format of its layout and converted to float in the vertex shader (vk_spv_vertex.h) instead of the pipeline being skipped. Toy Story 3 Complete Edition's profile sets it: the Adreno 740 has no R8G8B8A8_USCALED, its skinned characters' bone indices
 DM_VK_SCRATCH_MB	bool		debug	?	gfx_vk_core.c	
+DM_VK_SECONDARY	bool	0	debug	start	gfx_vk_secondary.inc	record eligible render passes into slot-owned secondary command buffers with multithread replay
+DM_VK_SECONDARY_AUTO	bool	0	debug	start	gfx_vk_secondary.inc	adapt secondary task size and record short passes inline
+DM_VK_SECONDARY_WORKERS	int	0	debug	start	gfx_vk_secondary.inc	extra parallel recording threads (1-3) with secondary command buffers
 DM_VK_SETSPLIT	bool	0	profile	live	gfx_vk_exec_draws.inc	1 = for a matching layout, rebind only the contiguous range of descriptor sets with changed handles or dynamic offsets
 DM_VK_SHADERS	str		app	?	gfx_vk_shader.c	the shader bundle (shaders.dmsv); default: the files folder's
 DM_VK_SHOT	str		debug	start	gfx_vk_present.c	headless runs: save those presents (`DM_VK_SHOT_DIR`)

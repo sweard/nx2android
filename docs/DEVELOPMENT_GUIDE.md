@@ -467,6 +467,25 @@ Use `DM_LOG_FPS=1` for diagnostic runs. Pair `DM_VK_SUBMIT_STATS=1` with `DM_VK_
 
 Host checks include `test_runtime_optimizations`, `test_vk_dq`, `test_vk_indirect_compute`, `test_masked_color_attachments`, `test_vk_compute_history` and `test_vk_write_texels`. Put the NDK's `spirv-as` and `spirv-val` on PATH to validate a complete shader before and after optimization. No device performance claim follows from these tests.
 
+### P2 Vulkan experiments
+
+All eight settings are Android-only startup experiments. They default to zero. Add the required settings to `env.txt`, restart, and remove them to return to the baseline. Use the same `DM_VK_MT_REPLAY` value on both sides of a comparison. The recorder-specific paths need `DM_VK_MT_REPLAY=1`. No game profile enables these experiments.
+
+| Step | Example setting | Scope and fallback |
+| --- | --- | --- |
+| 1 | `DM_VK_ACCESS_TRACK=1` | Collect access counts for adjacent passes and, with the recorder enabled, read-after-write, write-after-read, write-after-write and possible aliases for transfers. Leaves synchronization unchanged. |
+| 2 | `DM_VK_FINE_BARRIERS=1` | With the recorder, automatically track transfer groups. Collapse consecutive full barriers and narrow internal dependencies to transfer stages. Disjoint byte ranges of the same buffer can omit the internal dependency. Keep the outer ordering, image transitions, ownership transfers, shader and unknown boundaries. |
+| 3 | `DM_VK_SECONDARY=1` | With the recorder, use one secondary per eligible render pass by default. Dynamic rendering, queries, transform feedback, push constants, direct calls, partial or oversized packets use the inline path. A slot can use 64 secondaries per lane. |
+| 4 | `DM_VK_SECONDARY_WORKERS=2` | With step 3, add up to three workers beside the recorder. Divide the pass at fully rebound draws, normally every 32 draws. A worker creation failure reduces parallelism. Recording failures replay the whole pass inline. |
+| 5 | `DM_VK_SECONDARY_AUTO=1` | With step 3, tune task size between 16 and 128 draws from average recording cost. Aim for 200 microseconds per task. Keep short passes inline and merge a short tail with its neighbour. |
+| 6 | `DM_VK_DESCRIPTOR_CAPS=1` | Log descriptor indexing features, table limits, descriptor buffer eligibility and alignment. The probe alone leaves device creation and descriptor bindings unchanged. |
+| 7 | `DM_VK_DESCRIPTOR_BUFFER=1` | Request `VK_EXT_descriptor_buffer` on eligible Vulkan 1.3 devices. Use a 1 MiB arena per active slot for two-stage graphics draws with image/sampler and registered uniform buffers. Bake dynamic offsets into addresses. Imported pools, unsupported descriptors, missing functions, failed variants and capacity limits keep ordinary sets. |
+| 8 | `DM_VK_BINDLESS=1` | On capable indexing devices, reuse identical image and sampler arrays of 2–32 elements on set misses. Drawn texture blits use a 64-entry table of image/sampler pairs. A full table still accepts a hit. New pairs beyond capacity use a standard set. The game's shader ABI and profile-specific slot interpretation are unchanged. |
+
+For example, compare step 3 alone with steps 3–5 using the same recorder configuration. Use `DM_LOG_FPS=1` for diagnostic runs. Inspect the transfer, secondary and descriptor counters alongside the native frame times. Transfer analysis needs already published records on both sides. Keep queue batching fixed between runs. A cold descriptor buffer run may build an extra pipeline, and collecting complete writes can cost more than memoized sets. Compare cold and warm runs separately.
+
+The host tests in `test_vk_dq` and `test_vk_descriptor_paths` use simulated driver entry points. The shader check uses the NDK's `glslc` and `spirv-val`. On a future device run, first check a debug build with Vulkan validation enabled, then compare images, guest progress, frame times, latency, memory and thermal state without validation. Include a large pass, an early split, overlay/present overlap, a scene with changing texture bindings, and a driver without the optional extensions.
+
 ## Pull requests
 
 A pull request needs at least one run on a real Android device by its author, named in its text (device, driver, game and version, commit, what was played, proof). Community testers only confirm a tested result. [CONTRIBUTING.md](../CONTRIBUTING.md) has the full rule; `.github/pull_request_template.md` asks for each item.

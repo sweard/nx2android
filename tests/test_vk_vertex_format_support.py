@@ -38,7 +38,7 @@ typedef struct {
 } vkshader_t;
 static vkshader_t *stage_vs;
 static struct { uint64_t pipes_built; } g_vkst;
-static int pipe_times, gh_on;
+static int pipe_times, gh_on, db_build;
 #define gh_note(...) ((void)0)
 static uint64_t tick(void) { return 0; }
 #define pipe_time(...) ((void)0)

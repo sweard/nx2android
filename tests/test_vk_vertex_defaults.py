@@ -22,7 +22,8 @@ enum { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO=1, VK_STRUCTURE_TYPE_MEMORY_ALLOCATE
        VK_SHARING_MODE_EXCLUSIVE=0, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT=1, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT=2 };
 #define VK_WHOLE_SIZE (~0ull)
 #define VKCHK(x) assert((x)==0)
-static struct { int dev; } V;
+static struct { int dev, db; } V;
+#define vk_db_host(...) NULL
 static unsigned buffers, allocations;
 static void *memory[8], *bound[8];
 static int vk_mem_type(unsigned bits, unsigned flags, int unused) { (void)bits; (void)flags; (void)unused; return 0; }
@@ -59,7 +60,7 @@ int main(void) {
 
 def harness_source():
     source = SOURCE.read_text(encoding='utf-8')
-    begin = source.index('static VkBuffer static_buf(int which)')
+    begin = source.index('static void *shader_host(')
     end = source.index("// a shader's c1 constants", begin)
     return PREFIX + source[begin:end] + SUFFIX
 

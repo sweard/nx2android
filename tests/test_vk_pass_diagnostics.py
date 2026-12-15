@@ -64,6 +64,9 @@ int main(void) {
         src = csrc.read('nxnative/dm/android/gfx_vk_exec_draws.inc')
         self.probe(r"""
 #define BCM_SETS 1
+#define VK_NULL_HANDLE 0
+static int buffered, buffer_calls;
+#define vk_dq_descriptors(...) (buffer_calls++)
 #define VK_PIPELINE_BIND_POINT_GRAPHICS 1
 #define dbg_draw() 0
 #define bc_fresh() fresh
@@ -93,5 +96,7 @@ int main(void) {
     g_setsplit=0; dall[2]++; bind(0,3,3);
     assert(vk_rperf.bind_calls==8 && vk_rperf.bound_sets==18 && vk_rperf.bound_offsets==18 && vk_rperf.bind_ns==9);
     vk_perf_detail=0; sets[1]++; bind(0,3,3); assert(vk_rperf.bind_calls==8 && clock_ticks==18);
+    buffered=1; bind(0,0,0); assert(!g_bc.lay && buffer_calls==1);
+    buffered=0; bind(0,3,3);
 }
 """)

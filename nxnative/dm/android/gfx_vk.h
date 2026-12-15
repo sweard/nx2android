@@ -22,6 +22,10 @@
 extern int vk_perf_detail;
 void vk_dq_replay_scope(int replay, int split);
 extern int vk_dq_async_parts, vk_dq_record_tid;
+extern int vk_secondary;
+void vk_secondary_slot(unsigned slot);
+void vk_secondary_begin(VkCommandBuffer cb);
+int vk_secondary_cut(void);
 void vk_dq_before_queue(void);   // before locking g_vk_queue_mu, never while holding it
 void vk_dq_part(VkQueue q, VkCommandBuffer main, VkCommandBuffer upload, VkCommandBuffer next);
 int vk_dq_finish_parts(void);   // after vkEndCommandBuffer has drained the recorder
@@ -47,7 +51,7 @@ extern vk_replay_perf vk_rperf;
 #define VK_DEV_FNS(X) \
     X(vkGetDeviceQueue) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkBindImageMemory) X(vkGetBufferMemoryRequirements) \
     X(vkGetImageMemoryRequirements) X(vkCreateImage) X(vkDestroyImage) X(vkCreateImageView) X(vkDestroyImageView) X(vkCreateSampler) X(vkDestroySampler) X(vkMapMemory) X(vkUnmapMemory) X(vkFlushMappedMemoryRanges) X(vkInvalidateMappedMemoryRanges) \
-    X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkResetCommandPool) X(vkResetCommandBuffer) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkQueueSubmit) X(vkQueueWaitIdle) X(vkDeviceWaitIdle) \
+    X(vkCmdExecuteCommands) X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkResetCommandPool) X(vkResetCommandBuffer) X(vkAllocateCommandBuffers) X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkQueueSubmit) X(vkQueueWaitIdle) X(vkDeviceWaitIdle) \
     X(vkCreateSemaphore) X(vkDestroySemaphore) X(vkWaitSemaphores) X(vkGetSemaphoreCounterValue) X(vkCreateFence) X(vkWaitForFences) X(vkResetFences) X(vkDestroyFence) \
     X(vkCmdPipelineBarrier) X(vkCmdCopyBuffer) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdCopyImage) X(vkCmdBlitImage) X(vkCmdFillBuffer) X(vkCmdUpdateBuffer) \
     X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) X(vkCmdClearAttachments) X(vkCmdResolveImage) \
@@ -70,6 +74,8 @@ typedef struct {
     VkInstance inst; VkPhysicalDevice pd; VkDevice dev; VkQueue q; uint32_t qf;
     VkPhysicalDeviceProperties props; VkPhysicalDeviceMemoryProperties mem;
     VkPipelineCache pcache;
+    int db, db_robust, bindless;
+    VkPhysicalDeviceDescriptorBufferPropertiesEXT db_props;
     int has_bc, has_astc, has_gs, has_gs_pointsize, has_depth_clip_ctl, has_custom_border, has_robust2, has_xfb, has_imageless, has_dtiming, has_dynrender, has_timeline, has_draw_count;
     int has_hqreset, oq_precise;   // hostQueryReset (the occlusion ring's slots go back on the completion thread) and occlusionQueryPrecise (exact counts, not just nonzero)
     int has_vp_out;        // VK_EXT_shader_viewport_index_layer enabled: vertex shaders may write ViewportIndex with its capability, the translator's (gfx_vk_shader.c spv_strip_vpi)
@@ -83,6 +89,21 @@ typedef struct {
     int tbuf_single_uniform, tbuf_single_storage;
 } vkdev_t;
 extern vkdev_t V;
+enum { VK_TABLE_SIZE = 64, VK_TABLE_SLOTS = 8, VK_DB_BYTES = 1 << 20 };
+typedef struct {
+    PFN_vkGetBufferDeviceAddress address;
+    PFN_vkGetDescriptorSetLayoutSizeEXT size;
+    PFN_vkGetDescriptorSetLayoutBindingOffsetEXT offset;
+    PFN_vkGetDescriptorEXT get;
+    PFN_vkCmdBindDescriptorBuffersEXT bind;
+    PFN_vkCmdSetDescriptorBufferOffsetsEXT set;
+} vk_db_funcs;
+extern vk_db_funcs vk_db;
+void *vk_db_host(VkBufferCreateInfo info, VkBuffer *b, VkDeviceMemory *mem, VkDeviceAddress *address);
+VkDeviceAddress vk_db_addr(VkBuffer b, VkDeviceSize off, VkDeviceSize len);
+void vk_descriptor_slot(unsigned slot);
+void vk_descriptor_report(void);
+void vk_dq_descriptors(VkCommandBuffer cb, VkPipelineLayout layout, VkDeviceAddress addr, unsigned n, const VkDeviceSize *offsets);
 extern char g_vk_driver[32];   // the driver in use for the frame rate counter's driver row: "TURNIP 27.0.0", "QCOM 512.676.53" (set at init, gfx_vk_core.c)
 const void *vk_sg_pin(VkShaderStageFlagBits stage, const uint32_t *local);   // DM_VK_SUBGROUP_PIN: a game pipeline stage's pNext, NULL when the driver picks its size (local: a compute shader's workgroup size)
 // gfx_vk_subgroup.c (no Vulkan): the module as subgroups of one invocation when it uses a subgroup class not in ops (its stage's; 0 when the device has none there).

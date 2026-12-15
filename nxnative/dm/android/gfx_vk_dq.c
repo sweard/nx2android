@@ -23,7 +23,7 @@
 #define DQ_REAL(f) static PFN_##f r_##f;
 DQ_CMDS(DQ_REAL) DQ_SYNC(DQ_REAL)
 #define DQ_OP(f) OP_##f,
-enum { OP_WRAP, DQ_CMDS(DQ_OP) OP_PART, OP_N };
+enum { OP_WRAP, DQ_CMDS(DQ_OP) OP_PART, OP_PASS, OP_DB, OP_N };
 
 // ---- the queue: one producer, one consumer; positions count bytes since the start (the ring index is position % RING), records 16-byte aligned ----
 enum { RING = 32 << 20 };
@@ -98,8 +98,10 @@ static void dq_publish(uint64_t w) {
         break;
     }
 }
+static void capture_flush(int complete);
 static void drain_at(unsigned site) {
     if (!g_on) return;
+    if (vk_secondary) capture_flush(0);
     // rec_end publishes before returning to either producer. Snapshot all completed
     // calls without waiting for an unrelated command still being copied into the ring.
     uint64_t w = atomic_load_explicit(dq_batch ? &dq_ready : &g_pub, memory_order_acquire);
@@ -137,7 +139,7 @@ static void ring_room(uint64_t n) {   // under g_pl: until n more bytes fit; the
         wake(); sched_yield();
     }
 }
-static void *rec_begin(uint32_t op, VkCommandBuffer cb, size_t n) {   // room for a record with n bytes after its header
+static void *ring_begin(uint32_t op, VkCommandBuffer cb, size_t n) {   // room for a record with n bytes after its header
     size_t need = (sizeof(rec_hdr) + n + 15) & ~(size_t)15;   // 16-byte records: the ring's end always has room for a whole header
     if (need > RING / 4) return NULL;   // (no call copies that much: such a call is made directly)
     pthread_spin_lock(&g_pl);   // released by rec_end
@@ -153,7 +155,7 @@ static void *rec_begin(uint32_t op, VkCommandBuffer cb, size_t n) {   // room fo
     rec_hdr *h = (rec_hdr *)(g_ring + off); h->op = op; h->size = (uint32_t)need; h->cb = cb;
     return h + 1;
 }
-static void rec_end(void *payload) {
+static void ring_end(void *payload) {
     rec_hdr *h = (rec_hdr *)payload - 1; g_w += h->size; g_dq_recs++;
     if (dq_batch) {
         atomic_store_explicit(&dq_ready, g_w, memory_order_release);
@@ -168,6 +170,8 @@ static void rec_end(void *payload) {
     pthread_spin_unlock(&g_pl);
     wake();
 }
+#include "gfx_vk_capture.inc"
+
 // copying helpers: a record is a fixed struct followed by its arrays
 #define ARR(T, p, n) ((n) && (p) ? (size_t)(n) * sizeof(T) : 0)
 static uint8_t *put(uint8_t **at, const void *src, size_t n) { uint8_t *d = *at; if (n) memcpy(d, src, n); *at += n; return d; }
@@ -250,9 +254,33 @@ int vk_dq_finish_parts(void) {
     return drop;
 }
 
-static void run(const rec_hdr *h) {
-    const uint8_t *p = (const uint8_t *)(h + 1); VkCommandBuffer cb = h->cb;
+typedef struct { VkPipelineLayout layout; VkDeviceAddress addr; VkDeviceSize offsets[3]; unsigned n; } db_cmd;
+static void db_run(VkCommandBuffer cb, const db_cmd *a) {
+    const uint32_t indices[3] = {0};
+    VkDescriptorBufferBindingInfoEXT bi = {VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT, NULL, a->addr,
+        VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT | VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT};
+    vk_db.bind(cb, 1, &bi);
+    vk_db.set(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, a->layout, 0, a->n, indices, a->offsets);
+}
+void vk_dq_descriptors(VkCommandBuffer cb, VkPipelineLayout layout, VkDeviceAddress addr, unsigned n, const VkDeviceSize *offsets) {
+    if (n > 3) die("[vk] invalid descriptor buffer set count");
+    db_cmd a = {.layout = layout, .addr = addr, .n = n};
+    memcpy(a.offsets, offsets, n*sizeof *offsets);
+    if (!g_on) { db_run(cb, &a); return; }
+    db_cmd *p = rec_begin(OP_DB, cb, sizeof *p);
+    *p = a; rec_end(p);
+}
+static void run_begin_pass(const a_rpbegin *src, VkCommandBuffer cb, VkSubpassContents contents) {
+    a_rpbegin a = *src;
+    const uint8_t *q = (const void *)(src+1);
+    a.bi.pClearValues = a.bi.clearValueCount ? (const VkClearValue *)q : NULL; q += a.bi.clearValueCount * sizeof(VkClearValue);
+    if (a.has_ab) { a.ab.pAttachments = (const VkImageView *)q; a.bi.pNext = &a.ab; } else a.bi.pNext = NULL;
+    r_vkCmdBeginRenderPass(cb, &a.bi, contents);
+}
+static void run_cb(const rec_hdr *h, VkCommandBuffer cb) {
+    const uint8_t *p = (const uint8_t *)(h + 1);
     switch (h->op) {
+    case OP_DB: db_run(cb, (const void *)p); break;
     case OP_PART: run_part(cb, (const void *)p); break;
     case OP_vkCmdPipelineBarrier: { const a_barrier *a = (const void *)p; const uint8_t *q = p + sizeof *a;
         const VkMemoryBarrier *m = (const void *)q; q += a->nm * sizeof *m; const VkBufferMemoryBarrier *b = (const void *)q; q += a->nb * sizeof *b; const VkImageMemoryBarrier *im = (const void *)q;
@@ -269,10 +297,7 @@ static void run(const rec_hdr *h) {
     case OP_vkCmdClearDepthStencilImage: { const a_clrimg *a = (const void *)p; r_vkCmdClearDepthStencilImage(cb, a->i, a->l, &a->ds, a->n, (const VkImageSubresourceRange *)(p + sizeof *a)); break; }
     case OP_vkCmdClearAttachments: { const a_clratt *a = (const void *)p; const VkClearAttachment *at = (const void *)(p + sizeof *a);
         r_vkCmdClearAttachments(cb, a->na, at, a->nr, (const VkClearRect *)(at + a->na)); break; }
-    case OP_vkCmdBeginRenderPass: { a_rpbegin a; memcpy(&a, p, sizeof a); const uint8_t *q = p + sizeof a;
-        a.bi.pClearValues = a.bi.clearValueCount ? (const VkClearValue *)q : NULL; q += a.bi.clearValueCount * sizeof(VkClearValue);
-        if (a.has_ab) { a.ab.pAttachments = (const VkImageView *)q; a.bi.pNext = &a.ab; } else a.bi.pNext = NULL;
-        r_vkCmdBeginRenderPass(cb, &a.bi, a.c); break; }
+    case OP_vkCmdBeginRenderPass: { const a_rpbegin *a = (const void *)p; run_begin_pass(a, cb, a->c); break; }
     case OP_vkCmdEndRenderPass: r_vkCmdEndRenderPass(cb); break;
     case OP_vkCmdBeginRendering: { a_rbegin a; memcpy(&a, p, sizeof a);
         a.ri.pColorAttachments = a.ri.colorAttachmentCount ? (const VkRenderingAttachmentInfo *)(p + sizeof a) : NULL;
@@ -314,6 +339,12 @@ static void run(const rec_hdr *h) {
     default: break;
     }
 }
+#include "gfx_vk_secondary.inc"
+static void run(const rec_hdr *h) {
+    if (h->op == OP_PASS) secondary_pass(h->cb, (const void *)(h+1));
+    else run_cb(h, h->cb);
+}
+#include "gfx_vk_access.inc"
 static void *recorder_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk record"); uint64_t r = 0;
     for (;;) {
@@ -333,7 +364,11 @@ static void *recorder_main(void *arg) {
                 atomic_fetch_add_explicit(&g_ns_rec_sleep, dq_ns() - t1, memory_order_relaxed);
             }
         }
-        while (r != pub) { const rec_hdr *h = (const rec_hdr *)(g_ring + r % RING); run(h); r += h->size; atomic_store_explicit(&g_rd, r, memory_order_release); }
+        while (r != pub) { const rec_hdr *h = (const rec_hdr *)(g_ring + r % RING);
+            if (track_access && full_barrier(h)) r = transfer_window(r, pub, h);
+            else { run(h); r += h->size; }
+            atomic_store_explicit(&g_rd, r, memory_order_release);
+        }
         if (atomic_load(&g_draining)) { pthread_mutex_lock(&g_mu); pthread_cond_broadcast(&g_dcv); pthread_mutex_unlock(&g_mu); }
     }
     return NULL;
@@ -488,10 +523,14 @@ uint64_t vk_dq_cpu_ns(void) {
 
 void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
     const char *e = getenv("DM_VK_MT_REPLAY"); if (!(e && atoi(e) > 0)) return;
+    const char *track = getenv("DM_VK_ACCESS_TRACK"), *fine = getenv("DM_VK_FINE_BARRIERS");
+    fine_barriers = fine && atoi(fine) > 0;
+    track_access = fine_barriers || (track && atoi(track) > 0);
     pthread_spin_init(&g_pl, PTHREAD_PROCESS_PRIVATE);
     if (!(g_ring = malloc(RING))) { VKLOG("[RED] DM_VK_MT_REPLAY: no memory for the queue; recording on the replay thread"); return; }
 #define DQ_SWAP(f) r_##f = f; if (r_##f) f = w_##f;
     DQ_CMDS(DQ_SWAP) DQ_SYNC(DQ_SWAP)
+    secondary_init();
     { const char *sp = getenv("DM_VK_DQ_SPIN"); g_spin = sp && atoi(sp) > 0; if (g_spin) VKLOG("DM_VK_DQ_SPIN=1: the replay queue waits in sched_yield loops (as before)"); }
     const char *batch = getenv("DM_VK_DQ_BATCH");
     int n = batch ? atoi(batch) : 0;
@@ -514,6 +553,8 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
 // spinning idle and asleep (the rest of the period it was making calls)
 void vk_dq_report(void) {
     if (!g_on) return;
+    access_report();
+    secondary_report();
     if (vk_perf_detail) {
         if (dq_batch) VKLOG("queue batch=%u publications=%llu", dq_batch, (unsigned long long)atomic_exchange(&dq_publications, 0));
         static const char *const scope[] = {"external", "replay", "split"};

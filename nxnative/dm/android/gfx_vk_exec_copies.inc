@@ -160,29 +160,40 @@ static int depth_scale(VkCommandBuffer cb, vkimg_t *s, vkimg_t *d, VkImageSubres
 // B10G11R11 scene into an sRGB texture over a UNORM image every frame: through transfer images that was three full-screen transfers and a driver allocation under each
 // vkCmdCopyImage (kgsl_sharedmem_alloc, a third of the replay thread on the Y700 with the transfer images kept). DM_VK_BLIT_DRAW=0 (live): transfer images, as before
 #include "blitdraw_frag.spv.h"
-static struct { VkPipelineLayout pl; VkDescriptorSetLayout dsl; VkSampler samp[2]; VkShaderModule vs, fs; int bad; VkFormat f[8]; VkPipeline p[8]; int n; } g_bd;
-static VkPipeline bd_pipeline(VkFormat fmt) {
-    for (int i = 0; i < g_bd.n; i++) if (g_bd.f[i] == fmt) return g_bd.p[i];
-    if (g_bd.bad || g_bd.n == 8 || !V.has_dynrender) return VK_NULL_HANDLE;
-    if (!g_bd.pl) {
+#include "blitindexed_frag.spv.h"
+typedef struct { VkPipelineLayout pl; VkDescriptorSetLayout dsl; VkSampler samp[2]; VkShaderModule vs, fs; int bad; VkFormat f[8]; VkPipeline p[8]; int n; } blit_state;
+static blit_state g_bd, g_bd_indexed;
+static VkPipeline bd_pipeline(VkFormat fmt, blit_state *bd) {
+    int indexed = bd == &g_bd_indexed;
+    for (int i = 0; i < bd->n; i++) if (bd->f[i] == fmt) return bd->p[i];
+    if (bd->bad || bd->n == 8 || !V.has_dynrender) return VK_NULL_HANDLE;
+    if (!bd->pl) {
         VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
         VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 1, &b};
         VkPushConstantRange pr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};
         VkShaderModuleCreateInfo vi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, sizeof maskclear_vert_spv, maskclear_vert_spv}, fi = vi;
         fi.codeSize = sizeof blitdraw_frag_spv; fi.pCode = blitdraw_frag_spv;
-        VkResult r = vkCreateDescriptorSetLayout(V.dev, &li, NULL, &g_bd.dsl);
-        VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &g_bd.dsl, 1, &pr};
-        if (!r) { void vk_dsl_register(VkDescriptorSetLayout l, const VkDescriptorSetLayoutBinding *b, uint32_t n); vk_dsl_register(g_bd.dsl, &b, 1); r = vkCreatePipelineLayout(V.dev, &pli, NULL, &g_bd.pl); }
+        VkDescriptorBindingFlags flags = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                                         VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
+        VkDescriptorSetLayoutBindingFlagsCreateInfo bindings = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO, NULL, 1, &flags};
+        if (indexed) {
+            li.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+            li.pNext = &bindings; b.descriptorCount = VK_TABLE_SIZE;
+            pr.size = 20; fi.codeSize = sizeof blitindexed_frag_spv; fi.pCode = blitindexed_frag_spv;
+        }
+        VkResult r = vkCreateDescriptorSetLayout(V.dev, &li, NULL, &bd->dsl);
+        VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, 0, 1, &bd->dsl, 1, &pr};
+        if (!r) { void vk_dsl_register(VkDescriptorSetLayout l, const VkDescriptorSetLayoutBinding *b, uint32_t n); if (!indexed) vk_dsl_register(bd->dsl, &b, 1); r = vkCreatePipelineLayout(V.dev, &pli, NULL, &bd->pl); }
         for (int k = 0; k < 2 && !r; k++) { VkFilter f = k ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
             VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, NULL, 0, f, f, VK_SAMPLER_MIPMAP_MODE_NEAREST,
                 VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
-            r = vkCreateSampler(V.dev, &si, NULL, &g_bd.samp[k]); }
-        if (!r) r = vkCreateShaderModule(V.dev, &vi, NULL, &g_bd.vs);
-        if (!r) r = vkCreateShaderModule(V.dev, &fi, NULL, &g_bd.fs);
-        if (r) { g_bd.bad = 1; VKRED_ONCE(117, "blit draw: layout, sampler or shader (%d): blits go through transfer images", r); return VK_NULL_HANDLE; }
+            r = vkCreateSampler(V.dev, &si, NULL, &bd->samp[k]); }
+        if (!r) r = vkCreateShaderModule(V.dev, &vi, NULL, &bd->vs);
+        if (!r) r = vkCreateShaderModule(V.dev, &fi, NULL, &bd->fs);
+        if (r) { bd->bad = 1; VKRED_ONCE(117, "blit draw: layout, sampler or shader (%d): falling back", r); return VK_NULL_HANDLE; }
     }
-    VkPipelineShaderStageCreateInfo ss[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, g_bd.vs, "main", NULL},
-                                             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, g_bd.fs, "main", NULL}};
+    VkPipelineShaderStageCreateInfo ss[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_VERTEX_BIT, bd->vs, "main", NULL},
+                                             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_FRAGMENT_BIT, bd->fs, "main", NULL}};
     VkPipelineVertexInputStateCreateInfo vin = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, NULL, 0, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0};
     VkPipelineViewportStateCreateInfo vs = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, NULL, 0, 1, NULL, 1, NULL};
@@ -193,11 +204,11 @@ static VkPipeline bd_pipeline(VkFormat fmt) {
     VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, NULL, 0, 0, 0, 1, &cba, {0, 0, 0, 0}};
     VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR}; VkPipelineDynamicStateCreateInfo dy = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, 2, dyn};
     VkPipelineRenderingCreateInfo rci = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, NULL, 0, 1, &fmt};
-    VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rci, 0, 2, ss, &vin, &ia, NULL, &vs, &rs, &ms, &ds, &cb, &dy, g_bd.pl, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+    VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rci, 0, 2, ss, &vin, &ia, NULL, &vs, &rs, &ms, &ds, &cb, &dy, bd->pl, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
     VkPipeline p = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &p)) { VKRED_ONCE(118, "blit draw: no pipeline for format %d: those blits go through transfer images", fmt); p = VK_NULL_HANDLE; }
+    if (vkCreateGraphicsPipelines(V.dev, V.pcache, 1, &ci, NULL, &p)) { VKRED_ONCE(118, "blit draw: no pipeline for format %d: falling back", fmt); p = VK_NULL_HANDLE; }
     vk_pipeline_cache_changed();
-    g_bd.f[g_bd.n] = fmt; g_bd.p[g_bd.n++] = p; return p;
+    bd->f[bd->n] = fmt; bd->p[bd->n++] = p; return p;
 }
 static int blit_draw(VkCommandBuffer cb, vkimg_t *s, vkimg_t *d, const vkfmt_t *sf, const vkfmt_t *df, VkImageSubresourceLayers ss, VkImageSubresourceLayers ds, const p_copy_t2t *c, int mir) {   // 1: drawn. mir: NVNcopyFlags' MIRROR_X 4 / MIRROR_Y 8 (CF_MIRROR_*, below)
     { static unsigned chk; static int on = 1; if (!(chk++ & 63)) { const char *e = getenv("DM_VK_BLIT_DRAW"); on = !(e && !atoi(e)); } if (!on) return 0; }
@@ -207,17 +218,28 @@ static int blit_draw(VkCommandBuffer cb, vkimg_t *s, vkimg_t *d, const vkfmt_t *
     int lin = (c->flags & 1) && (sp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
     VkImageView sv = vk_img_view(s, sf->vk, ss.mipLevel, ss.baseArrayLayer, 0), dv = vk_img_view(d, df->vk, ds.mipLevel, ds.baseArrayLayer, 1);
     if (!sv || !dv) return 0;
-    VkPipeline p = bd_pipeline(df->vk); if (!p) return 0;
+    blit_state *bd = &g_bd;
+    VkPipeline p = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    uint32_t index = 0;
+    if (V.bindless) {
+        p = bd_pipeline(df->vk, &g_bd_indexed);
+        if (p) set = table_image(g_bd_indexed.dsl, sv, g_bd_indexed.samp[lin], &index);
+        if (set) bd = &g_bd_indexed;
+    }
+    if (!set) {
+        p = bd_pipeline(df->vk, bd); if (!p) return 0;
+        set = vk_alloc_set(bd->dsl);
+        VkDescriptorImageInfo ii = {bd->samp[lin], sv, VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ii};
+        vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
+    }
     uint32_t sw = s->w >> ss.mipLevel ? s->w >> ss.mipLevel : 1, sh = s->h >> ss.mipLevel ? s->h >> ss.mipLevel : 1, dw = d->w >> ds.mipLevel ? d->w >> ds.mipLevel : 1, dh = d->h >> ds.mipLevel ? d->h >> ds.mipLevel : 1;
     float srw = (float)c->sr.width, srh = (float)(c->sr.height ? c->sr.height : 1), drw = (float)c->dr.width, drh = (float)(c->dr.height ? c->dr.height : 1);
     float kx = srw / drw, ky = srh / drh, dx0 = (float)c->dr.xoffset, dy0 = (float)c->dr.yoffset;
     // source texel = sx0 + (x - dx0)·k, or mirrored sx0 + (dx0 + dw - x)·k, over the source level's size
     float m[4] = {(mir & 4 ? -kx : kx) / (float)sw, (mir & 8 ? -ky : ky) / (float)sh,
                   ((float)c->sr.xoffset + (mir & 4 ? (dx0 + drw) * kx : -dx0 * kx)) / (float)sw, ((float)c->sr.yoffset + (mir & 8 ? (dy0 + drh) * ky : -dy0 * ky)) / (float)sh};
-    VkDescriptorSet set = vk_alloc_set(g_bd.dsl);
-    VkDescriptorImageInfo ii = {g_bd.samp[lin], sv, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &ii};
-    vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
     VkRect2D area = {{c->dr.xoffset, c->dr.yoffset}, {(uint32_t)c->dr.width, (uint32_t)(c->dr.height ? c->dr.height : 1)}};
     int whole = !c->dr.xoffset && !c->dr.yoffset && area.extent.width == dw && area.extent.height == dh;
     VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, NULL, dv, VK_IMAGE_LAYOUT_GENERAL, VK_RESOLVE_MODE_NONE, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -225,9 +247,10 @@ static int blit_draw(VkCommandBuffer cb, vkimg_t *s, vkimg_t *d, const vkfmt_t *
     VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, area, 1, 0, 1, &ca, NULL, NULL};
     vkCmdBeginRendering(cb, &ri);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); S.bound_pipe = VK_NULL_HANDLE;
-    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_bd.pl, 0, 1, &set, 0, NULL);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bd->pl, 0, 1, &set, 0, NULL);
     VkViewport vp = {0, 0, (float)dw, (float)dh, 0, 1}; vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &area);
-    vkCmdPushConstants(cb, g_bd.pl, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof m, m);
+    vkCmdPushConstants(cb, bd->pl, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof m, m);
+    if (bd == &g_bd_indexed) vkCmdPushConstants(cb, bd->pl, VK_SHADER_STAGE_FRAGMENT_BIT, 16, sizeof index, &index);
     vkCmdDraw(cb, 3, 1, 0, 0);
     vkCmdEndRendering(cb);
     g_bc_stale = 1;   // the next draw sets its viewport, scissor and bindings again (bc_fresh)

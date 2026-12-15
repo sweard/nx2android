@@ -36,7 +36,8 @@ def harness():
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static struct { VkDevice dev; VkPhysicalDeviceProperties props; } V;
+static struct { VkDevice dev; VkPhysicalDeviceProperties props; int db; } V;
+#define vk_db_host(...) NULL
 typedef struct { int stage, index; uint64_t addr, size; } p_bind_buf;
 static struct { p_bind_buf ssbo[6][16], ubo[6][16]; uint64_t tex[6][256], img[6][8], samp[6][128]; } S;
 static uint32_t g_dispatch[3], g_draw_binst;

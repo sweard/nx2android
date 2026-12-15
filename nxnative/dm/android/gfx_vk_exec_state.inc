@@ -238,7 +238,7 @@ static void list_gpu_clock(void) {
     VKLOG("GPU clock present=%llu current_hz=%lld max_hz=%lld (-1 unavailable)", (unsigned long long)g_tex_frame, hz, cap);
 }
 static void x_read(void) { cpu_ready_config(); prune_color_config(); { const char *e = getenv("DM_VK_DBG_DRAW"); g_dbg_draw_live = e ? atoi(e) : 0; } { uint64_t s = 0; const char *e = getenv("DM_VK_SKIP_OPS"); for (const char *q = e; q && *q;) { char *n; long v = strtol(q, &n, 10); if (n == q) break; if (v > 0 && v < 64) s |= 1ull << v; q = *n ? n + 1 : n; } g_skip_ops_live = s; } const char *c = getenv("DM_VK_CB_DRAWS"); g_x_cbdraws = c ? atoi(c) : 128; g_sub_pass = 0;
-    { const char *e = getenv("DM_VK_BARRIER_STATS"); g_barrier_stats = e && atoi(e); }
+    { const char *e = getenv("DM_VK_BARRIER_STATS"); const char *t = getenv("DM_VK_ACCESS_TRACK"); g_barrier_stats = (e && atoi(e)) || (t && atoi(t)); }
     const char *fy = getenv("DM_VK_FLIPY"); g_flipy = !(fy && !atoi(fy));   // on unless DM_VK_FLIPY=0
     { const char *e = getenv("DM_VK_C2_FAST"); g_c2fast = !(e && !atoi(e)); }   // c2 segments found by their slots' hash (drv_shared); on unless DM_VK_C2_FAST=0
     if (g_x_listpasses) { g_x_listpasses = 0; setenv("DM_VK_TRACE_PASS", "-1", 1); }

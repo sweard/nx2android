@@ -117,6 +117,8 @@ static int is_on(const char *const *on, uint32_t n, const char *name) { for (uin
 typedef struct { VkBaseOutStructure h; VkBool32 b[24]; } featx_t;
 static VkBool32 *featx(featx_t *x, uint32_t n, VkStructureType s) { static VkBool32 off[24]; for (uint32_t i = 0; i < n; i++) if (x[i].h.sType == s) return x[i].b; return off; }   // (off: only 0 is written to it)
 
+#include "gfx_vk_descriptor_device.inc"
+
 static void completion_start(void);
 static void memlog_start(void);
 static void slots_init(void);
@@ -458,10 +460,26 @@ void vk_init(void) {
     float prio = 1;
     VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, NULL, 0, V.qf, 1, &prio};
     VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &enf, 0, 1, &qci, 0, NULL, non, on, NULL};
-    VKCHK(vkCreateDevice(V.pd, &dci, NULL, &V.dev));
+    VkPhysicalDeviceDescriptorBufferFeaturesEXT db_feature = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_BUFFER_FEATURES_EXT};
+    int probe = descriptor_probe(&f12, &ff.features, v12, v13, has_ext(ex, ne, VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME),
+        is_on(on, non, "VK_EXT_descriptor_indexing"), &db_feature);
+    V.db_robust = en.robustBufferAccess;
+    if (V.db && non < sizeof on/sizeof *on) {
+        db_feature.pNext = enf.pNext; enf.pNext = &db_feature;
+        on[non++] = VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME;
+        dci.enabledExtensionCount = non;
+        if (vkCreateDevice(V.pd, &dci, NULL, &V.dev) != VK_SUCCESS) {
+            enf.pNext = db_feature.pNext;
+            dci.enabledExtensionCount = --non;
+            V.db = 0;
+            VKLOG("descriptor buffer device creation failed, retrying with standard sets");
+            VKCHK(vkCreateDevice(V.pd, &dci, NULL, &V.dev));
+        }
+    } else { V.db = 0; VKCHK(vkCreateDevice(V.pd, &dci, NULL, &V.dev)); }
     vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)p_vkGetInstanceProcAddr(V.inst, "vkGetDeviceProcAddr");
 #define VK_LOADD(f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f); if (!f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f "KHR"); if (!f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f "EXT"); if (!f) f = (PFN_##f)p_vkGetInstanceProcAddr(V.inst, #f);   // a promoted function by its extension's name (Vulkan 1.1 / 1.2 devices); EXT too: vkResetQueryPool comes from VK_EXT_host_query_reset, and the instance fallback's loader trampoline for it jumps to NULL on a Vulkan 1.1 driver (Adreno 730)
     VK_DEV_FNS(VK_LOADD)
+    if (probe) descriptor_entry_points();
     // A driver can report the timeline-semaphore feature (and Vulkan 1.3) and still export no vkWaitSemaphores: the emulator's ranchu / gfxstream driver does
     // (both the device and the instance dispatcher return null for it and for vkGetSemaphoreCounterValue), and the first wait then called address 0
     // (SIGSEGV pc=0, lr=wait_fence+0x70, thread 'dm-vk-complete', South Park: The Stick of Truth). The feature query is not proof the entry points load:
@@ -1916,6 +1934,9 @@ void *vk_scratch(VkDeviceSize n, VkDeviceSize align, VkBuffer *buf, VkDeviceSize
     static VkDeviceSize blk = 0; if (!blk) { const char *e = getenv("DM_VK_SCRATCH_MB"); blk = e && atoi(e) > 0 ? (VkDeviceSize)atoi(e) << 20 : SCRATCH_BLOCK; }
     b->size = n > blk ? (n + 0xffff) & ~0xffffull : blk;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, b->size, POOL_USAGE, VK_SHARING_MODE_EXCLUSIVE};
+    if (V.db && (b->p = vk_db_host(bi, &b->b, &b->m, NULL))) {
+        b->used = n; *buf = b->b; *off = 0; return b->p;
+    }
     VKCHK(vkCreateBuffer(V.dev, &bi, NULL, &b->b));
     VkMemoryRequirements req; vkGetBufferMemoryRequirements(V.dev, b->b, &req);
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, NULL, req.size, vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0)};
@@ -2044,6 +2065,8 @@ static void begin_segment(int continuing) {
     if (vk_perf_detail) vk_dq_replay_scope(1, 0);
     if (submit_stats) submit_begin(continuing);
     slot_recycle(s);
+    if (vk_secondary) vk_secondary_slot((unsigned)g_cur);
+    if (V.db || V.bindless) vk_descriptor_slot((unsigned)g_cur);
     if (part_pool) s->part_drain_ns = vk_dq_wait_ns();   // the old fence owns the slot until recycle returns
     s->npost = 0; s->up_used = 0; s->ngw = 0;
     { const char *e = getenv("DM_VK_POOL_READBACK_RANGES"); s->readback_ranges = e && atoi(e); }
