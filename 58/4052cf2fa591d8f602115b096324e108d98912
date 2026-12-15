@@ -1,0 +1,38 @@
+nxnative/dm/android/fps_rates.h
+  s_de4f2e00809c00::t_ffe2e77d2514c0 2,29-43
+tests/test_vk_present_timing.py
+  s_e2654036b71187::t_e5d635d851fd57 167,176,178,180,183-184,186-187,190-191
+  s_e2654036b71187::t_c9275c2e56cfc5 162-166,168-175,177,179,181-182,185,188-189,192-193,235,373-391
+docs/ARCHITECTURE.md
+  s_e2654036b71187::t_c9275c2e56cfc5 541-542
+README.md
+  s_e2654036b71187::t_c9275c2e56cfc5 138-139
+nxnative/dm/android/gfx_vk_present.c
+  s_de4f2e00809c00::t_ffe2e77d2514c0 171,2179-2180
+nxnative/dm/android/front_android.c
+  s_de4f2e00809c00::t_ffe2e77d2514c0 309-311,984-993,1783-1790,1806,1817-1818,1825-1826,1828,1834-1836,2107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "584052cf2fa591d8f602115b096324e108d98912",
+  "prompts": {},
+  "sessions": {
+    "s_de4f2e00809c00": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a277c9-0ff7-7c93-8fc6-f78c1a2b577b",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_e2654036b71187": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c9-0ff7-7c93-8fc6-f78c1a2b577b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
