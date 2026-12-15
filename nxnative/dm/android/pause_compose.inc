@@ -53,7 +53,10 @@ static int pause_value(int item) {
     case OVM_MODE: return dm_opmode() != 0;
     case OVM_PAD: return pad_labels();
     case OVM_FRAMEGEN: return vk_lsfg_available() ? dm_framegen_backend() == FG_LSFG : -1;
-    case OVM_FG_TARGET: return ov_fps_choice(dm_framegen_target());
+    case OVM_FG_TARGET: {
+        int hz = dm_framegen_target();
+        return hz == 0 ? 2 : hz >= 90 ? 1 : 0;
+    }
     case OVM_SR: return dm_overlay_sr();
     case OVM_SHARP: return dm_overlay_sharp();
     case OVM_ZONE: return dm_overlay_stick_zone();
@@ -117,6 +120,20 @@ JNIEXPORT jint JNICALL Java_org_nx2a_PauseMenu_framegenOptions(JNIEnv *env, jobj
     (void)env; (void)self;
     // Bit 6 identifies the two RIFE choices even when neither model is available.
     return (1 << 6) | (dm_framegen_modes() << 2) | dm_framegen_backend();
+}
+
+// Installed drawers keep their three legacy indices. New drawers send the actual
+// output rate so a delayed tap cannot pick a different tier after a backend change.
+JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_fpsOptions(JNIEnv *env, jobject self) {
+    (void)self;
+    if (!dm_fps_review_mask()) return NULL;
+    jint data[2 + FPS_RATE_COUNT];
+    data[0] = dm_framegen_target();
+    data[1] = dm_framegen_enabled() ? 2 : 1;
+    int n = 2 + ov_fps_list(data + 2);
+    jintArray out = (*env)->NewIntArray(env, n);
+    if (out) (*env)->SetIntArrayRegion(env, out, 0, n, data);
+    return out;
 }
 
 JNIEXPORT jstring JNICALL Java_org_nx2a_PauseMenu_exportName(JNIEnv *env, jobject self) {
@@ -184,7 +201,16 @@ static void pause_apply(int index, int value) {
         case OVM_SHARP: menu_sharp(value); settings_save(); break;
         case OVM_MODE: menu_mode(value); break;
         case OVM_DISPLAY: menu_display(value); break;
-        case OVM_FG_TARGET: menu_set_fg_choice(value); break;
+        case OVM_FG_TARGET:
+            if (!dm_fps_review_mask()) menu_set_fg_choice(value);
+            else {
+                int hz = value;
+                if (value >= 0 && value <= 2)
+                    hz = fps_output_goal(dm_fps_review_mask(), dm_framegen_enabled(), value == 0 ? 60 : value == 1 ? 90 : 0);
+                int choice = ov_fps_choice(hz);
+                if (ov_fps_limit(choice) == hz) menu_set_fg_choice(choice);
+            }
+            break;
         default: menu_do(item); break;
         }
         return;

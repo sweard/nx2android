@@ -40,8 +40,9 @@ DM_FORCE_STRICT	str		debug	?	loader.c
 DM_FPS	int		debug,ios	?	nvn_mtl.m	
 DM_FPS_CEILING	int		porter	?	gfx_vk_present.c	the 30 fps ceiling of the profile (fps_ceiling) when 30; 0 lifts it. Default: the profile
 DM_FPS_HOLD	str		profile	?	hle_nvn.c	"off" = no frame hold; any other value holds. Default: the profile (fps_hold)
-DM_FPS_LOCKS	str		porter	?	hle_fpslock.c	a fpslock.tsv the porter wrote (FPSLocker rows for this build) when the host has none
+DM_FPS_LOCKS	str		porter	?	hle_fpslock.c	FPSLocker rows from porter for an exact build, enabled by review or when the host has no built-in rows
 DM_FPS_PIN	int	0	profile	live	perf_android.c	pin the governor at 60, 40 or 30 fps; 0 = no pin
+DM_FPS_REVIEW	bool	0	porter	start	hle_fpslock.c	apply reviewed FPS choices for the exact main Build ID
 DM_FPS_TARGET	int		profile	?	hle_fpslock.c loader.c	the frame rate the game is held to; 0 = the game's own. Default: the profile (fps_target)
 DM_FS	str		debug	?	main.c	
 DM_FSLOG	str		debug	?	hle_fs.c	line-buffered: runs end at the time-limit alarm or a crash, which never flush stdio

@@ -142,6 +142,9 @@ static void dm_perf_display_period(uint64_t ns) { display_period = ns; }
 static double window_vote, real_period;
 static int g_pace_on = 1, held, menu = -1, captures, followups, histories, forgets, goal, usable_rate, fail_setup;
 static _Atomic int g_set_framegen = 1;
+#include "fps_rates.h"
+static int review_mask;
+#define dm_fps_review_mask() review_mask
 #include "framegen.h"
 static int present_backend, available, npu_available, window_format, npu_window = 1;
 static void vk_vela_power(int on) { (void)on; }
@@ -328,6 +331,12 @@ int main(void) {
     assert(usable_rate == 0 && captures == 0);
     fail_setup = 2; g_set_framegen = 1; run_frames();
     assert(!available && usable_rate == 0 && captures == 0 && histories == 0);
+    fail_setup = 0; available = 1; review_mask = 63; goal = 120;
+    platform_refresh = 8333333; run_frames(); assert(usable_rate == 120);
+    platform_refresh = 11111111; run_frames(); assert(usable_rate == 90);
+    platform_refresh = 11764706; run_frames(); assert(usable_rate == 80);
+    platform_refresh = 16666667; run_frames(); assert(usable_rate == 60);
+    review_mask = 8; run_frames(); assert(usable_rate == 0);  // cannot interpolate fixed 60 on a 60 Hz display
     assert(framegen_followup_deadline(1000000000ull, .025) == 1025000000ull);
     assert(forgets > 0);
     return 0;

@@ -42,6 +42,8 @@ internal class PauseMenu(private val activity: PauseActivity) {
     private external fun sceneMode(): Int
     private var hasFramegenOptions = true
     private external fun framegenOptions(): Int
+    private var hasFpsOptions = true
+    private external fun fpsOptions(): IntArray?
     private var legacyState = false
     private external fun readStateV2(): IntArray
     private external fun readState(): IntArray
@@ -110,6 +112,10 @@ internal class PauseMenu(private val activity: PauseActivity) {
             } else -1
             if (mode >= 0) state[4 + MenuItem.MODE.nativeId] = mode
             model = MenuSnapshot(
+                fpsOptions = if (hasFpsOptions) {
+                    try { fpsOptions()?.toList().orEmpty() }
+                    catch (_: UnsatisfiedLinkError) { hasFpsOptions = false; emptyList() }
+                } else emptyList(),
                 supports1080p = mode >= 0,
                 section = MenuSection.entries.getOrElse(state[1]) { MenuSection.GAME },
                 checkpoint = state[2],

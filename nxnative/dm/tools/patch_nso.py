@@ -66,16 +66,16 @@ else:
 #   OBS = {build ID: [(offset, number, original instruction word, reason)]}: observation gates. Numbers match OBS_* in the host's hle.h; the original instruction must be position
 #     independent (no PC-relative / branch / anything involving x18 or tpidr), asserted offline; when the host has no callback attached the gate block goes in and out once and returns
 #   FRAME_STEP = {build ID: function(ctx)}: the frame step stubs of a main ("Frame step in whole vsyncs" below)
-#   DM_PATCHES_EXTRA (os.pathsep-separated files outside the repository): CUTS only, added after the registered ones of the same build (an Android port's 60 fps code bytes from a
+#   DM_PATCHES_EXTRA (os.pathsep-separated files outside the repository): CUTS and reviewed FPS_AUX references, added after the registered ones of the same build (an Android port's 60 fps code bytes from a
 #     FPSLocker config, porter/fpslocker.py); an overlap with a registered cut fails that cut's original-bytes assert
 PATCH_FILES = [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sdk_patches.py')] + sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../games/*/patches.py')))
 EXTRA_PATCH_FILES = [p for p in os.environ.get('DM_PATCHES_EXTRA', '').split(os.pathsep) if p]
 def load_patches():
-    tables, where = {'CUTS': {}, 'OBS': {}, 'FRAME_STEP': {}}, {}
+    tables, where = {'CUTS': {}, 'OBS': {}, 'FRAME_STEP': {}, 'FPS_AUX': {}}, {}
     for n, path in enumerate(PATCH_FILES + EXTRA_PATCH_FILES):
         spec = importlib.util.spec_from_file_location(f'patches_{n}', path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
         extra = path in EXTRA_PATCH_FILES
-        assert not extra or not getattr(m, 'OBS', None) and not getattr(m, 'FRAME_STEP', None), f'{path}: DM_PATCHES_EXTRA files hold CUTS only'
+        assert not extra or not getattr(m, 'OBS', None) and not getattr(m, 'FRAME_STEP', None), f'{path}: DM_PATCHES_EXTRA files hold CUTS and FPS_AUX only'
         for kind, table in tables.items():
             for bid, v in getattr(m, kind, {}).items():
                 if extra: table[bid] = list(table.get(bid, [])) + list(v); continue
@@ -95,6 +95,19 @@ if BUILD_ID in PATCHES['FRAME_STEP'] and NAME == 'main':
     if FAR: IMAGE_SIZE = FS_STATE_OFF + 0x4000   # patch area before the base: the state page is one more zero page of the image (the loaders map IMAGE_SIZE read-write; Astral Chain 1.0.1)
     else: PATCH_OFF = max(PATCH_OFF, (FS_STATE_OFF + 0x4000 + 0xFFFF) & ~0xFFFF)
 cuts = list(PATCHES['CUTS'].get(BUILD_ID, []))
+# Only address construction is supported here. Keep the variable page outside the RX patch area and the read-only keys.
+FPS_AUX_OFF = 0
+if NAME == 'main' and BUILD_ID in PATCHES['FPS_AUX']:
+    if os.environ.get('DM_TARGET') != 'android' or FS_STATE_OFF: raise ValueError('incompatible FPS variable layout')
+    FPS_AUX_OFF = KEY_PAGE_OFF + 0x4000
+    if FAR: IMAGE_SIZE = FPS_AUX_OFF + 0x4000
+    else: PATCH_OFF = max(PATCH_OFF, (FPS_AUX_OFF + 0x4000 + 0xFFFF) & ~0xFFFF)
+    for off, expected, op, reg, variable in PATCHES['FPS_AUX'][BUILD_ID]:
+        if (not 0 <= off <= TEXT_END - 4 or off % 4 or not 0 <= variable < 256 or variable % 4 or
+                op not in ('adrp', 'add') or not 0 <= reg <= 30 or reg == 18 or struct.unpack_from('<I', IMG, off)[0] != expected):
+            raise ValueError('invalid FPS variable reference or unexpected instruction')
+        word = ADRP(reg, off, FPS_AUX_OFF) if op == 'adrp' else ADDI(reg, reg, variable)
+        cuts.append((off, expected.to_bytes(4, 'little').hex(), word.to_bytes(4, 'little').hex(), 'FPSLocker variable address'))
 # An archived export may predate optional SDK cuts. Keep that choice scoped to
 # the exact SDK module, never suppress game cuts or observation/frame-step gates.
 sdk_unpatched = os.environ.get('DM_EXPORT_SDK_UNPATCHED', '').split(',')
@@ -1312,6 +1325,7 @@ with open(P('fixups.tsv'), 'w') as f:
     f.write(f'# PATCH_OFF\t{PATCH_OFF:#x}\n# KEY_PAGE_OFF\t{KEY_PAGE_OFF:#x}\n# KEY_PAGE_SIZE\t0x4000\n# TEXT_END\t{TEXT_END:#x}\n# RO_OFF\t{RO_OFF:#x}\n# DATA_OFF\t{DATA_OFF:#x}\n')
     if FAR: f.write(f'# IMAGE_SIZE\t{IMAGE_SIZE:#x}\n# FILE_IMAGE_LEN\t{FILE_IMAGE_LEN:#x}\n')   # patch area before the base (negative PATCH_OFF): whole image size, length of the image part of the file
     for k in KEY_INDEX: f.write(f'# KEY_{k}_IDX\t{KEY_INDEX[k]}\n')
+    if FPS_AUX_OFF: f.write(f'# FPS_AUX_OFF\t{FPS_AUX_OFF:#x}\n')
     if FS_STATE_OFF: f.write(f'# FPS_STATE_OFF\t{FS_STATE_OFF:#x}\n')   # frame step state page (FRAME_STEP): the loader writes the target fps there
     if RENDER_SCALE: f.write('# RENDER_SCALE\t1\n')   # a render-scale stub reads state +0x10 (the loader ignores the key; dm/games/settings.py offers the setting by it)
     f.write(f'# TARGET\t{TARGET}\n')   # the slot access differs per OS: the host refuses an image rewritten for the other one

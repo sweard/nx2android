@@ -2064,8 +2064,7 @@ static void fstep_tick(const win_t *o) {
         memset(held, 0, sizeof held);
     }
     if (elapsed_hz) {
-        // A zero step selects the patch's elapsed-time path. Present at the 2x producer period
-        // without rounding 1/45 s to one or two ticks of the guest's 60 Hz clock.
+        // The patch measures elapsed time without rounding the producer period to whole 60 Hz ticks.
         __atomic_store_n((uint32_t *)(dm_fps_state + 0x20), 0, __ATOMIC_RELAXED);
         atomic_exchange(&g_fs_replay_ns, 0);
         return;
@@ -2128,6 +2127,13 @@ static float dyn_scale_level(const char *e, float *budget) {
     if (!strcmp(e, "high")) { *budget = 0.80f; return 0.50f; }
     float m = strtof(e, NULL); return m >= 0.5f && m <= 0.95f ? m : 0;
 }
+// Count only real frames towards the GPU budget. A new engine tier starts a fresh sample window.
+__attribute__((weak)) int dm_engine_rate(void) { return 0; }
+static int dyn_engine_rate(int *last, int *samples) {
+    int fps = dm_engine_rate();
+    if (fps != *last) { *last = fps; *samples = 0; }
+    return fps;
+}
 static void dyn_scale_tick(uint64_t presents) {
     static float sc = 1.0f; static double win[30]; static int n;
     if (presents % 30 == 0) {
@@ -2136,6 +2142,8 @@ static void dyn_scale_tick(uint64_t presents) {
             if (!m) { sc = 1.0f; memcpy(dm_fps_state + 0x10, &sc, sizeof sc); } }
     }
     if (!g_dyn_min) return;
+    static int last_rate;
+    int rate = dyn_engine_rate(&last_rate, &n);
     double g = -1; for (uint64_t f = g_frame; f-- > 0 && g_frame - f <= 8;) { g = mtl_gpu_ms(f); if (g >= 0) break; }
     if (g < 0 || (fstep_on() && atomic_load(&g_fs_k) > 60 / (fps_step_cap() ? fps_step_cap() : 60))) return;   // frames held longer than the cap's vsyncs: the GPU clocks down with the slack, so its time says nothing about the cap
     win[n++] = g; if (n < 30) return; n = 0;
@@ -2143,7 +2151,7 @@ static void dyn_scale_tick(uint64_t presents) {
     for (int i = 1; i < 30; i++) { double x = s[i]; int j = i; while (j && s[j - 1] > x) { s[j] = s[j - 1]; j--; } s[j] = x; }
     // no frame step: the rate the game presents at (its interval), or DM_DYN_FPS for a game that paces itself at 30 with interval 1 (nvn_game_fps reads 60 there)
     const char *df = getenv("DM_DYN_FPS"); int dfps = df ? atoi(df) : 0;
-    double p90 = s[26], budget = g_dyn_budget * 1000.0 / (fps_step_cap() ? fps_step_cap() : dfps == 30 || dfps == 60 ? dfps : nvn_game_fps());
+    double p90 = s[26], budget = g_dyn_budget * 1000.0 / (rate ? rate : fps_step_cap() ? fps_step_cap() : dfps == 30 || dfps == 60 ? dfps : nvn_game_fps());
     float nsc = p90 > budget ? sc - 0.05f : p90 < 0.7 * budget ? sc + 0.05f : sc;
     if (nsc < g_dyn_min) nsc = g_dyn_min;
     if (nsc > 1.0f) nsc = 1.0f;
@@ -2183,6 +2191,8 @@ static void engine_dyn_tick(uint64_t presents) {
             lo = m; bud = b; n = 0; if (!m && k != 1) { k = 1; gclk_set(1); } }
     }
     if (!lo) return;
+    static int last_rate;
+    int rate = dyn_engine_rate(&last_rate, &n);
     double g = -1; for (uint64_t f = g_frame; f-- > 0 && g_frame - f <= 8;) { g = mtl_gpu_ms(f); if (g >= 0) break; }
     if (g < 0) return;
     win[n++] = g; if (n < 30) return; n = 0;
@@ -2190,7 +2200,7 @@ static void engine_dyn_tick(uint64_t presents) {
     for (int i = 1; i < 30; i++) { double x = s[i]; int j = i; while (j && s[j - 1] > x) { s[j] = s[j - 1]; j--; } s[j] = x; }
     // The frame time is the rate frames are held at: a 30 fps ceiling (game.tsv fps_ceiling, dm_pacing.c) holds them at 33 ms although the game asks interval 1, where
     // nvn_game_fps() says 60 (Violet with patches.py: a 15 ms budget held k at 1.38 in every scene whose GPU p90 passed 15 ms, the Odin 2's whole first town)
-    int fps = dm_pacing_ceiling() == 30 ? 30 : nvn_game_fps();
+    int fps = rate ? rate : dm_pacing_ceiling() == 30 ? 30 : nvn_game_fps();
     double p90 = s[26], budget = bud * 1000.0 / fps, kmax = 1.0 / ((double)lo * lo);
     double nk = p90 > budget ? k * 1.15 : p90 < 0.7 * budget ? k / 1.15 : k;
     if (nk < 1) nk = 1;

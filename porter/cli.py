@@ -33,7 +33,7 @@ def _parser():
                     help='runtime checkpoints for NVN/Vulkan ports with the system keyboard (default: enabled; unregistered builds are experimental)')
     po.add_argument('--native-keyboard', action=argparse.BooleanOptionalAction, default=True, help='use the Android Unicode keyboard and, on single-screen ports, the additional swipe drawer (default: enabled; requires JDK 17+ and SDK Platform 36)')
     po.add_argument('--external-display', action=argparse.BooleanOptionalAction, default=True, help='use the phone as a gamepad when an external display connects (default: enabled; requires JDK 17+ and Android SDK Platform 36)')
-    po.add_argument('--fps60', action='store_true', help='60 fps: the profile\'s own frame-rate cap, else the community\'s FPSLocker-Warehouse config of the game\'s build, fetched from GitHub')
+    po.add_argument('--fps60', action='store_true', help='enable 60 fps or the reviewed FPS menu for this build. May fetch FPSLocker-Warehouse from GitHub')
     po.add_argument('--mod', dest='mods', action='append', default=[], metavar='PATH',
                     help='a mod of yours to build in, once per mod: a folder or .zip as emulators read them (exefs/<build ID>.ips or .pchtxt code patches, a romfs '
                          'folder; Atmosphère\'s atmosphere/ layout too) or one .ips / .pchtxt file. Code patches are applied to the module of their build ID before it is '

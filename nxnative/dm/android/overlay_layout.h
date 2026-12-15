@@ -5,6 +5,7 @@
 #include <math.h>
 #include "checkpoint_android.h"
 #include "framegen.h"
+#include "fps_rates.h"
 #include <stdlib.h>
 #include "dm_input.h"
 // The overlay's UI language (implemented in front_android.c: DM_UI_LANG=zh|en, else device locale).
@@ -415,13 +416,37 @@ static inline int ov_menu_tab_at(float x, const float p[4]) { float r[4]; ov_men
 int dm_framegen_backend(void);
 int dm_framegen_modes(void);
 static inline int ov_menu_fg_choice(int item) { return item == OVM_FG_TARGET || item == OVM_FRAMEGEN; }
-enum { OVM_FPS_CHOICES = 3 };
-static inline int ov_fps_choice(int fps) { return fps == 90 ? 1 : fps == 0 ? 2 : 0; }
-static inline int ov_fps_limit(int choice) { return choice == 1 ? 90 : choice == 2 ? 0 : 60; }
+// Keep the original three indices for existing ports. For reviewed builds only
+// show rates the engine accepts, or twice those rates when interpolation is on.
+static inline int ov_fps_list(int *out) {
+    int mask = dm_fps_review_mask();
+    if (!mask) { out[0] = 60; out[1] = 90; out[2] = 0; return 3; }
+    int scale = dm_framegen_backend() == FG_OFF ? 1 : 2, count = 0;
+    for (int i = 0; i < FPS_RATE_COUNT; i++)
+        if ((mask & (1 << i)) && fps_rates[i] * scale <= 120) out[count++] = fps_rates[i] * scale;
+    return count;
+}
+static inline int ov_fps_choice(int fps) {
+    int rates[FPS_RATE_COUNT], n = ov_fps_list(rates);
+    for (int i = 0; i < n; i++) if (rates[i] == fps) return i;
+    return 0;
+}
+static inline int ov_fps_limit(int choice) {
+    int rates[FPS_RATE_COUNT], n = ov_fps_list(rates);
+    return choice < 0 || choice >= n ? -1 : rates[choice];
+}
 static inline int ov_fps_choice_bits(int fps, int tab) {
+    if (tab == OV_TAB_GAME && dm_fps_review_mask()) {
+        // Game tab has no overlay switch. Use bit zero for the third index bit.
+        int i = ov_fps_choice(fps);
+        return ((i & 1) << OVM_FG_90_BIT) | ((i >> 1 & 1) << OVM_FG_UNCAPPED_BIT) | (i >> 2);
+    }
     return (fps == 0) << OVM_FG_UNCAPPED_BIT | (tab == OV_TAB_GAME && fps == 90) << OVM_FG_90_BIT;
 }
-static inline int ov_menu_choice_count(int item) { return item == OVM_FRAMEGEN ? FG_MODE_COUNT : OVM_FPS_CHOICES; }
+static inline int ov_menu_choice_count(int item) {
+    int rates[FPS_RATE_COUNT];
+    return item == OVM_FRAMEGEN ? FG_MODE_COUNT : ov_fps_list(rates);
+}
 // Frame generation has two rows: Off and LSFG beside the label, then both RIFE models across the panel.
 static inline void ov_menu_choice_rect(const float row[4], int item, int choice, float box[4]) {
     float right = row[0] + row[2] - row[3] * .15f;
@@ -432,8 +457,9 @@ static inline void ov_menu_choice_rect(const float row[4], int item, int choice,
         box[1] = row[1] + row[3] * (choice < FG_RIFE_ULTRA_FAST ? .06f : .52f);
         box[3] = row[3] * .42f;
     } else {
-        box[2] = row[2] * .20f;
-        box[0] = right - (OVM_FPS_CHOICES - choice) * box[2];
+        int count = ov_menu_choice_count(item);
+        box[2] = row[2] * .60f / count;
+        box[0] = right - (count - choice) * box[2];
         box[1] = row[1] + row[3] * .27f;
         box[3] = row[3] * .46f;
     }

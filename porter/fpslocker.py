@@ -1,13 +1,14 @@
 # 60 fps from the community's FPSLocker configs (`porter port --fps60`): masagrator's FPSLocker-Warehouse keeps, per game build, the memory writes that lift a game's
 # own frame limit on a Switch (FORMAT.md there). The port fetches the one config of the build it packs, and converts it for the host:
 #   ALL_FPS write / evaluate_write / compare / evaluate_compare at MAIN addresses → fpslock.tsv in the data pack, which hle_fpslock.c reads at launch (DM_FPS_LOCKS) and
-#     writes into game memory on every present, as it does its own rows. The expressions depend only on the frame rate target, so they are evaluated here for 30 and 60
+#     writes into game memory on every present, as it does its own rows. The expressions depend only on the frame rate target, so they are evaluated here for 30 and 60 or the exact profile rates
 #   MASTER_WRITE bytes → CUTS of a patches file for the rewriter (patch_nso.py DM_PATCHES_EXTRA), with the original bytes taken from the game's main
+#   Reviewed scalar variables and paired ADRP/ADD address references use a separate, writable page in main.
 #   block timing: dropped (it switches off FPSLocker's own frame delay, which the host does not have)
-# A config that uses anything else (asm_a64, DECLARATIONS, VARIABLE / HEAP / ALIAS addresses, refresh_rate) is refused whole: its entries work together, and half of them
+# A config outside the reviewed subset (arbitrary assembly, HEAP / ALIAS addresses, refresh_rate) is refused whole: its entries work together, and half of them
 # can leave the game worse off than at 30 fps. Of the 1,462 configs on 2026-10-28, 1,160 convert.
 # The warehouse has no license: its configs are fetched for the player's own build at port time and never kept in the repository.
-import ast, math, re, struct, urllib.error, urllib.request
+import ast, hashlib, math, re, struct, urllib.error, urllib.request
 from pathlib import Path
 
 RAW = 'https://raw.githubusercontent.com/masagrator/FPSLocker-Warehouse/v4/SaltySD/plugins/FPSLocker/patches/{tid}/{bid}.yaml'
@@ -77,6 +78,7 @@ def values(v, kind, t, evaluated):   # the value list of an entry at target t, a
         n = evaluate(x, t) if evaluated else x
         if isinstance(n, bool) or not isinstance(n, (int, float)): raise Refused(f'value {x!r} is not a number')
         n = float(n) if kind in ('float', 'double') else int(n)   # FPSLocker converts the double to the type as C does: integers truncated
+        if isinstance(n, float) and not math.isfinite(n): raise Refused('non-finite value')
         try: struct.pack('<' + TYPES[kind], n)
         except struct.error: raise Refused(f'value {x!r} = {n} does not fit {kind}') from None
         out.append(n)
@@ -102,14 +104,65 @@ def parse(text):
     return y
 
 
-def convert(text, image, build_id, source=''):
+def reviewed_variables(y, image, sites, targets):
+    """Resolve scalar declarations. Only the rewriter knows the final page address."""
+    variables, rows, refs = {}, [], []
+    for i, decl in enumerate(y.get('DECLARATIONS') or []):
+        if not isinstance(decl, dict) or set(decl) - {'type', 'name', 'value_type', 'default_value', 'evaluate'}:
+            raise Refused('unsupported variable declaration')
+        name, kind = decl.get('name'), decl.get('value_type')
+        if (decl.get('type') != 'variable' or kind not in ('float', 'int32', 'uint32') or
+                not re.fullmatch('[A-Za-z_][A-Za-z_0-9]*', name or '') or name in variables or i >= 64):
+            raise Refused('invalid or duplicate FPS variable')
+        variables[name] = i * 4
+        expr = decl.get('evaluate', decl.get('default_value'))
+        if not isinstance(expr, (int, float, str)): raise Refused('invalid variable value')
+        row = [fmt(values(expr, kind, t, 'evaluate' in decl), kind) for t in targets]
+        rows.append('\t'.join([f'variable {i}', kind, f'aux:{i*4}', *row, '-']))
+    pending = {}
+    for e in y.get('MASTER_WRITE') or []:
+        if not isinstance(e, dict) or e.get('type') != 'asm_a64': raise Refused('unreviewed instruction type')
+        off, ops = e.get('main_offset'), e.get('instructions')
+        if off not in sites or off + 4 > len(image) or struct.unpack_from('<I', image, off)[0] != sites[off]:
+            raise Refused('FPS instruction does not match the reviewed build')
+        if not isinstance(ops, list) or len(ops) != 1 or not isinstance(ops[0], list) or len(ops[0]) not in (3, 4):
+            raise Refused('expected a single address instruction')
+        op, reg, *args = ops[0]
+        if not re.fullmatch('x([0-9]|[12][0-9]|30)', str(reg)) or reg == 'x18': raise Refused('invalid address register')
+        symbol = args[-1]
+        if not isinstance(symbol, str) or not symbol.startswith('$') or symbol[1:] not in variables: raise Refused('unknown FPS variable')
+        if op == 'adrp' and len(args) == 1 and reg not in pending:
+            pending[reg] = (symbol, off)
+        elif op == 'add' and args == [reg, symbol] and reg in pending and pending[reg][0] == symbol and pending[reg][1] < off:
+            del pending[reg]
+        else: raise Refused('unsupported or unmatched FPS instruction')
+        refs.append((off, sites[off], op, int(reg[1:]), variables[symbol[1:]]))
+    if not refs or pending or len(refs) != len(sites) or {r[0] for r in refs} != sites.keys():
+        raise Refused('incomplete FPS address plan')
+    return rows, refs
+
+
+def convert(text, image, build_id, source='', review=None):
+    try: return _convert(text, image, build_id, source, review)
+    except (ArithmeticError, TypeError, ValueError, struct.error) as e: raise Refused(f'malformed config: {e}') from e
+
+
+def _convert(text, image, build_id, source, review):
     """The config → (fpslock.tsv text, CUTS rows [(offset, original hex, new hex, reason)]). Raises Refused naming what the host cannot do"""
     y = parse(text)
     unknown = set(y) - {'ALL_FPS', 'MASTER_WRITE', 'DECLARATIONS', 'unsafeCheck', 'Addons'}
     if unknown: raise Refused(f'unknown sections {", ".join(sorted(map(str, unknown)))}')
-    if y.get('DECLARATIONS'): raise Refused('it declares variables or code (DECLARATIONS), which the host has no buffer for')
+    targets, sites = TARGETS, {}
+    if review:
+        if review.build != build_id or review.method != 'warehouse': raise Refused('wrong FPS review for this build')
+        targets, sites = review.rates, review.sites
+        if hashlib.sha256(text.replace('\r', '').strip().encode()).hexdigest() != review.digest:
+            raise Refused('Warehouse config changed since review')
+    if y.get('DECLARATIONS') and not sites: raise Refused('unreviewed DECLARATIONS')
     if y.get('Addons'): raise Refused('it needs extra files (Addons)')
-    rows, cuts = [], []
+    rows, refs = reviewed_variables(y, image, sites, targets) if sites else ([], [])
+    if review and len(rows) != review.variables: raise Refused('unexpected variable count')
+    cuts = []
     for i, e in enumerate(y.get('ALL_FPS') or []):
         what = f'ALL_FPS entry {i + 1}'
         if not isinstance(e, dict): raise Refused(f'{what} is not a mapping')
@@ -122,7 +175,7 @@ def convert(text, image, build_id, source=''):
         if kind == 'refresh_rate': raise Refused(f'{what}: it sets the display rate (refresh_rate), which the host keeps at 60 Hz')
         if kind not in TYPES: raise Refused(f'{what}: value type {kind!r}')
         ev = t.startswith('evaluate')
-        v = {tg: fmt(values(e.get('value'), kind, tg, ev), kind) for tg in TARGETS}
+        v = [fmt(values(e.get('value'), kind, tg, ev), kind) for tg in targets]
         cmp = '-'
         if t.endswith('compare'):
             op, ck = e.get('compare_type'), e.get('compare_value_type')
@@ -130,23 +183,30 @@ def convert(text, image, build_id, source=''):
             cv = values(e.get('compare_value'), ck, 60, False)
             if len(cv) != 1: raise Refused(f'{what}: compare value {e.get("compare_value")!r}')
             cmp = f'{ck} {chain(e.get("compare_address"), what)} {op} {fmt(cv, ck)}'
-        rows.append(f'{what}\t{kind}\t{chain(e.get("address"), what)}\t{v[30]}\t{v[60]}\t{cmp}')
-    for i, e in enumerate(y.get('MASTER_WRITE') or []):
+        rows.append('\t'.join([what, kind, chain(e.get("address"), what), *v, cmp]))
+    for i, e in enumerate([] if sites else y.get('MASTER_WRITE') or []):
         what = f'MASTER_WRITE entry {i + 1}'
         if not isinstance(e, dict) or e.get('type') != 'bytes': raise Refused(f'{what}: type {e.get("type") if isinstance(e, dict) else e!r} (only bytes)')
         off, kind = e.get('main_offset'), e.get('value_type')
         if not isinstance(off, int) or kind not in TYPES: raise Refused(f'{what}: main_offset {off!r}, value type {kind!r}')
         new = b''.join(struct.pack('<' + TYPES[kind], n) for n in values(e.get('value'), kind, 60, False))
-        if off + len(new) > len(image): raise Refused(f'{what}: main+{off:#x} is past main\'s image')
+        if off < 0 or off + len(new) > len(image): raise Refused(f'{what}: main+{off:#x} is past main\'s image')
         old = image[off:off + len(new)]
         if old != new: cuts.append((off, old.hex(), new.hex(), f'FPSLocker-Warehouse {what}'))
+    if review and cuts: raise Refused('reviewed code requires original instruction checks')
     if not rows and not cuts: raise Refused('it writes nothing the host would apply')
     head = [f'# Written by nx2android\'s porter from the FPSLocker-Warehouse config {source} (masagrator and contributors); read by hle_fpslock.c (DM_FPS_LOCKS)',
             '# entry <TAB> value type <TAB> main offsets (all but the last name a pointer) <TAB> values at 30 fps <TAB> at 60 fps <TAB> compare (type, offsets, operator, value; - = always)',
             f'build\t{build_id}']
+    if review:
+        if len(rows) != review.rows: raise Refused('unexpected FPS row count')
+        head[1] = '# entry, type, main offsets or auxiliary byte offset, values in rates order, comparison'
+        head.append('rates\t' + ','.join(map(str, targets)) + f'\t{len(rows)}')
+        return '\n'.join(head + rows) + '\n', cuts, refs
     return '\n'.join(head + rows) + '\n', cuts
 
 
-def patches_py(build_id, cuts, source=''):   # the CUTS as a patches file for patch_nso.py (DM_PATCHES_EXTRA)
+def patches_py(build_id, cuts, source='', refs=None):   # the CUTS as a patches file for patch_nso.py (DM_PATCHES_EXTRA)
+    extra = f'FPS_AUX = {{{build_id!r}: {refs!r}}}\n' if refs else ''
     body = ''.join(f'    ({o:#x}, {a!r}, {b!r}, {w!r}),\n' for o, a, b, w in cuts)
-    return f'# Written by nx2android\'s porter from the FPSLocker-Warehouse config {source}: its MASTER_WRITE bytes (porter/fpslocker.py)\nCUTS = {{{build_id!r}: [\n{body}]}}\n'
+    return f'# Written by nx2android\'s porter from the FPSLocker-Warehouse config {source}: its MASTER_WRITE bytes (porter/fpslocker.py)\nCUTS = {{{build_id!r}: [\n{body}]}}\n' + extra

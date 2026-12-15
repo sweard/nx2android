@@ -20,7 +20,11 @@ class OverlayLayout(unittest.TestCase):
         harness = r'''
 #include <assert.h>
 #include <string.h>
+#include "fps_rates.h"
+static int reviewed, backend;
+#define dm_fps_review_mask() reviewed
 #include "overlay_layout.h"
+int dm_framegen_backend(void) { return backend; }
 static int custom_faces, custom_a, custom_x, hidden_ctl = -1, audio_available, menu_btn_available = 1, ui_zh;
 int dm_ui_zh(void) { return ui_zh; }
 static int driver_menu;
@@ -152,6 +156,24 @@ int main(void) {
                     assert(ov_menu_fg_choice_at(box[0]+box[2]/2, box[1]+box[3]/2, p, row, item) == k);
                 }
                 assert(ov_menu_fg_choice_at(r[0], r[1] + .7f * r[3], p, row, item) == -1);
+                if (item == OVM_FG_TARGET) {
+                    reviewed = 63;
+                    for (int doubled = 0; doubled <= 1; ++doubled) {
+                        backend = doubled ? FG_RIFE_QUALITY : FG_OFF;
+                        int n = ov_menu_choice_count(item);
+                        assert(n == (doubled ? 4 : 6));
+                        for (int k = 0; k < n; ++k) {
+                            int hz = ov_fps_limit(k);
+                            assert(hz == fps_rates[k] * (1 + doubled) && ov_fps_choice(hz) == k);
+                            int st = ov_fps_choice_bits(hz, OV_TAB_GAME);
+                            assert(((st >> OVM_FG_90_BIT & 1) | (st >> OVM_FG_UNCAPPED_BIT & 1) << 1 | (st & 1) << 2) == k);
+                            float box[4]; ov_menu_choice_rect(r, item, k, box);
+                            assert(ov_menu_fg_choice_at(box[0]+box[2]/2, box[1]+box[3]/2, p, row, item) == k);
+                        }
+                        assert(ov_fps_limit(n) == -1);
+                    }
+                    reviewed = backend = 0;
+                }
                 if (item == OVM_FRAMEGEN)
                     assert(ov_menu_fg_choice_at(r[0]+r[2]*.25f, r[1]+r[3]*.25f, p, row, item) == -1);
             }

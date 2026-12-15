@@ -597,7 +597,7 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                      : ovm_segs(i) ? ovm_segs(i) * (ovm_seg_w(i, is) + sh)
                      : btn ? cv_text_w(btn, is) + 2 * sh
                      : sw + gap + fmaxf(cv_text_w(TR("ON", "开"), is), cv_text_w(TR("OFF", "关"), is));
-            if (i == OVM_FG_TARGET) { float box[4]; ov_menu_choice_rect(r, i, 0, box); cw = OVM_FPS_CHOICES * box[2]; }
+            if (i == OVM_FG_TARGET) { float box[4]; ov_menu_choice_rect(r, i, 0, box); cw = ov_menu_choice_count(i) * box[2]; }
             need = fmaxf(need, i == OVM_OPACITY ? fmaxf(lw / 0.38f, cv_text_w("80%", is) / 0.14f)
                               : i == OVM_SHARP   ? fmaxf(lw / 0.38f, cv_text_w("100%", is) / 0.14f)
                               : lw + gap + cw + rh * 0.3f);
@@ -699,14 +699,25 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
             for (int k = 0; k < n; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(ovm_seg(it, k), ts)) / 2, cy, ovm_seg(it, k), ts, k == cur ? C_WHITE : C_DIM);
         } else if (ov_menu_fg_choice(it)) {
             static const uint8_t disabled_text[] = {159, 159, 172, 255};
-            const char *fps_labels[] = {"60 FPS", "90 FPS", TR("No limit", "不限")};
+            const char *fps_labels[FPS_RATE_COUNT] = {"60 FPS", "90 FPS", TR("No limit", "不限")};
+            char labels[FPS_RATE_COUNT][12];
+            int count = it == OVM_FRAMEGEN ? FG_MODE_COUNT : 3;
+            if (it == OVM_FG_TARGET && dm_fps_review_mask()) {
+                int rates[FPS_RATE_COUNT];
+                count = ov_fps_list(rates);
+                for (int k = 0; k < count; k++) {
+                    snprintf(labels[k], sizeof labels[k], "%d", rates[k]);
+                    fps_labels[k] = labels[k];
+                }
+            }
             const char *backends[] = {TR("Off", "关"), "LSFG 2×", fg_rife_name(FG_RIFE_ULTRA_FAST), fg_rife_name(FG_RIFE_QUALITY)};
             const char **seg = it == OVM_FRAMEGEN ? backends : fps_labels;
             int available = it == OVM_FRAMEGEN ? 1 | ((st >> OVM_LSFG_AVAILABLE_BIT & 1) << FG_LSFG) |
                                                      ((st >> OVM_RIFE_FAST_AVAILABLE_BIT & 1) << FG_RIFE_ULTRA_FAST) |
-                                                     ((st >> OVM_RIFE_QUALITY_AVAILABLE_BIT & 1) << FG_RIFE_QUALITY) : 7;
+                                                     ((st >> OVM_RIFE_QUALITY_AVAILABLE_BIT & 1) << FG_RIFE_QUALITY) : (1 << FPS_RATE_COUNT) - 1;
             int cur = it == OVM_FRAMEGEN ? (st >> OVM_FG_MODE_SHIFT & 3) : st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
-            int count = ov_menu_choice_count(it);
+            if (it == OVM_FG_TARGET && dm_fps_review_mask())
+                cur = (st >> OVM_FG_90_BIT & 1) | (st >> OVM_FG_UNCAPPED_BIT & 1) << 1 | (st & 1) << 2;
             for (int k = 0; k < count; k++) {
                 float box[4]; ov_menu_choice_rect(r, it, k, box);
                 float x = box[0], y = box[1], w = box[2], h = box[3];
@@ -2190,7 +2201,8 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
                    (!fg_is_npu(present_backend) || vk_vela_accepts(im, window_format));
     int external = dm_external_active();
     int driver_clock = framegen_display_clock();
-    uint64_t platform_ns = !goal || external || (wants_fg && !driver_clock) ? dm_display_refresh_ns() : 0;
+    int reviewed = dm_fps_review_mask();
+    uint64_t platform_ns = !goal || external || reviewed || (wants_fg && !driver_clock) ? dm_display_refresh_ns() : 0;
     uint64_t refresh_ns = driver_clock ? g_refresh_ns : platform_ns;
     // The driver's presentation clock can run slightly faster than the active Android mode.
     uint64_t ceiling_ns = refresh_ns > platform_ns ? refresh_ns : platform_ns;
@@ -2199,8 +2211,12 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
         if (phone > ceiling_ns) ceiling_ns = phone;
         if (!refresh_ns && ceiling_ns < 16666667) ceiling_ns = 16666667;
     }
-    dm_perf_display_period(!goal || external ? ceiling_ns : 0);
+    dm_perf_display_period(!goal || external || reviewed ? ceiling_ns : 0);
     int output_fps = wants_fg && refresh_ns ? framegen_output_rate(goal, ceiling_ns) : 0;
+    if (output_fps && reviewed) {
+        int paired = 2 * fps_floor_rate(reviewed, output_fps / 2);
+        output_fps = paired <= output_fps ? paired : 0;
+    }
     static int last_goal, last_output, last_backend, setup_errors;
     static uint64_t retry_at;
     if (goal != last_goal || output_fps != last_output || last_backend != present_backend) {
@@ -2213,7 +2229,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
         setup_errors = 0;
     }
     int retry_pending = present_backend == FG_LSFG && vk_lsfg_retry_pending(poll_ns);
-    int eligible = wants_fg && refresh_ns && ticket >= retry_at && !retry_pending;
+    int eligible = wants_fg && refresh_ns && output_fps && ticket >= retry_at && !retry_pending;
     if (!eligible && fg_is_npu(present_backend)) vk_vela_power(0);
     dm_perf_framegen_rate(eligible ? output_fps : 0);
     uint64_t sample = eligible && docked == was_docked ? ready_ns : 0;

@@ -7,6 +7,10 @@
 #include "dm_pacing.h"   // the frame-pacing policy
 #include <mach/mach.h>
 #include <sys/mman.h>
+#include "../android/fps_rates.h"
+#ifdef __ANDROID__
+#include "android_profile.h"
+#endif
 
 // What a field holds: the frame rate as a float or int32, vsyncs per frame (60 / frame rate) as an int32, or the frame time in milliseconds or seconds as a float. Copies: consecutive copies of the value
 // (Unreal keeps one for the game thread, one for the render thread). A row with no pointer (ptr_off 0) has its field at main + field: a constant in main's read-only data, which the loader
@@ -41,17 +45,22 @@ static int rd_dbg(uint64_t a, void *out, size_t n) {
 }
 
 // Imported rows (DM_FPS_LOCKS: fpslock.tsv in an Android port's data pack, written by porter/fpslocker.py): the memory writes of the community's FPSLocker config of this main
-// build (masagrator's FPSLocker-Warehouse, its ALL_FPS entries), whose expressions the porter evaluated for 30 and 60. A row: the value type, main offsets (all but the last name
+// build (masagrator's FPSLocker-Warehouse, its ALL_FPS entries), evaluated at 30 and 60 or the build-specific rates. A row: the value type, main offsets (all but the last name
 // a pointer), the values at 30 and at 60 (consecutive copies), and a compare that must hold for the write (type, offsets, operator, value; "-" = always). As FPSLocker does, every
 // row is written on every present whatever the field holds (when it differs: no plausibility window, the configs are made for that); a pointer that is 0 or unreadable skips the
-// row this time. The rows above win for their builds
+// row this time. Built-in rows win unless the exact build has an enabled Warehouse review.
 enum { T_I8, T_I16, T_I32, T_I64, T_U8, T_U16, T_U32, T_U64, T_F32, T_F64, T_N };
 static const char *const k_tname[T_N] = {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double"};
 static const uint8_t k_tsize[T_N] = {1, 2, 4, 8, 1, 2, 4, 8, 4, 8};
 enum { IMP_MAX = 64, IMP_CHAIN = 8, IMP_COPIES = 16 };
 typedef struct { int n; int64_t off[IMP_CHAIN]; } imp_chain;
-static struct { char what[32]; uint8_t type, ncopy, ctype, cop; imp_chain a, c; uint64_t v[2][IMP_COPIES], cv; } g_imp[IMP_MAX];   // v[0]: at 30 fps, v[1]: at 60; cop 0 = no compare
-static int g_nimp;
+static struct { char what[32]; uint8_t type, ncopy, ctype, cop; imp_chain a, c; uint64_t v[FPS_RATE_COUNT][IMP_COPIES], cv; int aux; } g_imp[IMP_MAX];   // indexed by fps_rates, cop 0 = no compare
+static int g_nimp, g_imp_mask;
+static uint8_t *g_imp_aux;
+#ifdef __ANDROID__
+static _Atomic int g_review_mask;
+int dm_fps_review_mask(void) { return atomic_load(&g_review_mask); }
+#endif
 static int imp_type(const char *s) { for (int t = 0; t < T_N; t++) if (!strcmp(s, k_tname[t])) return t; return -1; }
 static int imp_chain_parse(char *s, imp_chain *c) {   // "0x7a642d8" or "0x1ba1a90,0x80,-0x4"
     c->n = 0;
@@ -60,8 +69,8 @@ static int imp_chain_parse(char *s, imp_chain *c) {   // "0x7a642d8" or "0x1ba1a
 }
 static int imp_value(const char *s, int t, uint64_t *bits) {   // one number of type t as its bits, zero-extended
     char *end; *bits = 0;
-    if (t == T_F32) { float f = strtof(s, &end); memcpy(bits, &f, 4); }
-    else if (t == T_F64) { double d = strtod(s, &end); memcpy(bits, &d, 8); }
+    if (t == T_F32) { float f = strtof(s, &end); if (!__builtin_isfinite(f)) return 0; memcpy(bits, &f, 4); }
+    else if (t == T_F64) { double d = strtod(s, &end); if (!__builtin_isfinite(d)) return 0; memcpy(bits, &d, 8); }
     else { uint64_t v = t >= T_U8 ? strtoull(s, &end, 0) : (uint64_t)strtoll(s, &end, 0); *bits = k_tsize[t] == 8 ? v : v & ((1ull << 8 * k_tsize[t]) - 1); }
     return end != s && !*end;
 }
@@ -70,32 +79,81 @@ static int imp_values(char *s, int t, uint64_t *out) {   // "1,1": the copies; t
     for (char *tok; (tok = strsep(&s, ",")); ) { if (n == IMP_COPIES || !imp_value(tok, t, &out[n])) return 0; n++; }
     return n;
 }
-static void imp_load(const char *build) {
-    const char *path = getenv("DM_FPS_LOCKS"); if (!path || !*path) return;
-    FILE *f = fopen(path, "r"); if (!f) { LOG("[RED] DM_FPS_LOCKS=%s: cannot open it; the game keeps its frame limit", path); return; }
-    char line[1024]; int ln = 0, ok = 0;
+// Unlike old two-column files, the rates header is accepted only with the exact
+// profile mask. Do not run a partial plan when any row, declaration or width is wrong.
+static int imp_load(const char *build, int mask, int rows, int nvars, uint8_t *aux, size_t main_size, size_t text_end) {
+    g_nimp = g_imp_mask = 0; g_imp_aux = NULL;
+    const char *path = getenv("DM_FPS_LOCKS"); if (!path || !*path) return 0;
+    FILE *f = fopen(path, "r"); if (!f) { LOG("[RED] DM_FPS_LOCKS=%s: cannot open it", path); return 0; }
+    char line[4096]; int ln = 0, ok = 0, count = 2, expected = 0, variables = 0;
+    int columns[FPS_RATE_COUNT] = {0, 3};   // legacy 30,60
     while (fgets(line, sizeof line, f)) {
-        ln++; line[strcspn(line, "\r\n")] = 0;
+        ln++; if (!strchr(line, '\n') && !feof(f)) goto bad;
+        line[strcspn(line, "\r\n")] = 0;
         if (!line[0] || line[0] == '#') continue;
-        if (!strncmp(line, "build\t", 6)) { if (!(ok = !strcmp(line + 6, build))) { LOG("[RED] %s: rows for main build %s, the game's is %s; not used", path, line + 6, build); break; } continue; }
-        if (!ok) { LOG("[RED] %s:%d: a row before the build line; not used", path, ln); break; }
-        if (g_nimp == IMP_MAX) { LOG("[RED] %s: more than %d rows; the rest left out", path, IMP_MAX); break; }
-        char *s = line, *fld[6]; int nf = 0;
-        while (nf < 6 && (fld[nf] = strsep(&s, "\t"))) nf++;
-        typeof(g_imp[0]) *r = &g_imp[g_nimp]; memset(r, 0, sizeof *r);
-        int t = nf == 6 && !s ? imp_type(fld[1]) : -1, n30 = 0, n60 = 0;
-        if (t >= 0) { r->type = (uint8_t)t; n30 = imp_values(fld[3], t, r->v[0]); n60 = imp_values(fld[4], t, r->v[1]); }
-        int good = t >= 0 && imp_chain_parse(fld[2], &r->a) && n30 && n30 == n60;
-        if (good && strcmp(fld[5], "-")) {   // "<type> <offsets> <operator> <value>"
-            static const char *const ops[] = {"<", "<=", ">", ">=", "==", "!="}; char *c = fld[5], *ct = strsep(&c, " "), *co = strsep(&c, " "), *op = strsep(&c, " "), *cv = c;
-            int ctp = ct ? imp_type(ct) : -1; good = ctp >= 0 && co && op && cv && imp_chain_parse(co, &r->c) && imp_value(cv, ctp, &r->cv);
-            if (good) { r->ctype = (uint8_t)ctp; for (int k = 0; k < 6; k++) if (!strcmp(op, ops[k])) r->cop = (uint8_t)(k + 1); good = r->cop != 0; }
+        if (!strncmp(line, "build\t", 6)) {
+            if (ok || strcmp(line + 6, build)) goto bad;
+            ok = 1; continue;
         }
-        if (!good) { LOG("[RED] %s:%d: not a row of type, offsets, values at 30 and 60, compare; left out", path, ln); continue; }
-        r->ncopy = (uint8_t)n30; snprintf(r->what, sizeof r->what, "%s", fld[0]); g_nimp++;
+        if (!ok) goto bad;
+        if (!strncmp(line, "rates\t", 6)) {
+            if (!mask || expected || g_nimp) goto bad;
+            char *s = line + 6, *rates = strsep(&s, "\t"), *end;
+            if (!s) goto bad;
+            long n = strtol(s, &end, 10);
+            if (*end || n != rows || n <= 0 || n > IMP_MAX) goto bad;
+            expected = (int)n; count = 0;
+            for (int k = 0; k < FPS_RATE_COUNT; k++) if (mask & (1 << k)) {
+                char *v = strsep(&rates, ",");
+                if (!v || strtol(v, &end, 10) != fps_rates[k] || *end) goto bad;
+                columns[count++] = k;
+            }
+            if (rates) goto bad;
+            continue;
+        }
+        if ((mask && !expected) || g_nimp == IMP_MAX) goto bad;
+        char *s = line, *what = strsep(&s, "\t"), *type = strsep(&s, "\t"), *addr = strsep(&s, "\t");
+        if (!addr || !*what) goto bad;
+        typeof(g_imp[0]) *r = &g_imp[g_nimp]; memset(r, 0, sizeof *r);
+        int t = imp_type(type);
+        if (t < 0) goto bad;
+        r->type = (uint8_t)t;
+        r->aux = !strncmp(addr, "aux:", 4);
+        if (!imp_chain_parse(addr + (r->aux ? 4 : 0), &r->a) || r->a.off[0] < 0) goto bad;
+        for (int k = 0; k < count; k++) {
+            char *v = strsep(&s, "\t"); if (!v) goto bad;
+            int n = imp_values(v, t, r->v[columns[k]]);
+            if (!n || (k && n != r->ncopy)) goto bad;
+            r->ncopy = (uint8_t)n;
+        }
+        if (!s || strchr(s, '\t')) goto bad;
+        if (r->aux) {
+            if (!aux || variables != g_nimp || r->a.n != 1 || r->a.off[0] != 4 * variables || k_tsize[t] != 4 ||
+                r->ncopy != 1 || strcmp(s, "-")) goto bad;
+            variables++;
+        } else if (mask) {
+            size_t off = (size_t)r->a.off[0], len = r->a.n == 1 ? k_tsize[t] * r->ncopy : sizeof(uint64_t);
+            if (off < text_end || off > main_size || len > main_size - off) goto bad;
+        }
+        if (strcmp(s, "-")) {
+            static const char *const ops[] = {"<", "<=", ">", ">=", "==", "!="};
+            char *ct = strsep(&s, " "), *co = strsep(&s, " "), *op = strsep(&s, " ");
+            int ctp = imp_type(ct);
+            if (!s || ctp < 0 || !imp_chain_parse(co, &r->c) || !imp_value(s, ctp, &r->cv)) goto bad;
+            r->ctype = (uint8_t)ctp;
+            for (int k = 0; k < 6; k++) if (!strcmp(op, ops[k])) r->cop = (uint8_t)(k + 1);
+            if (!r->cop) goto bad;
+        }
+        snprintf(r->what, sizeof r->what, "%s", what); g_nimp++;
     }
+    if (ferror(f) || !ok || (mask && (!expected || expected != g_nimp)) || variables != nvars) goto bad;
     fclose(f);
-    if (g_nimp) LOG("main: %d frame limit write(s) from %s (FPSLocker-Warehouse config)", g_nimp, path);
+    g_imp_mask = mask; g_imp_aux = aux;
+    LOG("main: %d frame limit write(s) from %s (FPSLocker-Warehouse config)", g_nimp, path);
+    return 1;
+bad:
+    LOG("[RED] %s:%d: invalid or mismatched FPSLocker table, no rows applied", path, ln);
+    g_nimp = 0; fclose(f); return 0;
 }
 static uint64_t imp_addr(uint8_t *base, const imp_chain *c) {   // main + off[0], then through each pointer; 0 = a pointer not there yet
     uint64_t a = (uint64_t)(uintptr_t)base + (uint64_t)c->off[0];
@@ -114,12 +172,21 @@ static int imp_holds(uint8_t *base, int i) {
 }
 static void imp_tick(uint8_t *base, int target) {
     static int nlog[IMP_MAX];
+    int slot = fps_rate_index(target);
+    if (slot < 0 || (g_imp_mask && !(g_imp_mask & (1 << slot)))) return;
+    // Unreal creates its console variables separately. Wait for all of their pointers
+    // before changing the limiter, VSync and frame-time budget together.
+    uint64_t objects[IMP_MAX];
+    if (g_imp_mask) for (int i = 0; i < g_nimp; i++) {
+        if (g_imp[i].a.n > 1 && !(objects[i] = imp_addr(base, &g_imp[i].a))) return;
+    }
     for (int i = 0; i < g_nimp; i++) {
         typeof(g_imp[0]) *r = &g_imp[i]; int sz = k_tsize[r->type];
         if (!imp_holds(base, i)) continue;
-        uint64_t a = imp_addr(base, &r->a); if (!a) continue;
+        uint64_t a = g_imp_mask && r->a.n > 1 ? objects[i] : imp_addr(r->aux ? g_imp_aux : base, &r->a);
+        if (!a) continue;
         for (int c = 0; c < r->ncopy; c++) {
-            uint64_t cur = 0, want = r->v[target == 60][c]; uint8_t *p = (uint8_t *)(uintptr_t)(a + (uint64_t)c * (uint64_t)sz);
+            uint64_t cur = 0, want = r->v[slot][c]; uint8_t *p = (uint8_t *)(uintptr_t)(a + (uint64_t)c * (uint64_t)sz);
             if (!rd((uint64_t)(uintptr_t)p, &cur, (size_t)sz)) break;
             if (cur == want) continue;
             dm_guest_write_prepare(p, (size_t)sz); memcpy(p, &want, (size_t)sz);
@@ -129,6 +196,45 @@ static void imp_tick(uint8_t *base, int target) {
     }
 }
 
+#ifdef __ANDROID__
+// Initialize auxiliary values before any guest instruction can reference them.
+void dm_fps_review_init(void) {
+    enum { FPS_FIXED, FPS_ELAPSED, FPS_WAREHOUSE };
+    static const struct { const char *id; int method, mask, rows, variables; } reviews[] = {
+#ifdef DM_ANDROID_FPS_REVIEWS
+        DM_ANDROID_FPS_REVIEWS,
+#endif
+        {NULL, 0, 0, 0, 0}
+    };
+    const char *enable = getenv("DM_FPS_REVIEW");
+    for (int i = 0; i < g_nmod; i++) {
+        module_t *m = &g_mod[i];
+        if (strcmp(m->name, "main")) continue;
+        for (int k = 0; enable && !strcmp(enable, "1") && reviews[k].id; k++) {
+            if (strcmp(m->build_id, reviews[k].id)) continue;
+            int mask = reviews[k].mask;
+            if (!!reviews[k].variables != !!m->fps_aux_off || dm_pacing_target(NULL) != 60 ||
+                (reviews[k].method == FPS_ELAPSED && !m->fps_state_off)) break;
+            if (reviews[k].method == FPS_WAREHOUSE) {
+                if (!imp_load(m->build_id, mask, reviews[k].rows, reviews[k].variables,
+                              m->fps_aux_off ? m->base + m->fps_aux_off : NULL,
+                              m->key_page_off, m->text_end)) break;
+            }
+            atomic_store(&g_review_mask, mask);
+            if (m->fps_aux_off) {
+                int slot = fps_rate_index(dm_engine_rate());
+                for (int v = 0; v < reviews[k].variables; ++v)
+                    memcpy(g_imp_aux + v * 4, &g_imp[v].v[slot][0], 4);
+            }
+            LOG("main: reviewed engine rate mask %#x", mask);
+            return;
+        }
+        if (m->fps_aux_off || (enable && !strcmp(enable, "1")))
+            die("FPSLocker build or data mismatch, rebuild the game and its data together");
+    }
+}
+#endif
+
 void dm_fps_lock_tick(void) {
     static int state = -2, rows[NLOCKS], nrow, nlog[NLOCKS], target; static uint8_t *base; static const char *src;
     if (state == -1) return;
@@ -136,8 +242,9 @@ void dm_fps_lock_tick(void) {
         state = -1;
         for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
             for (int k = 0; k < NLOCKS; k++) if (!strcmp(g_mod[i].build_id, k_locks[k].build)) { rows[nrow++] = k; base = g_mod[i].base; }
-            if (nrow && getenv("DM_FPS_LOCKS")) LOG("main: the host's own frame limit rows for this build; %s not used", getenv("DM_FPS_LOCKS"));
-            else if (!nrow) { imp_load(g_mod[i].build_id); if (g_nimp) base = g_mod[i].base; }
+            if (g_imp_mask) { nrow = 0; base = g_mod[i].base; }
+            else if (nrow && getenv("DM_FPS_LOCKS")) LOG("main: the host's own frame limit rows for this build; %s not used", getenv("DM_FPS_LOCKS"));
+            else if (!nrow) { imp_load(g_mod[i].build_id, 0, 0, 0, NULL, 0, 0); if (g_nimp) base = g_mod[i].base; }
         }
         if (!nrow && !g_nimp) return;
         int t = dm_pacing_target(&src);   // dm_pacing.c
@@ -145,6 +252,9 @@ void dm_fps_lock_tick(void) {
                   if (g_nimp) LOG("main: %d FPSLocker write(s) left out (%s 0)", g_nimp, src); return; }
         target = t; state = 0;
     }
+#ifdef __ANDROID__
+    if (g_imp_mask) target = dm_engine_rate();
+#endif
     if (g_nimp) { imp_tick(base, target); return; }
     for (int r = 0; r < nrow; r++) {
         int k = rows[r]; uint64_t obj = (uint64_t)(uintptr_t)base;

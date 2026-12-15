@@ -110,6 +110,7 @@ internal enum class MenuSection(val english: String, val chinese: String, val it
 }
 
 internal data class MenuSnapshot(
+    val fpsOptions: List<Int> = emptyList(),
     val section: MenuSection = MenuSection.GAMEPAD,
     val checkpoint: Int = 0,
     val export: Int = 0,
@@ -267,6 +268,22 @@ private fun SettingRow(
     val enabled = !model.saving && (item != MenuItem.EXPORT || model.export != 1)
     val choice = choiceLabels(item, model.supports1080p)
     when (item) {
+        MenuItem.FG_TARGET -> {
+            val options = model.fpsOptions
+            val rates = options.drop(2)
+            val hz = options.firstOrNull()
+            val index = if (rates.isEmpty()) value else rates.indexOf(hz)
+            val count = rates.size.takeIf { it > 0 } ?: choice.size
+            val text = when {
+                hz == null -> choice.getOrNull(index)
+                options.getOrNull(1) == 2 -> "${hz / 2} → $hz FPS"
+                else -> "$hz FPS"
+            }
+            MenuRow(label, text, Modifier.clickable(enabled = enabled && count > 1, role = Role.Button) {
+                val next = (index + 1) % count
+                act(item, rates.getOrNull(next) ?: next)
+            })
+        }
         MenuItem.FRAMEGEN -> {
             Column(Modifier.fillMaxWidth()) {
                 Text(label, style = MaterialTheme.typography.bodyLarge)

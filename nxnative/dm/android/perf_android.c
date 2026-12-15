@@ -5,6 +5,7 @@
 //   CPU governor raises clocks before a frame runs late instead of after (the hint is ignored where the API is missing).
 #include <android/native_window.h>
 #include "android_profile.h"
+#include "fps_rates.h"
 #include "dm_pacing.h"   // the frame-pacing policy
 #include <dlfcn.h>
 #include <pthread.h>
@@ -381,13 +382,33 @@ static int fps_cap_step(void) {
     if (s < 0) { s = dm_fps_ceiling() == 30 ? 2 : 0; if (s) LOG("[perf] frame rate capped at 30 fps (the profile's fps_ceiling; porter's --fps60 lifts it)"); }
     return s;
 }
+#ifdef __ANDROID__
+extern int dm_framegen_target(void);
+extern int dm_framegen_enabled(void);
+extern uint8_t *dm_fps_state;
+int dm_engine_rate(void) {
+    int mask = dm_fps_review_mask();
+    if (!mask) return 0;
+    if (dm_fps_state && __atomic_load_n((uint32_t *)(dm_fps_state + 4), __ATOMIC_RELAXED)) return 30;
+    uint64_t period = atomic_load(&g_display_period);
+    int display = period ? (int)((1000000000ull + period / 2) / period) : 0;
+    int paired = dm_framegen_enabled() ? atomic_load(&g_fg_display_fps) : 0;
+    return fps_engine_rate(mask, dm_framegen_target(), paired, display);
+}
+#endif
 static uint64_t fg_render_period(void) {
+#ifdef __ANDROID__
+    if (dm_fps_review_mask()) return 0;   // dm_menu_pacing_hz already supplies the real frame rate
+#endif
     int fps = atomic_load(&g_fg_display_fps);
     return fps > 0 && fps_pin() < 0 ? (2000000000ull + fps - 1) / (uint64_t)fps : 0;
 }
 // Only opt-in guest patches can advance their simulation from elapsed time at a fractional Switch tick.
 int dm_elapsed_frame_step_hz(void) {
 #if DM_ANDROID_ELAPSED_FRAME_STEP
+#ifdef __ANDROID__
+    if (dm_fps_review_mask()) return dm_engine_rate();
+#endif
     extern int dm_framegen_target(void);
     if (dm_framegen_target() == 90 && atomic_load(&g_fg_display_fps) == 90 && fps_pin() < 0) return 45;
 #endif

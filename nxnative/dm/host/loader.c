@@ -228,6 +228,7 @@ static void read_layout(module_t *m, const char *dir) {
         else if (!strcmp(key, "TEXT_END")) m->text_end = v;
         else if (!strcmp(key, "RO_OFF")) m->ro_off = v;
         else if (!strcmp(key, "DATA_OFF")) m->data_off = v;
+        else if (!strcmp(key, "FPS_AUX_OFF")) m->fps_aux_off = v;
         else if (!strcmp(key, "FPS_STATE_OFF")) m->fps_state_off = v;
         else if (!strcmp(key, "BUILD_ID")) sscanf(line, "# %*s %32s", m->build_id);
         else for (int k = 0; k < KEY_N; k++) {
@@ -263,6 +264,10 @@ static void install_fps_state(module_t *m) {
 // DM_RENDER_SCALE (Launcher.swift), and nothing reads the page before the game runs
 void dm_fps_state_apply(void) {
     dm_pacing_log();   // every game's pacing policy, in one line (dm_pacing.c); main.c calls this once the switches are set
+#ifdef __ANDROID__
+    extern void dm_fps_review_init(void);
+    dm_fps_review_init();
+#endif
     if (!dm_fps_state) return;
     const char *src; int t = dm_pacing_target(&src);   // dm_pacing.c
     float f = (float)t; memcpy(dm_fps_state, &f, sizeof f);
@@ -281,6 +286,12 @@ static void install_key_page(module_t *m) {
     for (unsigned i = 0; i < KEY_N; i++) page[m->key_idx[i]] = (uint64_t)key_value(i) * 8;
     for (int k = 0; k < KEY_N; k++) if (!page[m->key_idx[k]]) die("%s: key page entry %d is 0 (host key not created) -- the game would read TSD slot 0", m->name, k);
     if (mprotect(m->base + m->key_page_off, m->key_page_size, PROT_READ)) die("%s key page mprotect", m->name);
+    if (m->fps_aux_off) {
+        uint64_t end = m->patch_off < 0 ? m->size : (uint64_t)m->patch_off;
+        if (strcmp(m->name, "main") || m->fps_state_off || m->fps_aux_off != m->key_page_off + m->key_page_size ||
+            end > m->size || end < 0x4000 || m->fps_aux_off > end - 0x4000)
+            die("%s: FPS variable page out of range", m->name);
+    }
     if (m->fps_state_off) install_fps_state(m);
 }
 

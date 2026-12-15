@@ -230,7 +230,7 @@ static void settings_load(const char *checkpoint) {
         else if (sscanf(line, "framegen_mode=%d", &v) == 1 && v >= FG_OFF && v < FG_MODE_COUNT) framegen_mode = v;
         else if (sscanf(line, "framegen_backend=%d", &v) == 1 && v >= 0 && v <= 2) legacy_backend = v;
         else if (sscanf(line, "framegen=%d", &v) == 1) atomic_store(&g_set_framegen, v != 0);
-        else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 90 ? v : 60);
+        else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 80 || fps_rate_index(v) >= 0 ? v : 60);
         else if (fps_opt_parse(line)) {}
         else if (sscanf(line, "sr=%d", &v) == 1) atomic_store(&g_set_sr, v != 0);
         else if (sscanf(line, "sharpness=%d", &v) == 1) atomic_store(&g_set_sharp, v < 0 ? 0 : v > 100 ? 100 : v / 25 * 25);
@@ -304,13 +304,17 @@ int dm_framegen_backend(void) {
 int dm_framegen_enabled(void) {
     return dm_framegen_backend() != FG_OFF;
 }
-int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
+int dm_framegen_target(void) {
+    int mask = dm_fps_review_mask();
+    return fps_output_goal(mask, mask && dm_framegen_enabled(), atomic_load(&g_set_fg_target));
+}
 #if DM_ANDROID_NO_LIMIT_DISABLES_HOLD
 int dm_menu_disables_frame_hold(void) { return dm_framegen_target() == 0; }
 #endif
 // Patched whole-vsync game clocks consume the hold chosen by their frame-step adapter.
 int dm_menu_pacing_hz(void) {
     extern uint8_t *dm_fps_state;
+    if (dm_fps_review_mask()) return dm_engine_rate();
     return dm_fps_state ? -1 : dm_framegen_target();
 }
 void dm_fps_window_mode(int hz) {
@@ -882,7 +886,7 @@ int dm_menu_state(void) {
     if (mode == MENU_DRAWER) return -1;   // the Android dialog draws the main drawer
     int modes = dm_framegen_modes(), tab = atomic_load(&g_menu_tab);
     int quality_or_rumble = tab == OV_TAB_GAME ? !!(modes & (1 << FG_RIFE_QUALITY)) : atomic_load(&g_set_rumble);
-    return atomic_load(&g_set_overlay) | quality_or_rumble << OVM_RIFE_QUALITY_AVAILABLE_BIT | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
+    return (tab == OV_TAB_GAME && dm_fps_review_mask() ? 0 : atomic_load(&g_set_overlay)) | quality_or_rumble << OVM_RIFE_QUALITY_AVAILABLE_BIT | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
            (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
            atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | (tab == OV_TAB_GAME ? !!(modes & (1 << FG_RIFE_ULTRA_FAST)) : pad_labels()) << OVM_RIFE_FAST_AVAILABLE_BIT |
            (tab == OV_TAB_GAME && (modes & (1 << FG_LSFG))) << OVM_LSFG_AVAILABLE_BIT | dm_framegen_backend() << OVM_FG_MODE_SHIFT |
@@ -986,8 +990,8 @@ static void menu_next_backend(int direction) {
     }
 }
 static void menu_set_fg_choice(int choice) {
-    if (choice < 0 || choice >= OVM_FPS_CHOICES) return;
     int target = ov_fps_limit(choice);
+    if (target < 0) return;
     if (atomic_exchange(&g_set_fg_target, target) != target) {
         settings_save();
         dm_haptics_android_tap();
@@ -1023,7 +1027,7 @@ static void menu_do(int item) {
     else if (item == OVM_RUMBLE) { int on = !atomic_load(&g_set_rumble); atomic_store(&g_set_rumble, on); dm_haptics_android_set(on); settings_save(); }
     else if (item == OVM_FPS) { atomic_store(&g_set_fps, !atomic_load(&g_set_fps)); settings_save(); }
     else if (item == OVM_FRAMEGEN) { menu_next_backend(1); return; }
-    else if (item == OVM_FG_TARGET) { menu_set_fg_choice((ov_fps_choice(dm_framegen_target()) + 1) % OVM_FPS_CHOICES); return; }
+    else if (item == OVM_FG_TARGET) { menu_set_fg_choice((ov_fps_choice(dm_framegen_target()) + 1) % ov_menu_choice_count(item)); return; }
     else if (fps_opt_press(item)) settings_save();   // the counter's rows, corner, colour, outline and size
     else if (item == OVM_SR) { atomic_store(&g_set_sr, !atomic_load(&g_set_sr)); settings_save(); }   // the next present draws the frame again through it
     else if (item == OVM_SHARP) return;   // (the slider is dragged, or stepped with left and right, as the opacity's)

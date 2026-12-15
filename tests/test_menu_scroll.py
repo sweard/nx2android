@@ -29,6 +29,7 @@ class MenuScroll(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "overlay_layout.h"
+int dm_framegen_backend(void) { return FG_OFF; }
 #include "pixel_font.h"
 static uint8_t *font;
 static int chinese;
