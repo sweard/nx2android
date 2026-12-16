@@ -1,0 +1,58 @@
+nxnative/dm/android/perf_android.c
+  s_6b4ae228a39d95::t_be2f3d450f8f65 595
+nxnative/dm/android/gfx_vk_graphics_history.inc
+  s_6b4ae228a39d95::t_be2f3d450f8f65 71
+nxnative/dm/android/gfx_vk_shader.c
+  s_6b4ae228a39d95::t_be2f3d450f8f65 572
+nxnative/dm/settings.tsv
+  s_6b4ae228a39d95::t_f5a4b6e9fa2a3d 10,71,293,302,305,317,345,360,394,405,425,457,460
+nxnative/dm/android/gfx_vk_tex_regions.inc
+  s_6b4ae228a39d95::t_be2f3d450f8f65 249
+tests/test_settings.py
+  s_6b4ae228a39d95::t_ab9fc4b3a42a39 41-51,53-56
+  s_6b4ae228a39d95::t_3429b670846a1a 52
+nxnative/dm/host/hle_thread.c
+  s_6b4ae228a39d95::t_be2f3d450f8f65 254
+tests/test_vk_dq.py
+  s_6b4ae228a39d95::t_ab9fc4b3a42a39 196-197,244,271-272
+  s_6b4ae228a39d95::t_ee4c7115000d07 273
+tests/game_mode_hint_fixture.c
+  s_6b4ae228a39d95::t_ab9fc4b3a42a39 47,56-58,62
+tests/vk_write_texels.c
+  s_6b4ae228a39d95::t_ab9fc4b3a42a39 151-152
+tests/test_vk_write_texels.py
+  s_6b4ae228a39d95::t_ab9fc4b3a42a39 35
+docs/DEVELOPMENT_GUIDE.md
+  s_6b4ae228a39d95::t_ade9169ca34c4f 328-340,449,451,453,455
+nxnative/dm/android/gfx_vk_dq.c
+  s_6b4ae228a39d95::t_be2f3d450f8f65 556
+nxnative/dm/android/gfx_vk_exec_xfb.inc
+  s_6b4ae228a39d95::t_3429b670846a1a 826,830
+docs/ARCHITECTURE.md
+  s_6b4ae228a39d95::t_ade9169ca34c4f 96,325,327,329,339
+nxnative/dm/android/gfx_vk_core.c
+  s_6b4ae228a39d95::t_be2f3d450f8f65 1764,2209
+nxnative/dm/android/gfx_vk_compute_history.inc
+  s_6b4ae228a39d95::t_3429b670846a1a 1
+  s_6b4ae228a39d95::t_be2f3d450f8f65 79-80
+nxnative/dm/android/gfx_vk_exec_state.inc
+  s_6b4ae228a39d95::t_be2f3d450f8f65 64,267-268
+tests/test_vk_compute_history.py
+  s_6b4ae228a39d95::t_ab9fc4b3a42a39 74-76,98-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "183ffdb7abd38337f792e7ba41044ea64e3b2627",
+  "prompts": {},
+  "sessions": {
+    "s_6b4ae228a39d95": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2743c-87d3-7cd3-a4e8-f34611d6fdf1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
