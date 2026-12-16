@@ -22,6 +22,47 @@ class PresentCommands(unittest.TestCase):
                             '-I', str(DM / 'third_party/vulkan-headers/include'), str(c), '-lm', '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True, timeout=10)
 
+    def test_trace_queries_retire_without_waiting(self):
+        self.run_probe(r'''
+#include <stdio.h>
+static struct { VkDevice dev; unsigned fg_timestamp_bits; VkPhysicalDeviceProperties props;
+                PFN_vkGetCalibratedTimestampsEXT fg_clock; int has_dtiming; } V;
+static uint64_t g_refresh_ns;
+static struct { int fixed; } g_fg_cadence;
+static unsigned reads, writes;
+static char line[1024];
+#define VKLOG(...) snprintf(line, sizeof line, __VA_ARGS__)
+static VkResult vkCreateQueryPool(VkDevice d, VkQueryPoolCreateInfo *i, void *a, VkQueryPool *p) {
+    assert(i->queryCount==16); *p=(VkQueryPool)1; return VK_SUCCESS;
+}
+static void vkCmdResetQueryPool(VkCommandBuffer cb, VkQueryPool pool, unsigned first, unsigned count) {
+    assert(first==6 && count==2);
+}
+static void vkCmdWriteTimestamp(VkCommandBuffer cb, VkPipelineStageFlagBits st, VkQueryPool pool, unsigned q) {
+    assert(q==6); writes++;
+}
+static VkResult vkGetQueryPoolResults(VkDevice d, VkQueryPool p, unsigned first, unsigned count,
+                                     size_t n, void *out, VkDeviceSize stride, VkQueryResultFlags flags) {
+    assert(first==6 && count==2 && n==16 && stride==8 && flags==VK_QUERY_RESULT_64_BIT);
+    ((uint64_t*)out)[0]=251; ((uint64_t*)out)[1]=4; reads++; return VK_SUCCESS;
+}
+''' + csrc.read('nxnative/dm/android/gfx_vk_fg_trace.inc') + r'''
+#include <string.h>
+int main(void) {
+    assert(fg_gpu_done(1000,252,4,1050,255,2)==1034);
+    assert(!fg_gpu_done(1000,252,4,1010,255,2));
+    assert(!fg_gpu_done(1000,252,4,2000,255,2));
+    fg_gpu_begin(NULL,3); assert(!writes);
+    V.fg_timestamp_bits=8; V.props.limits.timestampPeriod=2;
+    fg_gpu_begin(NULL,3); assert(writes==1 && !reads);
+    fg_send.game=42;
+    fg_trace_send(3,101,1,.016,1,2,3,4,5,6,VK_SUCCESS);
+    assert(strstr(line, "game=42 gen=1") && !reads);
+    fg_gpu_retire(3); fg_gpu_retire(3);
+    assert(reads==1 && strstr(line, "seq=101 span=18 done=0"));
+}
+''')
+
     def test_slot_recovery(self):
         harness = r'''
 #include <pthread.h>
@@ -31,7 +72,10 @@ class PresentCommands(unittest.TestCase):
 static jmp_buf stop;
 static char error[160];
 #define die(...) do { snprintf(error, sizeof error, __VA_ARGS__); longjmp(stop, 1); } while (0)
-static struct { VkDevice dev; VkQueue q; int has_dtiming; } V;
+static struct { VkDevice dev; VkQueue q; int has_dtiming, fg_trace; } V;
+static struct { uint64_t acquire, acquired; } fg_send;
+#define fg_gpu_retire(k) ((void)0)
+#define fg_trace_send(...) ((void)0)
 #define vk_dq_before_queue() ((void)0)
 static pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;
 static VkSwapchainKHR g_swap;
@@ -198,7 +242,7 @@ int main(void) {
         header = csrc.read('nxnative/dm/android/gfx_vk.h')
         self.run_probe(r'''
 #include <pthread.h>
-static struct { VkQueue q; } V;
+static struct { VkQueue q; int fg_trace; } V;
 #define vk_dq_before_queue() ((void)0)
 static pthread_mutex_t g_vk_queue_mu = PTHREAD_MUTEX_INITIALIZER;
 static int vk_perf_detail;

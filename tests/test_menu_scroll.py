@@ -64,11 +64,10 @@ int main(int argc,char **argv) {
         int state=(1<<8)|(3<<10)|(DM_CHECKPOINT_IDLE<<OVM_CHECKPOINT_SHIFT);
         ov_canvas cv={pixels,w,0,0,w,h};ov_menu_panel(&cv,state,0,0);
         float r[4];ov_menu_view_rowrect((float[4]){0,0,w,h},1,r);
-        float fast[4], quality[4];
-        ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_RIFE_ULTRA_FAST,fast);
-        ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_RIFE_QUALITY,quality);
-        assert(cv_text_w(fg_rife_name(FG_RIFE_ULTRA_FAST),1)<=fast[2]);
-        assert(cv_text_w(fg_rife_name(FG_RIFE_QUALITY),1)<=quality[2]);
+        float fg2[4];
+        ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_MLFI_FG2,fg2);
+        assert(cv_text_w(FG_MLFI_NAME,1)<=fg2[2]);
+        assert(ov_menu_choice_count(OVM_FRAMEGEN)==3);
         // Compare the actual body label to a reference drawn at the intended scale in this language.
         uint8_t *expected=calloc((size_t)w*h,4);assert(expected);
         ov_canvas reference={expected,w,0,0,w,h};
@@ -245,7 +244,7 @@ int main(void) {
         assert(atomic_load(&g_menu_scroll)==5*OVM_SCROLL_UNITS && actions==0); // no accidental export on swipe
         int fg_row = ov_menu_body_row(1, 7);
         assert(ov_menu_item(1,fg_row)==OVM_FRAMEGEN && ov_menu_scroll_rowrect(p,1,5,fg_row,r));
-        for (int choice=FG_RIFE_ULTRA_FAST; choice<=FG_RIFE_QUALITY; choice++) {
+        for (int choice=FG_OFF; choice<FG_MODE_COUNT; choice++) {
             float box[4]; ov_menu_choice_rect(r,OVM_FRAMEGEN,choice,box);
             x=box[0]+box[2]/2; y=box[1]+box[3]/2;
             touch(AMOTION_EVENT_ACTION_DOWN,x,y,W,H); touch(AMOTION_EVENT_ACTION_UP,x,y,W,H);

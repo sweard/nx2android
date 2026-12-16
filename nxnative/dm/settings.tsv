@@ -321,6 +321,9 @@ DM_VK_DRIVER	str		porter	start	gfx_vk_core.c	the Vulkan driver library in the AP
 DM_VK_DYN_UBO	bool		debug	start	gfx_vk_shader.c	no dynamic uniform-buffer offsets (descriptor reuse drops)
 DM_VK_FDZ	bool	1	profile	live	gfx_vk_exec.c	no fragment-depth variants: draws that test a depth buffer a fragment shader wrote through `gl_FragDepth` (in the last two presents) normally get a variant of their fragment shader that writes `gl_FragDepth = gl_FragCoord.z`, the same depth tested after the shader, out of Adreno's early culling, whi
 DM_VK_FEEDBACK_COPY	bool		profile	start	gfx_vk_exec.c	a draw that samples an attachment of its own pass (a feedback loop Vulkan leaves undefined) samples a copy made before it (1) or the attachment in place (0); unset: the feedback_copy quirk row decides (on for PowerVR)
+DM_VK_FG_FIXED	bool	1	profile	start	gfx_vk_present.c	use the target interval for stable NPU 2x pairs, falling back to the measured interval below target
+DM_VK_FG_LEAD_120	bool	1	profile	start	gfx_vk_present.c	allow half a refresh of rounding slack for fixed 30 to 60 NPU midpoints at measured 119-121 Hz
+DM_VK_FG_TRACE	bool	0	debug	start	hle_nvn.c gfx_vk_core.c gfx_vk_present.c	log NVN, replay, interpolation, submission, GPU timestamps and display feedback for devtools/fg_trace.py
 DM_VK_FINE_BARRIERS	bool	0	debug	start	gfx_vk_dq.c	narrow internal barriers of complete transfer groups and omit redundant barriers with multithread replay
 DM_VK_FLIPY	bool		debug	live	gfx_vk_exec.c	the old clip-space y convention (pictures flip)
 DM_VK_FMT_4444	bool	0	profile	start	gfx_vk_tex.c	1 = NVN RGBA4 textures (format 0x39) get VK_FORMAT_A4B4G4R4_UNORM_PACK16 where the device samples it, not the 16-bit table value (64033, not a format); Star Ocean First Departure R's UI text

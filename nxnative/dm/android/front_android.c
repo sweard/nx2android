@@ -227,7 +227,10 @@ static void settings_load(const char *checkpoint) {
     while (f && fgets(line, sizeof line, f)) { int v; if (sscanf(line, "overlay=%d", &v) == 1) { atomic_store(&g_set_overlay, v != 0); seen_overlay = 1; } else if (sscanf(line, "rumble=%d", &v) == 1) atomic_store(&g_set_rumble, v != 0);
         else if (sscanf(line, "touch=%d", &v) == 1) { atomic_store(&g_set_touch, v != 0); seen_touch = 1; }
         else if (sscanf(line, "fps=%d", &v) == 1) atomic_store(&g_set_fps, v != 0);
-        else if (sscanf(line, "framegen_mode=%d", &v) == 1 && v >= FG_OFF && v < FG_MODE_COUNT) framegen_mode = v;
+        else if (sscanf(line, "framegen_mode=%d", &v) == 1) {
+            int saved = fg_saved_mode(v);
+            if (saved >= 0) framegen_mode = saved;
+        }
         else if (sscanf(line, "framegen_backend=%d", &v) == 1 && v >= 0 && v <= 2) legacy_backend = v;
         else if (sscanf(line, "framegen=%d", &v) == 1) atomic_store(&g_set_framegen, v != 0);
         else if (sscanf(line, "framegen_target=%d", &v) == 1) atomic_store(&g_set_fg_target, v == 0 || v == 80 || fps_rate_index(v) >= 0 ? v : 60);
@@ -887,10 +890,9 @@ int dm_menu_state(void) {
     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
     if (mode == MENU_DRAWER) return -1;   // the Android dialog draws the main drawer
     int modes = dm_framegen_modes(), tab = atomic_load(&g_menu_tab);
-    int quality_or_rumble = tab == OV_TAB_GAME ? !!(modes & (1 << FG_RIFE_QUALITY)) : atomic_load(&g_set_rumble);
-    return (tab == OV_TAB_GAME && dm_fps_review_mask() ? 0 : atomic_load(&g_set_overlay)) | quality_or_rumble << OVM_RIFE_QUALITY_AVAILABLE_BIT | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
+    return (tab == OV_TAB_GAME && dm_fps_review_mask() ? 0 : atomic_load(&g_set_overlay)) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
            (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
-           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | (tab == OV_TAB_GAME ? !!(modes & (1 << FG_RIFE_ULTRA_FAST)) : pad_labels()) << OVM_RIFE_FAST_AVAILABLE_BIT |
+           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | (tab == OV_TAB_GAME ? !!(modes & (1 << FG_MLFI_FG2)) : pad_labels()) << OVM_NPU_AVAILABLE_BIT |
            (tab == OV_TAB_GAME && (modes & (1 << FG_LSFG))) << OVM_LSFG_AVAILABLE_BIT | dm_framegen_backend() << OVM_FG_MODE_SHIFT |
            ov_fps_choice_bits(dm_framegen_target(), tab);
 }

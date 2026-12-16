@@ -340,14 +340,13 @@ static inline int ov_menu_item(int tab, int row) {
 // Bit 16: text entry; bit 17: layout editor (OVE_ST_*); bit 18: save picker (OVS_ST)
 #define OVM_CHECKPOINT_FOCUS_BIT 19
 #define OVM_CHECKPOINT_SHIFT 24
-#define OVM_FG_MODE_SHIFT 29   // two bits: Off, LSFG, RIFE Ultra Fast, RIFE Quality
+#define OVM_FG_MODE_SHIFT 29   // two bits: Off, LSFG, MLFI FG2
 static inline int ov_menu_state_tab(int state) { return (state>>8&1) | (state>>15&1)<<1; }
 static inline const char *ov_menu_tab_name(int tab) {
     return OVM_TAB_NAMES[tab];
 }
 #define OVM_LSFG_AVAILABLE_BIT 14   // Game tab; otherwise opacity
-#define OVM_RIFE_FAST_AVAILABLE_BIT 28    // Game tab; otherwise controller labels
-#define OVM_RIFE_QUALITY_AVAILABLE_BIT 1  // Game tab; otherwise rumble
+#define OVM_NPU_AVAILABLE_BIT 28    // Game tab; otherwise controller labels
 #define OVM_FG_UNCAPPED_BIT 27
 #define OVM_FG_90_BIT 13   // Game tab only; other tabs use this bit for opacity.
 #define OVT_ST 0x10000   // the mode bits of dm_menu_state, one each: OVT_ST the text entry, OVE_ST the layout editor, OVS_ST the save picker (tests/test_menu_bits.py)
@@ -447,14 +446,14 @@ static inline int ov_menu_choice_count(int item) {
     int rates[FPS_RATE_COUNT];
     return item == OVM_FRAMEGEN ? FG_MODE_COUNT : ov_fps_list(rates);
 }
-// Frame generation has two rows: Off and LSFG beside the label, then both RIFE models across the panel.
+// Off and LSFG share the top row with the label. FG2 spans the lower row.
 static inline void ov_menu_choice_rect(const float row[4], int item, int choice, float box[4]) {
     float right = row[0] + row[2] - row[3] * .15f;
     if (item == OVM_FRAMEGEN) {
         float span = row[2] - row[3] * .30f;
-        box[2] = span * (choice < FG_RIFE_ULTRA_FAST ? .25f : .5f);
-        box[0] = right - (2 - choice % 2) * box[2];
-        box[1] = row[1] + row[3] * (choice < FG_RIFE_ULTRA_FAST ? .06f : .52f);
+        box[2] = fg_is_npu(choice) ? span : span * .25f;
+        box[0] = right - (choice == FG_OFF ? 2 : 1) * box[2];
+        box[1] = row[1] + row[3] * (fg_is_npu(choice) ? .52f : .06f);
         box[3] = row[3] * .42f;
     } else {
         int count = ov_menu_choice_count(item);

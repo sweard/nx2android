@@ -137,8 +137,8 @@ static void drain_at(unsigned site) {
     }
     uint64_t elapsed = dq_ns() - t0;
     if (adaptive_spin) streak[site] = spin_observe(streak[site], !done, elapsed);
+    if (vk_perf_detail || V.fg_trace) thread_wait_ns += elapsed;
     if (vk_perf_detail) {
-        thread_wait_ns += elapsed;
         atomic_fetch_add_explicit(&dq_sites[dq_scope][site].waits, 1, memory_order_relaxed);
         atomic_fetch_add_explicit(&dq_sites[dq_scope][site].ns, elapsed, memory_order_relaxed);
     }
@@ -241,14 +241,14 @@ static void run_part(VkCommandBuffer main, const dq_part *p) {
     if (!parts.drop) {
         VkCommandBuffer cbs[2] = {p->up, main};
         VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 0, NULL, NULL, p->up ? 2u : 1u, cbs + !p->up, 0, NULL};
-        uint64_t t0 = vk_perf_detail ? dq_ns() : 0;
+        uint64_t t0 = (vk_perf_detail || V.fg_trace) ? dq_ns() : 0;
         pthread_mutex_lock(&g_vk_queue_mu);
-        uint64_t t1 = vk_perf_detail ? dq_ns() : 0;
+        uint64_t t1 = (vk_perf_detail || V.fg_trace) ? dq_ns() : 0;
         r = r_vkQueueSubmit(p->q, 1, &si, VK_NULL_HANDLE);
         pthread_mutex_unlock(&g_vk_queue_mu);
         // As for a synchronous early submit, no final fence has been issued.
         if (r) die("[vk] recorder vkQueueSubmit (part): %d", r);
-        if (vk_perf_detail) {
+        if (vk_perf_detail || V.fg_trace) {
             parts.n++; parts.lock += t1 - t0; parts.submit += dq_ns() - t1;
             if (t1 - t0 > parts.peak) parts.peak = t1 - t0;
         }
@@ -259,7 +259,7 @@ static void run_part(VkCommandBuffer main, const dq_part *p) {
 }
 int vk_dq_finish_parts(void) {
     int drop = parts.drop;
-    if (vk_perf_detail) {
+    if (vk_perf_detail || V.fg_trace) {
         vk_rperf.submits += parts.n; vk_rperf.parts += parts.n;
         vk_rperf.lock_ns += parts.lock; vk_rperf.submit_ns += parts.submit;
         if (parts.peak > vk_rperf.lock_max) vk_rperf.lock_max = parts.peak;

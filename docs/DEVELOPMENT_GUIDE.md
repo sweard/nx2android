@@ -609,13 +609,41 @@ Run `python -m unittest tests.test_fpslocker_rates tests.test_overlay_layout tes
 
 For NVN ports, `python -m porter port` automatically bundles the Snapdragon SM8850 (HTP v81) stage from `tools/vela-stage` in the checkout or `vela-stage` in the player toolchain folder, in that order. Pass `--vela-stage <stage>` to override the directory or `--no-vela-stage` to omit the payload. If neither directory exists, Porter reports that NPU frame generation is unavailable and continues. An incomplete stage fails validation. Direct `mkapk.py` builds with `--lib dmhost --game-mode-performance` also look in `tools/vela-stage` unless explicitly disabled. The default applies to packaging only. The player still chooses a frame generation mode in the game.
 
-Use a local BananaNative stage containing `jniLibs/arm64-v8a` and `assets/vela/fg`, or pass its built `android/app/build/intermediates` directory (debug variant). For the [phase 1 update](VELA_TODO.md), build BananaNative `3e4bebff` against Vela `v0.28.0` (`52c97e3`). Its `scripts/build_vela_android.py` takes the Vela checkout as `--rife-source`, its `provider/` as `--vela-provider`, and the original Package 40 v81 graphs as `--rife-graph` (Quality) and `--rife-ultra-fast-graph` in addition to the Android toolchain, SDK and runtime paths. Keep the shaders and bridge from the same build. The RIFE path uses the new SDR `warp_mlfi` and `decode_mlfi_s1` shaders. No new graph compilation is needed for these two models.
+Use a local BananaNative stage containing `jniLibs/arm64-v8a` and `assets/vela/fg`, or pass its built `android/app/build/intermediates` directory (debug variant). The [FG2 stage](VELA_TODO.md) uses BananaNative `966fb4c1` with Vela `v0.28.0` (`52c97e3`). In BananaNative's `scripts/build_vela_android.py`, supply the Package 40 v81 `mlfi_fg2_192_s160_3lvl_u8.bin` as `--mlfi-graph`. That script also requires the Vela checkout as `--rife-source`, the Quality graph as `--rife-graph` to build the shared edge pass, and `provider/` as `--vela-provider` alongside the SDK, toolchain and runtime paths. Only the FG2 graph goes into the game.
 
-The APK builder verifies both graph digests and includes six QNN libraries, `libbanana_vela.so`, the two graphs and five shaders under `assets/vela/fg/rife/`. The new bridge also requires `assets/vela/fg/activity.spv` and exports `vela_interpolate_dispatch` alongside `vela_interpolate_model`. A bridge referencing the activity shader fails packaging if it is missing. Legacy Vela v0.25.1 stages (BananaNative `e8ca9432`) remain usable without activity detection. Rebuild the APK with the new stage to upgrade. A host-only update keeps the APK's existing bridge and assets.
+Keep the six QNN libraries, `libbanana_vela.so`, both shared shaders (`activity.spv`, `edge_snap480.spv`) and the entire `fg/mlfi/` directory from the same build. The builder checks the dispatch entry point, stage markers, graph digest, SPIR-V headers and the activity shader digest. The activity buffer now includes an MLFI difference counter ahead of the horizontal motion samples. Replace older stages before building, or use `--no-vela-stage`. Rebuild the APK with the updated Compose menu and assets. A host-only update leaves the previous APK payload in place and falls back to real frames if the FG2 assets are missing.
 
 The Vulkan host build looks for Qualcomm headers in `tools/qairt/2.47.0.260601/include/QNN`. Set `QNN_SDK_ROOT` to override the SDK root with another matching directory containing `include/QNN/HTP/QnnHtpDevice.h`. The host uses the SDK headers to request an adaptive HTP performance level while NPU interpolation is active. Pause, window loss or leaving NPU mode releases the request. Builds without the headers use the device default.
 
-In **Game → Frame generation**, select **Off**, **LSFG 2×**, **RIFE Ultra Fast** or **RIFE Quality**. The RIFE modes use consecutive game window images for 2× interpolation. Ultra Fast runs a 224×128 graph and Quality runs a 288×160 graph. Switching modes takes effect on resume and the choice persists on restart. A saved NPU 2× selection opens as Ultra Fast. The LSFG option requires the player's imported Lossless.dll. Both use the existing **FPS limit** control. The host logs the first Vela midpoint size. Every 120 generated midpoints it reports mean pack time, time blocked on Vulkan fences within that stage, HTP lock wait, QNN graph execution and total bridge wall time. The post-inference GPU warp is submitted asynchronously. The latency stage from dequeue to swapchain acquisition includes NPU preparation on scheduled pairs. The five-second frame-generation log identifies the active backend, reports display feedback where available and counts still pairs as `idle` separately from missing history. The activity bridge also reports eligible pairs, generated frames, cuts, busy skips and graph calls every 120 inputs. A cut can produce a current-frame copy without a graph call. See the [X9U gameplay measurements](../nxnative/dm/games/0100F2C0115B6000/README.md#tested-devices).
+In **Game → Frame generation**, select **Off**, **LSFG 2×** or **MLFI FG2**. FG2 packs consecutive game window images into a 192×112 input and generates a midpoint at the cropped window size. Both prior NPU presets migrate to FG2. Switching modes takes effect on resume and the choice persists on restart. The LSFG option requires the player's imported Lossless.dll. Both use the existing **FPS limit** control. The host logs the first Vela midpoint size. Every 120 generated midpoints it reports mean pack time, time blocked on Vulkan fences within that stage, HTP lock wait, QNN graph execution and total bridge wall time. The post-inference GPU warp is submitted asynchronously. The latency stage from dequeue to swapchain acquisition includes NPU preparation on scheduled pairs. The five-second frame-generation log identifies the active backend, reports display feedback where available and counts still pairs as `idle` separately from missing history. The activity bridge also reports eligible pairs, generated frames, cuts, busy skips and graph calls every 120 inputs. A cut can produce a current-frame copy without a graph call. See the [FG2 validation plan and earlier X9U measurements](VELA_TODO.md).
+
+#### FG2 timing and diagnostics
+
+These are startup settings in the data pack's `env.txt`. Restart after changing them.
+
+| Setting | Default | Effect |
+|---|---:|---|
+| `DM_VK_FG_FIXED` | 1 | Use the usable output period on stable NPU pairs. Set to 0 for the previous adaptive timing, including on 120 Hz displays. |
+| `DM_VK_FG_LEAD_120` | 1 | Allow half a refresh of rounding slack on fixed 30 → 60 FPS midpoints with recent 119–121 Hz Vulkan feedback. Set to 0 to compare fixed timing alone. |
+| `DM_VK_FG_TRACE` | 0 | Log per-frame CPU, replay, queue, inference, GPU and display timing. Leave off for normal use and power measurements. |
+
+Fixed timing follows the selected **output** FPS after the game and display
+limits apply. On a supported profile, 40 → 80 FPS uses 12.5 ms per image
+even if Android selects a 90 Hz mode. Changing the goal or the usable rate
+restarts warmup. A sustained 20 FPS scene with a 60 FPS limit keeps its
+measured half-interval of about 25 ms.
+
+Save the `fgtrace` lines from a single process, then run
+`python devtools/fg_trace.py game.log --csv frames.csv`. The CSV has one row
+per presentation with times in nanoseconds. A generated image shares its game
+ticket with the following original. The summary separates swapchains and
+display rates, skips gaps in the sequence and reports the two interval
+directions separately. The 1% low is the reciprocal of the mean of the
+slowest 1% of positive intervals. Compare NVN-ready and queue-fill timing
+alongside display feedback. A virtual display's advertised rate can differ
+from the Vulkan clock. Missing feedback, pending GPU results at shutdown and
+unavailable clock calibration are counted separately. A GPU completion time
+of zero means unknown. Tracing adds logging overhead.
 
 ### Runtime checkpoints
 

@@ -211,7 +211,7 @@ static VkFormat srgb_twin(VkFormat f) {
 }
 VkFormat vk_window_capture_format(VkFormat backing, VkFormat window) {
     // Both real-frame paths (blit and SGSR) read the backing image. Reinterpreting its
-    // sRGB/UNORM twin just for RIFE made adjacent frames alternate between 129 and 55.
+    // sRGB/UNORM twin just for NPU frame generation made adjacent frames alternate between 129 and 55.
     // Keep the window's interpretation when it specifies a different pixel layout.
     return window != VK_FORMAT_UNDEFINED && window == srgb_twin(backing) ? backing : window;
 }

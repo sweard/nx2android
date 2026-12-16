@@ -164,6 +164,7 @@ static int vk_lsfg_available(void) { return available; }
 uint8_t *dm_fps_state;
 ''' + csrc.between(front, 'int dm_framegen_modes(void)', 'int dm_framegen_target(void)') + csrc.between(src, 'enum { PRESENT_REAL, PRESENT_CAPTURE', 'static enum present_result present_window(') + cadence + r'''
 static framegen_cadence g_fg_cadence;
+static int g_fg_fixed = 1, g_fg_lead_120 = 1;
 static enum framegen_outcome last_outcome;
 static uint64_t mono_ns(void) { return 1; }
 static uint64_t dm_display_refresh_ns(void) { ++refresh_queries; return platform_refresh; }
@@ -176,20 +177,23 @@ static void dm_haptics_android_tap(void) {}
 static void dm_overlay_redraw(void) {}
 ''' + csrc.function(front, 'int dm_fg_refresh_hz(') + csrc.function(front, 'int dm_framegen_target(void) {').replace('dm_framegen_target', 'menu_target') + csrc.function(front, 'static void menu_set_backend(') + r'''
 static void check_backends(void) {
+    assert(fg_saved_mode(0) == FG_OFF && fg_saved_mode(1) == FG_LSFG);
+    assert(fg_saved_mode(2) == FG_MLFI_FG2 && fg_saved_mode(3) == FG_MLFI_FG2);
+    assert(fg_saved_mode(-1) == -1 && fg_saved_mode(4) == -1);
     review_mask = 15; available = 1;
-    npu_available = (1 << FG_RIFE_ULTRA_FAST) | (1 << FG_RIFE_QUALITY);
+    npu_available = 1 << FG_MLFI_FG2;
     g_set_framegen = FG_OFF;
     for (int i = 0; i < 4; ++i) {
         int native = fps_rates[i];
         g_set_fg_target = native;
         menu_set_backend(FG_LSFG);
         assert(menu_target() == native * 2 && g_set_fg_target == native * 2);
-        menu_set_backend(FG_RIFE_QUALITY);
+        menu_set_backend(FG_MLFI_FG2);
         assert(menu_target() == native * 2);
         menu_set_backend(FG_OFF);
         assert(menu_target() == native && g_set_fg_target == native);
     }
-    g_set_framegen = FG_RIFE_QUALITY; g_set_fg_target = 40;  // previous APK's settings
+    g_set_framegen = FG_MLFI_FG2; g_set_fg_target = 40;  // previous APK's settings
     assert(menu_target() == 80);
     menu_set_backend(FG_OFF); assert(menu_target() == 40);
     menu_set_backend(FG_LSFG); available = 0;
@@ -218,6 +222,7 @@ static int swap_make(void) { return 1; }
 static void log_framegen_rate(uint64_t n, enum framegen_outcome outcome, uint64_t refresh, uint64_t pair) {
     g_fg_sample_ns = n; last_outcome = outcome; (void)refresh; (void)pair;
 }
+static double followup_period;
 static enum present_result present_window(vkimg_t *im, const int c[4], double p, uint64_t t, int m) {
     (void)im; (void)c; (void)t;
     if (m == PRESENT_REAL || m == PRESENT_QUEUED_HISTORY) real_period = p;
@@ -233,7 +238,7 @@ static enum present_result present_window(vkimg_t *im, const int c[4], double p,
     }
     if (m == PRESENT_CAPTURE) { captures++; return idle ? PRESENT_IDLE : PRESENT_GENERATED; }
     if (m == PRESENT_HISTORY || m == PRESENT_QUEUED_HISTORY) histories++;
-    if (m == PRESENT_AFTER_MIDPOINT) followups++;
+    if (m == PRESENT_AFTER_MIDPOINT) { followups++; followup_period = p; }
     return PRESENT_SUBMITTED;
 }
 ''' + csrc.between(src, 'static int framegen_display_clock(void) {', 'static void framegen_wait_followup(') + csrc.function(src, 'static int poll_framegen(') + csrc.function(src, 'static void present_game_frame(') + r'''
@@ -280,11 +285,10 @@ int main(void) {
     menu = -1; setenv("DM_VK_PACE", "0", 1); run_frames(); assert(captures == 0);
     assert(refresh_queries > 0);  // No limit still tracks the output while interpolation is off
     unsetenv("DM_VK_PACE"); run_frames(); assert(captures > 0 && refresh_queries > 0);
-    g_set_framegen = FG_RIFE_ULTRA_FAST; npu_available = (1 << FG_RIFE_ULTRA_FAST) | (1 << FG_RIFE_QUALITY); available = 0; retry_pending = 1;
-    run_frames(); assert(captures > 0 && usable_rate > 0); // independent of the LSFG DLL and retry timer
-    g_set_framegen = FG_RIFE_QUALITY;
     int before_switch = forgets;
-    run_frames(); assert(captures > 0 && usable_rate > 0 && forgets > before_switch);
+    g_set_framegen = fg_saved_mode(3); npu_available = 1 << FG_MLFI_FG2; available = 0; retry_pending = 1;
+    run_frames(); assert(captures > 0 && usable_rate > 0 && forgets > before_switch); // no LSFG DLL needed
+    assert(g_fg_cadence.fixed);
     int before_idle = forgets, shown = followups;
     idle = 1;
     for (int i=9; i<=20; ++i) {
@@ -294,11 +298,15 @@ int main(void) {
     idle = 0;
     present_game_frame(NULL, NULL, 1.0/30, 21, 1000000000ull + 21 * 33333333ull, 0);
     assert(last_outcome == FG_PAIR && followups == shown+1 && forgets == before_idle);
+    // A 20 FPS pan must not be forced onto the steady 30 -> 60 timeline.
+    present_game_frame(NULL, NULL, 1.0/30, 22, g_fg_cadence.last_ns + 50000000, 0);
+    assert(last_outcome == FG_PAIR && !g_fg_cadence.fixed);
     npu_window = 0; run_frames(); assert(!captures && !usable_rate);
     npu_available = 0; npu_window = 1; g_set_framegen = FG_LSFG; available = 1;
     retry_pending = 1; run_frames(); assert(captures == 0 && real_period == 1.0/30 && usable_rate == 0);
     assert(last_outcome == FG_SETUP_FAILED);
     retry_pending = 0; run_frames(); assert(captures > 0 && captures == followups);
+    assert(!g_fg_cadence.fixed); // LSFG retains its measured intervals
     int previous = captures;
     int previous_forgets = forgets, previous_histories = histories;
     present_game_frame(NULL, NULL, 1.0/30, 9, 1300000000ull, 1); assert(captures == previous);
@@ -408,6 +416,23 @@ int main(void) {
     g_set_framegen = 0; goal = 40; run_frames();
     assert(preferred_hz == 40 && usable_rate == 0);
 
+    // Switch live without resetting the test fixture. Inject a 2% input overrun
+    // so fixed and adaptive output periods are observably different.
+    npu_available = 1 << FG_MLFI_FG2; g_set_framegen = FG_MLFI_FG2;
+    uint64_t time_ns = 6000000000ull;
+    const int requested[] = {60, 80, 90, 120, 120, 120};
+    const int rate[] = {60, 80, 90, 120, 90, 60};
+    const int display[] = {90, 90, 90, 120, 90, 60};
+    for (int i = 0; i < 6; ++i) {
+        goal = requested[i]; platform_refresh = 1000000000ull / display[i];
+        for (int j = 0; j < 6; ++j) {
+            time_ns += 2040000000ull / rate[i];
+            present_game_frame(NULL, NULL, 2.0/rate[i], 100 + 6*i+j, time_ns, 0);
+            if (j == 0) assert(!g_fg_cadence.fixed && last_outcome == FG_WARMUP);
+        }
+        assert(usable_rate == rate[i] && g_fg_cadence.fixed && last_outcome == FG_PAIR);
+        assert(fabs(followup_period - 1.0/rate[i]) < 1e-12);
+    }
     assert(framegen_followup_deadline(1000000000ull, .025) == 1025000000ull);
     assert(forgets > 0);
     return 0;
@@ -434,6 +459,23 @@ int main(void) {
 #include <stdint.h>
 ''' + cadence + r'''
 int main(void) {
+    // The scheduling decision never overwrites the measured interval or credit.
+    framegen_cadence x = {.interval_ns=34500000, .target_credit=.25, .stable=4};
+    assert(framegen_target_step(&x, .01725, 60, 34500000, 1)==1.0/60 && x.fixed);
+    assert(x.interval_ns==34500000 && x.target_credit==.25);
+    x.interval_ns=36000000;
+    assert(framegen_target_step(&x, .018, 60, 36000000, 1)==1.0/60);
+    assert(framegen_target_step(&x, .018, 60, 50000000, 1)==.018 && !x.fixed);
+    assert(framegen_target_step(&x, .018, 60, 36000000, 1)==.018);
+    x.interval_ns=50000000;
+    assert(framegen_target_step(&x, .025, 60, 50000000, 1)==.025);
+    x.interval_ns=25000000;
+    assert(framegen_target_step(&x, .0125, 60, 25000000, 1)==.0125);
+    assert(framegen_target_step(&x, .0125, 80, 25000000, 1)==1.0/80 && x.fixed);
+    assert(!framegen_target_step(&x, 0, 80, 25000000, 1) && !x.fixed);
+    x.interval_ns=22000000;
+    assert(framegen_target_step(&x, .011, 90, 22000000, 0)==.011 && !x.fixed);
+    assert(framegen_target_step(&x, .011, 90, 22000000, 1)==1.0/90 && x.fixed);
     const uint64_t refresh = 16666667;
     assert(framegen_output_rate(60, refresh) == 60);
     assert(framegen_output_rate(60, 11111111) == 60);
@@ -566,7 +608,9 @@ typedef struct {
     uint32_t presentID;
     uint64_t desiredPresentTime, actualPresentTime, earliestPresentTime, presentMargin;
 } VkPastPresentationTimingGOOGLE;
-static struct { int has_dtiming, dev; } V = {1, 0};
+static struct { int has_dtiming, dev, fg_trace; } V = {1, 0, 0};
+static VkPastPresentationTimingGOOGLE fg_past[16];
+static uint32_t fg_past_count;
 static int g_swap = 1;
 static uint32_t g_nsimg = 4, g_pace_id;
 static uint64_t g_refresh_ns, g_pace_target, g_pace_ideal, g_pace_anchor, g_pace_n, g_pace_resync, g_pace_slip;
@@ -582,7 +626,8 @@ static int vkGetPastPresentationTimingGOOGLE(int dev, int swap, uint32_t *count,
     (void)dev; (void)swap; (void)frames; *count = 0; return VK_SUCCESS;
 }
 static void present_time_record(uint32_t id, uint64_t ns) { (void)id; (void)ns; }
-static int fg_enabled;
+static int fg_enabled, g_fg_lead_120;
+static struct { int fixed; } g_fg_cadence;
 static int dm_framegen_enabled(void) { return fg_enabled; }
 static int framegen_display_clock(void) { return V.has_dtiming && g_pace_anchor && g_refresh_ns; }
 ''' + csrc.between(src, 'typedef struct { uint64_t ideal, target', 'static uint64_t g_refresh_ns') + csrc.function(src, 'static uint64_t pace_snap(') + csrc.function(src, 'static uint64_t pace_cadence(') + csrc.between(src, 'static uint64_t pace_fg_slot(', 'static uint64_t pace_desired(') + csrc.function(src, 'static uint64_t pace_desired(') + r'''
@@ -621,6 +666,47 @@ int main(void) {
         now += 2 * half;
         assert(pace_desired(step, 1, 0, 0) == original + half);
     }
+    // The 120 Hz jitter pattern in BananaNative t_android_fgtime: alternate
+    // 2.7 and 1.9 refreshes of lead, with the original following two slots later.
+    uint64_t R = g_refresh_ns = 8333333, base = g_pace_anchor = now;
+    g_fg_cadence.fixed = g_fg_lead_120 = 1;
+    g_pace_target = g_pace_ideal = base + 8*R;
+    for (int i = 0; i < 120; i++) {
+        uint64_t target = base + (10+4*i)*R;
+        now = target - (i%2 ? 19 : 27)*R/10;
+        g_pace_anchor = target - 4*R;
+        assert(pace_desired(2*R/1e9, 1, 0, 0)==target-R/2);
+        assert(pace_desired(2*R/1e9, 0, 1, 0)==target+2*R-R/2);
+    }
+    // A queued chain cannot reserve unlimited lead or overtake the previous original.
+    R = g_refresh_ns = 8293953; g_pace_anchor = base; now = base+10*R;
+    g_pace_target = g_pace_ideal = now+2*R;
+    assert(pace_desired(1.0/60,1,0,0)==now+3*R-R/2);
+    g_pace_target = g_pace_ideal = now+2*R;
+    g_fg_lead_120 = 0;
+    assert(pace_desired(1.0/60,1,0,0)==now+4*R-R/2);
+    g_fg_lead_120 = 1;
+    g_fg_cadence.fixed = 0;
+    g_pace_target = g_pace_ideal = now+2*R;
+    assert(pace_desired(1.0/60,1,0,0)==now+4*R-R/2);
+    // Stale display feedback, a different panel or a different target bypass the allowance.
+    g_fg_cadence.fixed = 1;
+    g_pace_anchor = now - 16*R;
+    g_pace_target = g_pace_ideal = now+2*R;
+    assert(pace_desired(1.0/60,1,0,0)==now+4*R-R/2);
+    g_pace_anchor = now;
+    const uint64_t other[] = {16666667, 11111111, 6944444, 8333333};
+    for (int i = 0; i < 4; ++i) {
+        R = g_refresh_ns = other[i];
+        double step = i == 3 ? 1.0/40 : 1.0/60;
+        g_fg_lead_120 = 0;
+        g_pace_target = g_pace_ideal = now + 2*R;
+        uint64_t normal = pace_desired(step,1,0,0);
+        g_fg_lead_120 = 1;
+        g_pace_target = g_pace_ideal = now + 2*R;
+        assert(pace_desired(step,1,0,0) == normal);
+    }
+    g_fg_cadence.fixed = 0;
     // 45 real FPS on a 90 Hz grid. Compare the actual pair timestamps with
     // the unmodified history-only path from exactly the same scheduler state.
     uint64_t r = g_refresh_ns = 11111111;

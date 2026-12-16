@@ -1319,7 +1319,7 @@ class Port:
             if not stage.exists():
                 say('Vela stage not found. Building without NPU frame generation. Install tools/vela-stage or pass --vela-stage PATH.')
                 return ['--no-vela-stage']
-        say(f'Bundling Vela RIFE 2x from {stage}')
+        say(f'Bundling Vela MLFI FG2 2x from {stage}')
         return ['--vela-stage', str(stage.resolve())]
 
     def activity_args(self):

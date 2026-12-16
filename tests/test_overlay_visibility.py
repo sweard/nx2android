@@ -744,12 +744,11 @@ int main(int argc, char **argv) {
             int before = dll_imports;
             menu_do(OVM_FG_IMPORT);
             assert(dll_imports == before + 1 && saves == 4);
-            npu_available = (1 << FG_RIFE_ULTRA_FAST) | (1 << FG_RIFE_QUALITY);
-            menu_do(OVM_FRAMEGEN); assert(dm_framegen_backend() == FG_RIFE_ULTRA_FAST); // no DLL
+            npu_available = 1 << FG_MLFI_FG2;
+            menu_do(OVM_FRAMEGEN); assert(dm_framegen_backend() == FG_MLFI_FG2); // no DLL
             lossless_available = 1;
             menu_set_backend(FG_LSFG); assert(dm_framegen_backend() == FG_LSFG);
-            menu_next_backend(1); assert(dm_framegen_backend() == FG_RIFE_ULTRA_FAST);
-            menu_next_backend(1); assert(dm_framegen_backend() == FG_RIFE_QUALITY);
+            menu_next_backend(1); assert(dm_framegen_backend() == FG_MLFI_FG2);
             menu_next_backend(1); assert(!dm_framegen_enabled());
             npu_available = lossless_available = 0;
             menu_do(OVM_DISPLAY); assert(atomic_load(&g_set_display) == OV_FILL); menu_do(OVM_DISPLAY); menu_do(OVM_DISPLAY);   // a press steps Fit, Fill, Stretch and round

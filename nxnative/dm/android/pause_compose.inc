@@ -118,8 +118,8 @@ JNIEXPORT jint JNICALL Java_org_nx2a_PauseMenu_sceneMode(JNIEnv *env, jobject se
 // Kept separate from readState so installed drawers still see their original LSFG switch.
 JNIEXPORT jint JNICALL Java_org_nx2a_PauseMenu_framegenOptions(JNIEnv *env, jobject self) {
     (void)env; (void)self;
-    // Bit 6 identifies the two RIFE choices even when neither model is available.
-    return (1 << 6) | (dm_framegen_modes() << 2) | dm_framegen_backend();
+    // Leave bit 6 clear so older drawers show their single NPU choice.
+    return (dm_framegen_modes() << 2) | dm_framegen_backend();
 }
 
 // Installed drawers keep their three legacy indices. New drawers send the actual

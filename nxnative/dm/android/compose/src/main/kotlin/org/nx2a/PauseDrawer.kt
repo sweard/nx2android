@@ -287,9 +287,8 @@ private fun SettingRow(
         MenuItem.FRAMEGEN -> {
             Column(Modifier.fillMaxWidth()) {
                 Text(label, style = MaterialTheme.typography.bodyLarge)
-                val npuModes = if (value and (1 shl 6) != 0) listOf("RIFE Ultra Fast", "RIFE Quality") else listOf("NPU 2×")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (listOf(GameUi.tr("Off", "关闭"), "LSFG 2×") + npuModes).forEachIndexed { mode, text ->
+                    listOf(GameUi.tr("Off", "关闭"), "LSFG 2×", "MLFI FG2").forEachIndexed { mode, text ->
                         val selected = (value and 3) == mode
                         FilterChip(selected = selected, enabled = enabled && (value and (4 shl mode)) != 0,
                             onClick = { if (!selected) act(item, mode + 1) }, label = { Text(text) })

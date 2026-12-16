@@ -46,7 +46,7 @@ Read the profile's porting log in the comment header of [`android.tsv`](android.
 ## Options
 
 - Smoothest with a Turnip Vulkan driver.
-- The Game tab offers Super resolution and Sharpness. LSFG frame generation requires a compatible Lossless.dll. X9U builds packaged with the optional Vela provider offer **RIFE Ultra Fast** and **RIFE Quality** for NPU 2×. In the earlier docked Emergency Shelter test, MLFI and LSFG both generated 1920×1080 frames, which SGSR scaled to 2560×1440 at 50% sharpness.
+- The Game tab offers Super resolution and Sharpness. LSFG frame generation requires a compatible Lossless.dll. X9U builds packaged with the optional Vela provider offer **MLFI FG2** for NPU 2×. In the earlier docked Emergency Shelter test, MLFI and LSFG both generated 1920×1080 frames, which SGSR scaled to 2560×1440 at 50% sharpness.
 
 ## Quirks and known issues
 

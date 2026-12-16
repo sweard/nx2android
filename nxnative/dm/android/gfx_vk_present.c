@@ -719,18 +719,17 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                     fps_labels[k] = labels[k];
                 }
             }
-            const char *backends[] = {TR("Off", "关"), "LSFG 2×", fg_rife_name(FG_RIFE_ULTRA_FAST), fg_rife_name(FG_RIFE_QUALITY)};
+            const char *backends[] = {TR("Off", "关"), "LSFG 2×", FG_MLFI_NAME};
             const char **seg = it == OVM_FRAMEGEN ? backends : fps_labels;
             int available = it == OVM_FRAMEGEN ? 1 | ((st >> OVM_LSFG_AVAILABLE_BIT & 1) << FG_LSFG) |
-                                                     ((st >> OVM_RIFE_FAST_AVAILABLE_BIT & 1) << FG_RIFE_ULTRA_FAST) |
-                                                     ((st >> OVM_RIFE_QUALITY_AVAILABLE_BIT & 1) << FG_RIFE_QUALITY) : (1 << FPS_RATE_COUNT) - 1;
+                                                     ((st >> OVM_NPU_AVAILABLE_BIT & 1) << FG_MLFI_FG2) : (1 << FPS_RATE_COUNT) - 1;
             int cur = it == OVM_FRAMEGEN ? (st >> OVM_FG_MODE_SHIFT & 3) : st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
             if (it == OVM_FG_TARGET && dm_fps_review_mask())
                 cur = (st >> OVM_FG_90_BIT & 1) | (st >> OVM_FG_UNCAPPED_BIT & 1) << 1 | (st & 1) << 2;
             for (int k = 0; k < count; k++) {
                 float box[4]; ov_menu_choice_rect(r, it, k, box);
                 float x = box[0], y = box[1], w = box[2], h = box[3];
-                if (!k || (it == OVM_FRAMEGEN && k == FG_RIFE_ULTRA_FAST))
+                if (!k || (it == OVM_FRAMEGEN && fg_is_npu(k)))
                     cv_rrect(target, x, y, x1, y + h, h / 2, C_OFF);
                 if (k == cur) cv_rrect(target, x, y, x + w, y + h, h / 2, C_ACCENT);
                 int ts = is;
@@ -1396,6 +1395,7 @@ typedef struct {
     double target_credit;
     unsigned stable;
     unsigned queued_frames;
+    int fixed;   // only a regular FG2 pair near the full 2x target
     enum framegen_outcome outcome;
 } framegen_cadence;
 
@@ -1482,13 +1482,26 @@ static int framegen_pair_budget(framegen_cadence *cadence, int fps) {
     return 1;
 }
 
+// Keep the measured input for history and the pair budget. Near the target, using
+// it for both holds too feeds the previous FIFO wait back into the next pair.
+// Enter within 5% on the slow side, leave at 10% or on a single 25% overrun.
+// On the fast side keep the same 0.98 extra-slot boundary as the pair budget.
+static double framegen_target_step(framegen_cadence *c, double step, int fps, uint64_t elapsed, int enable) {
+    double ratio = c->interval_ns * fps / 2e9;
+    c->fixed = enable && step > 0 && fps > 0 && c->stable == 4 && ratio >= .99 &&
+               ratio <= (c->fixed ? 1.10 : 1.05) && elapsed * (double)fps <= 2.5e9;
+    return c->fixed ? 1.0 / fps : step;
+}
+
 static uint64_t framegen_followup_deadline(uint64_t first_present_ns, double half_period) {
     if (!first_present_ns || !(half_period > 0 && half_period <= 0.05)) return 0;
     return first_present_ns + (uint64_t)(half_period * 1e9);
 }
 
 static framegen_cadence g_fg_cadence;
+static int g_fg_fixed = 1, g_fg_lead_120 = 1;
 static uint64_t mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
+#include "gfx_vk_fg_trace.inc"
 static int framegen_display_clock(void) { return V.has_dtiming && g_pace_anchor && g_refresh_ns; }
 static void framegen_wait_followup(double half_period) {
     uint64_t deadline = framegen_followup_deadline(g_fg_cpu_present_ns, half_period);
@@ -1501,6 +1514,7 @@ static void framegen_wait_followup(double half_period) {
 }
 static void pace_reset(void) {
     g_cad = (pace_cad){0};
+    ++fg_swap;
     g_pace_target = g_pace_ideal = g_pace_anchor = g_refresh_ns = 0;
     g_fg_cadence = (framegen_cadence){0};
     g_fg_cpu_present_ns = 0;
@@ -1541,13 +1555,23 @@ static uint64_t pace_cadence(pace_cad *c, uint64_t now, uint64_t per, uint64_t r
     return t;
 }
 // Preview the same refresh the frame-generation pacer will request, without advancing it.
-static uint64_t pace_fg_slot(uint64_t now, uint64_t period, uint64_t lead, int after_midpoint, uint64_t *ideal, int *resync) {
+static uint64_t pace_fg_slot(uint64_t now, uint64_t period, uint64_t lead, int after_midpoint, int midpoint120, uint64_t *ideal, int *resync) {
     uint64_t r = g_refresh_ns, max_lead = (g_nsimg + 1) * r;
     // Advance the unsnapped ideal so fractional refresh periods retain their phase.
     *ideal = g_pace_ideal + period;
     uint64_t t = g_pace_target ? pace_snap(*ideal - r / 2, g_pace_anchor, r) : 0;
-    *resync = t < now + lead || (!after_midpoint && t > now + max_lead + r * 3 / 2);
+    // The Vulkan request is half a refresh before t. Keep a chained 120 Hz
+    // midpoint with one full refresh of request lead, even under mild jitter.
+    int late = t < now + lead && !(midpoint120 && t >= now + r + r / 2);
+    *resync = late || (!after_midpoint && t > now + max_lead + r * 3 / 2);
     if (*resync) t = *ideal = pace_snap(now + lead + r / 2, g_pace_anchor, r);
+    else if (midpoint120 && t > now + period) {
+        // Nearest with half a refresh of slack is ceil on our grid. This cap
+        // only shortens a long chain and leaves at least one slot after the original.
+        uint64_t cap = pace_snap(now + period, g_pace_anchor, r);
+        if (cap < g_pace_target + r) cap = g_pace_target + r;
+        if (t > cap) t = *ideal = cap;
+    }
     return t;
 }
 
@@ -1565,7 +1589,7 @@ static uint64_t pace_early_midpoint(uint64_t now) {
     uint64_t ideal, lead = pace_fg_lead();
     if (lead > 2 * r) return 0;  // GPU work already exceeds the normal pair lead
     int resync;
-    uint64_t original = pace_fg_slot(now, r, lead, 0, &ideal, &resync);
+    uint64_t original = pace_fg_slot(now, r, lead, 0, 0, &ideal, &resync);
     uint64_t midpoint = original - r;
     if (midpoint < now + lead || midpoint <= g_pace_target + r / 2) return 0;
     return midpoint;
@@ -1589,8 +1613,9 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
     // and each resync with the predicted shortfall
     static uint64_t call_ns[64]; static uint32_t call_id[64]; static double lead_min = 1e9, lead_max, marg_min = 1e9, lead_sum; static int lead_n;
     int plog = 0; { const char *e = getenv("DM_VK_PACE_LOG"); plog = e && atoi(e); }
-    VkPastPresentationTimingGOOGLE pt[16]; uint32_t np = 16;
-    if (vkGetPastPresentationTimingGOOGLE(V.dev, g_swap, &np, pt) >= 0)
+    VkPastPresentationTimingGOOGLE *pt = fg_past; uint32_t np = 16;
+    if (vkGetPastPresentationTimingGOOGLE(V.dev, g_swap, &np, pt) >= 0) {
+        if (V.fg_trace) fg_past_count = np;
         for (uint32_t i = 0; i < np; i++) {
             if (plog && call_id[pt[i].presentID % 64] == pt[i].presentID && pt[i].earliestPresentTime) {
                 double l = ((double)pt[i].earliestPresentTime - (double)call_ns[pt[i].presentID % 64]) / 1e6, m = pt[i].presentMargin / 1e6;
@@ -1600,6 +1625,7 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
             if (pt[i].actualPresentTime > g_pace_anchor) g_pace_anchor = pt[i].actualPresentTime;
             if (pt[i].desiredPresentTime && pt[i].actualPresentTime > pt[i].desiredPresentTime + g_refresh_ns) g_pace_slip++;   // went out a vsync or more after its own
         }
+    }
     g_pace_n++;
     if (plog && g_pace_n % 600 == 0 && lead_n) {
         VKLOG("[perf] pace log: lead from the present call to the earliest present min %.2f / mean %.2f / max %.2f ms, present margin min %.2f ms (%d frames); refresh %.3f ms",
@@ -1625,8 +1651,13 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
         }
         uint64_t lead = after_midpoint ? 0 : pace_fg_lead();
         if (generated && lead > 2 * g_refresh_ns) lead = 2 * g_refresh_ns;
+        uint64_t per = (uint64_t)(period * 1e9), r = g_refresh_ns;
+        int midpoint120 = generated && !early_slot && g_fg_cadence.fixed && g_fg_lead_120 &&
+                          g_pace_target && g_pace_anchor <= now && now - g_pace_anchor <= 100000000 &&
+                          r >= 1000000000 / 121 && r <= 1000000000 / 119 &&
+                          per >= 1000000000 / 61 && per <= 1000000000 / 59;
         int resync;
-        uint64_t ideal, t = pace_fg_slot(now, (uint64_t)(period * 1e9), lead, after_midpoint, &ideal, &resync);
+        uint64_t ideal, t = pace_fg_slot(now, per, lead, after_midpoint, midpoint120, &ideal, &resync);
         if (resync && g_pace_target) {
             g_pace_resync++;
             if (plog) VKLOG("[perf] pace log: resync, new target %.2f ms from present call", (double)(t - now) / 1e6);
@@ -1860,10 +1891,12 @@ static int retire_present_slot(uint32_t k, uint64_t timeout) {
     if (!g_pinflight[k]) return 1;
     if (!present_wait(1, &g_pfence[k], timeout)) return 0;
     g_pinflight[k] = 0;
+    if (V.fg_trace) fg_gpu_retire(k);
     lp_take(k);
     return 1;
 }
 static int acquire_present_slot(uint32_t k, uint64_t timeout, uint32_t *idx, uint64_t ticket, int *rebuilt) {
+    if (V.fg_trace) fg_send.acquire = lat_now();
     VkResult r = vkAcquireNextImageKHR(V.dev, g_swap, timeout, g_acq[k], VK_NULL_HANDLE, idx);
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         swap_destroy();
@@ -1874,6 +1907,7 @@ static int acquire_present_slot(uint32_t k, uint64_t timeout, uint32_t *idx, uin
     if (r == VK_TIMEOUT || r == VK_NOT_READY) return 0;
     if (r == VK_ERROR_DEVICE_LOST) present_check(r, "image acquire");
     if (r < 0) { framegen_forget(); VKRED_ONCE(90, "vkAcquireNextImageKHR: %d", r); return 0; }
+    if (V.fg_trace) fg_send.acquired = lat_now();
     lat_mark(ticket, 2);
     return 1;
 }
@@ -1902,10 +1936,11 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     // A redraw is not worth a freeze: this device's kgsl or compositor can hold a fence or a buffer for half a second, and waiting it out stalls the whole menu. Wait
     // 30 ms at most and give the frame up; the next redraw, 33 ms on, tries again with the newest state. Game frames still wait without a bound
     uint64_t wt = period < 0 ? 30000000ull : UINT64_MAX;
+    if (V.fg_trace) fg_send = (typeof(fg_send)){.game = ticket, .start = lat_now()};
     if (!retire_present_slot(k, wt)) return PRESENT_FAILED;
     VkFormat want = im->fmt == VK_FORMAT_R8G8B8A8_SRGB || im->fmt == VK_FORMAT_B8G8R8A8_SRGB || im->fmt == VK_FORMAT_A8B8G8R8_SRGB_PACK32 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     if (want != g_want) { g_want = want; swap_destroy(); if (!swap_make()) return 0; }
-    // RIFE reads the game window and writes private storage. Start its pack and HTP
+    // FG2 reads the game window and writes private storage. Start its pack and HTP
     // execution while the compositor still owns the next FIFO buffer.
     int defer_slot = fg_is_npu(present_backend) && mode == PRESENT_CAPTURE;
     int rebuilt = 0;
@@ -1936,7 +1971,9 @@ prepare_picture:;
     VkImage midpoint = VK_NULL_HANDLE;
     VkImageView midpoint_view = VK_NULL_HANDLE;
     if (capture && npu) {
-        capture = vk_vela_frame(present_backend, im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
+        if (V.fg_trace) fg_send.begin = lat_now();
+        capture = vk_vela_frame(im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
+        if (V.fg_trace) fg_send.end = lat_now();
         if (!midpoint) { generated = 0; early_slot = 0; }
     }
     if (defer_slot) {
@@ -1952,6 +1989,7 @@ prepare_picture:;
     VkCommandBuffer cb = g_pcb[k];
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     present_check(vkBeginCommandBuffer(cb, &bi), "begin recording");
+    if (V.fg_trace && ticket) fg_gpu_begin(cb, k);
     vk_img_barrier_all(cb);   // after everything submitted before on this queue
     if (im->layout == VK_IMAGE_LAYOUT_UNDEFINED) { barrier(cb, im->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); im->layout = VK_IMAGE_LAYOUT_GENERAL; }   // an imported frame buffer, first shown (gl_android.c)
     VkImage source = im->img;
@@ -2072,13 +2110,14 @@ prepare_picture:;
         barrier(cb, g_simg[idx], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     } else barrier(cb, g_simg[idx], lay, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     lp_copy(cb, k, im, cx, cy, cw, ch, period >= 0 ? ticket : 0);
+    if (fg_queries && fg_send.game) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fg_queries, k * 2 + 1);
     present_check(vkEndCommandBuffer(cb), "end recording");
     // Wait at ALL_COMMANDS_BIT so the acquire semaphore gates the UNDEFINED -> dst layout transition
     // (barrier() uses ALL_COMMANDS_BIT) as well as transfer (blit path) and color-attachment output (SR / pre-rotation paths).
     VkPipelineStageFlags ws = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, NULL, 1, &g_acq[k], &ws, 1, &cb, 1, &g_done_sem[idx]};
     present_check(vkResetFences(V.dev, 1, &g_pfence[k]), "fence reset");
-    const int detail = vk_perf_detail;
+    const int detail = vk_perf_detail || V.fg_trace;
     vk_dq_before_queue();
     uint64_t drain0 = detail ? vk_dq_wait_ns() : 0;
     uint64_t q0 = detail ? lat_now() : 0;
@@ -2109,9 +2148,10 @@ prepare_picture:;
     pthread_mutex_unlock(&g_vk_queue_mu);
     if (r == VK_ERROR_DEVICE_LOST || r == VK_ERROR_OUT_OF_HOST_MEMORY || r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
         present_check(r, "queue present");
+    if (V.fg_trace) fg_trace_send(k, pid, generated, period, q0, q1, q2, q3, q4, ptm.desiredPresentTime, r);
     lat_mark(ticket, 3);
     lat_report();
-    if (detail) {   // serialized by g_present_mu, including generated frames and redraws
+    if (vk_perf_detail) {   // serialized by g_present_mu, including generated frames and redraws
         static struct { uint64_t n, wait, hold, max, submit, present, drain; } p;
         uint64_t drain2 = vk_dq_wait_ns();
         p.wait += q1 - q0; p.hold += q5 - q1;
@@ -2207,7 +2247,7 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
         double seconds = (now - g_fg_sample_ns) / 1e9;
         VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, %s)",
               real / seconds, (real + generated) / seconds, measured ? "on display" : "submitted (no display feedback)",
-              (unsigned long long)generated, seconds, fg_is_npu(present_backend) ? fg_rife_name(present_backend) : "Lossless Scaling");
+              (unsigned long long)generated, seconds, fg_is_npu(present_backend) ? FG_MLFI_NAME : "Lossless Scaling");
         VKLOG("[fg] refresh %.2f Hz, input %.2f ms, pairs %u, generated submitted %llu, late presents %llu, pair wall avg/max %.2f/%.2f ms; "
               "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u; early pairs=%u, double_short=%u short_resets=%u idle=%u",
               refresh_ns ? 1e9 / refresh_ns : 0, g_fg_cadence.interval_ns / 1e6, count[FG_PAIR],
@@ -2232,7 +2272,13 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
 
 // Both regular presents and pause-menu redraws observe DLL availability and menu changes.
 static int poll_framegen(uint64_t now_ns) {
-    static int requested_hz;
+    static int requested_hz, configured;
+    if (!configured) {
+        const char *fixed = getenv("DM_VK_FG_FIXED"), *lead = getenv("DM_VK_FG_LEAD_120");
+        g_fg_fixed = !fixed || atoi(fixed);
+        g_fg_lead_120 = !lead || atoi(lead);
+        configured = 1;
+    }
     int changed = vk_lsfg_poll(now_ns);
     int backend = dm_framegen_backend();
     if (!fg_is_npu(backend) || dm_game_held()) vk_vela_power(0);
@@ -2308,6 +2354,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     dm_perf_framegen_rate(eligible ? output_fps : 0);
     uint64_t sample = eligible && docked == was_docked ? ready_ns : 0;
     double preceding_interval = g_fg_cadence.interval_ns;
+    uint64_t elapsed = sample > g_fg_cadence.last_ns ? sample - g_fg_cadence.last_ns : 0;
     double step = framegen_frame_step(&g_fg_cadence, sample, refresh_ns, queued);
     enum framegen_outcome outcome = g_fg_cadence.outcome;
     if (!g_pace_on) outcome = FG_PACE_OFF;
@@ -2338,6 +2385,8 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
             step = 0;
         }
     }
+    if (fg_is_npu(present_backend))
+        step = framegen_target_step(&g_fg_cadence, step, output_fps, elapsed, g_fg_fixed);
     if (mode == PRESENT_REAL) { framegen_forget(); g_fg_cpu_present_ns = 0; }
 
     uint64_t start = step || mode == PRESENT_EARLY ? mono_ns() : 0;
@@ -2508,17 +2557,22 @@ static uint64_t present_enqueue(vkimg_t *im, VkFormat format, const int crop[4],
         return n;
     }
     pthread_once(&once, present_thread_start);
+    uint64_t queue = V.fg_trace ? lat_now() : 0;
     pthread_mutex_lock(&g_pq_mu);
     while (g_pq_head - g_pq_tail >= PQ_N) pthread_cond_wait(&g_pq_cv, &g_pq_mu);   // never more than PQ_N frames behind
     typeof(g_pq[0]) *e = &g_pq[g_pq_head % PQ_N]; e->im = im; e->format = format; e->n = n; e->period = period; e->ready_ns = ready_ns; e->has_crop = crop != NULL; if (crop) memcpy(e->crop, crop, sizeof e->crop);
+    uint64_t filled = queue ? lat_now() : 0;
     g_pq_head++; pthread_cond_broadcast(&g_pq_cv);
     pthread_mutex_unlock(&g_pq_mu);
+    if (queue) VKLOG("fgtrace fill game=%llu ready_host=%llu queue=%llu filled=%llu",
+                     (unsigned long long)n, (unsigned long long)ready_ns, (unsigned long long)queue, (unsigned long long)filled);
     return n;
 }
 void dm_perf_record_frame(int tid, uint64_t frame);
 void dm_perf_frame(double period); void dm_perf_frame_cost(int64_t replay_ns, int64_t gpu_ns);   // perf_android.c
 uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
     vk_init();
+    uint64_t entered = V.fg_trace ? lat_now() : 0;
     { uint64_t vk_replay_ns(void); double vk_gpu_ms_recent(void);   // what else the frame costs: its replay and its GPU time
       static uint64_t last_exec; uint64_t ex = vk_replay_ns(), rp = ex - last_exec; last_exec = ex; double g = vk_gpu_ms_recent(); int64_t gn = g > 0 ? (int64_t)(g * 1e6) : 0;
       void vk_split_sample(uint64_t, uint64_t);
@@ -2527,6 +2581,16 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
     dm_perf_frame(period);   // paced to the game's frame period, and its work time reported to ADPF
     uint64_t n = ++g_presents;
     uint64_t ready_ns = mono_ns();
+    if (entered) {
+        // The existing counters reset after the 600th report. Take deltas before that reset.
+        static uint64_t lock, call, drain, submits;
+        VKLOG("fgtrace host game=%llu entered=%llu perf=%llu qlock=%llu qcall=%llu drain=%llu submits=%llu",
+              (unsigned long long)n, (unsigned long long)entered, (unsigned long long)(ready_ns - entered),
+              (unsigned long long)(vk_rperf.lock_ns - lock), (unsigned long long)(vk_rperf.submit_ns - call),
+              (unsigned long long)(vk_rperf.drain_ns - drain), (unsigned long long)(vk_rperf.submits - submits));
+        lock = vk_rperf.lock_ns; call = vk_rperf.submit_ns; drain = vk_rperf.drain_ns; submits = vk_rperf.submits;
+        if (vk_perf_detail && n % 600 == 0) lock = call = drain = submits = 0;
+    }
     if (vk_dq_record_tid > 0) dm_perf_record_frame(vk_dq_record_tid, n);
     lp_env(n);
     // without display times (no VK_GOOGLE_display_timing, no window, or none came back) the hand-over time stands in, as before: the governor's late check needs readings

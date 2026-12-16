@@ -299,6 +299,31 @@ void vk_init(void) {
                           "VK_GOOGLE_display_timing"};
     const char *on[64]; uint32_t non = 0;
     for (unsigned i = 0; i < sizeof want / sizeof *want; i++) if (has_ext(ex, ne, want[i])) on[non++] = want[i]; else VKLOG("device has no %s", want[i]);
+    const char *trace = getenv("DM_VK_FG_TRACE");
+    V.fg_trace = trace && atoi(trace);
+    const char *calibration = NULL;
+    if (V.fg_trace && part_bits && part_bits <= 64) {
+        V.fg_timestamp_bits = part_bits;
+        // Only use a clock mapping if the driver supports the display feedback's time domain.
+        int khr = has_ext(ex, ne, "VK_KHR_calibrated_timestamps");
+        if (khr || has_ext(ex, ne, "VK_EXT_calibrated_timestamps")) {
+            PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT domains =
+                (PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsEXT)p_vkGetInstanceProcAddr(V.inst,
+                    khr ? "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR" : "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT");
+            VkTimeDomainEXT types[8]; uint32_t count = 8;
+            if (domains && domains(V.pd, &count, types) == VK_SUCCESS) {
+                int device = 0, mono = 0;
+                for (uint32_t i = 0; i < count; ++i) {
+                    device |= types[i] == VK_TIME_DOMAIN_DEVICE_EXT;
+                    mono |= types[i] == VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT;
+                }
+                if (device && mono) {
+                    on[non++] = khr ? "VK_KHR_calibrated_timestamps" : "VK_EXT_calibrated_timestamps";
+                    calibration = khr ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT";
+                }
+            }
+        }
+    }
     int vela = V.props.apiVersion >= VK_API_VERSION_1_3 && vk_vela_packaged() &&
         has_ext(ex, ne, "VK_EXT_queue_family_foreign") && has_ext(ex, ne, "VK_KHR_external_memory_fd") &&
         has_ext(ex, ne, "VK_EXT_external_memory_dma_buf") && has_ext(ex, ne, "VK_KHR_push_descriptor");
@@ -491,11 +516,12 @@ void vk_init(void) {
     { const char *e = getenv("DM_LOG_FPS"); vk_perf_detail = e && atoi(e) > 0; }
     { void vk_dq_init(void); vk_dq_init(); }   // DM_VK_MT_REPLAY: the vkCmd* calls through the recorder thread (gfx_vk_dq.c)
     vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
-    const VkSubgroupFeatureFlags rife_ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
+    if (calibration) V.fg_clock = (PFN_vkGetCalibratedTimestampsEXT)vkGetDeviceProcAddr(V.dev, calibration);
+    const VkSubgroupFeatureFlags vela_ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
                                             VK_SUBGROUP_FEATURE_QUAD_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
     if (vela && f12.bufferDeviceAddress && f12.shaderFloat16 && en.shaderInt16 &&
         en.shaderStorageImageExtendedFormats && en.shaderStorageImageWriteWithoutFormat &&
-        (V.sg_stages & VK_SHADER_STAGE_COMPUTE_BIT) && (V.sg_ops & rife_ops) == rife_ops)
+        (V.sg_stages & VK_SHADER_STAGE_COMPUTE_BIT) && (V.sg_ops & vela_ops) == vela_ops)
         vk_vela_configure(p_vkGetInstanceProcAddr);
     size_t dn = pcache_load(); free(ex);
     VKLOG("%s, Vulkan %u.%u, driver %#x; timeline semaphores %s, BC %s, ASTC %s, geometry shaders %s, nullDescriptor %s, custom border colours %s, depth clip control %s, transform feedback %s; pipeline cache %zu bytes",
@@ -1840,7 +1866,7 @@ static uint64_t replay_ns(void) {
     return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
 static VkResult replay_submit(const VkSubmitInfo *si, VkFence fence, int part) {
-    int detail = vk_perf_detail;
+    int detail = vk_perf_detail || V.fg_trace;
     vk_dq_before_queue();
     uint64_t drain = detail ? vk_dq_wait_ns() : 0;
     uint64_t start = !part || detail ? replay_ns() : 0;

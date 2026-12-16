@@ -54,7 +54,7 @@ typedef pthread_mutex_t pthread_spinlock_t;
 #define STUB_DECL(f) PFN_##f f;
 STUB_CMDS(STUB_DECL) STUB_SYNC(STUB_DECL)
 STUB_DECL(vkCmdExecuteCommands) STUB_DECL(vkCreateCommandPool)
-static struct { VkDevice dev; uint32_t qf; } V;
+static struct { VkDevice dev; uint32_t qf; int fg_trace; } V;
 static struct { PFN_vkCmdBindDescriptorBuffersEXT bind; PFN_vkCmdSetDescriptorBufferOffsetsEXT set; } vk_db;
 ''', encoding='utf-8')
         (d / 'gfx_vk_dq.c').write_text(src, encoding='utf-8')

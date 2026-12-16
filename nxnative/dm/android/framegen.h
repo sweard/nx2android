@@ -1,6 +1,10 @@
 #pragma once
 
-// Saved framegen_mode values. The original NPU selection (2) now uses Ultra Fast.
-enum { FG_OFF, FG_LSFG, FG_RIFE_ULTRA_FAST, FG_RIFE_QUALITY, FG_MODE_COUNT };
-static inline int fg_is_npu(int mode) { return mode == FG_RIFE_ULTRA_FAST || mode == FG_RIFE_QUALITY; }
-static inline const char *fg_rife_name(int mode) { return mode == FG_RIFE_QUALITY ? "RIFE Quality" : "RIFE Ultra Fast"; }
+// Both former NPU presets (2 and 3) load as FG2. Only 2 is written back.
+enum { FG_OFF, FG_LSFG, FG_MLFI_FG2, FG_MODE_COUNT };
+#define FG_MLFI_NAME "MLFI FG2"
+static inline int fg_is_npu(int mode) { return mode == FG_MLFI_FG2; }
+static inline int fg_saved_mode(int value) {
+    if (value == 3) return FG_MLFI_FG2;
+    return value >= FG_OFF && value < FG_MODE_COUNT ? value : -1;
+}

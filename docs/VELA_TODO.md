@@ -1,6 +1,73 @@
 # Vela NPU frame generation TODO
 
-## Phase 1 · P0 · SM8850 / HTP v81
+## Current · MLFI FG2 · SM8850 / HTP v81
+
+- [x] Offer Off, LSFG 2× and MLFI FG2 in both menus. Load saved NPU modes
+  2 and 3 as FG2 and send model ID 1 to BananaNative `966fb4c1`.
+- [x] Package one 192×112 graph, its five shaders, activity detection and
+  Edge Snap. Keep serial four-thread dispatch and GPU SR unchanged.
+- [x] Exercise packaging and missing assets, both legacy selections, menu
+  layout, idle and wake, crop changes and swapchain rebuilds on the host.
+
+### P0 · FG2 scheduling and diagnostics · 2026-12-16
+
+- [x] Lock stable NPU pairs to the usable display target after the existing
+  warmup and pair budget. Keep the measured interval for slower pans, partial
+  pairs and LSFG. Recompute the target on menu and display changes.
+  Set `DM_VK_FG_FIXED=0` to restore adaptive scheduling.
+- [x] Allow half a refresh of rounding slack for a chained FG2 midpoint
+  at 30 → 60 FPS with fresh 119–121 Hz Vulkan feedback. Preserve the
+  original's place, skip early pairs and resync on missed deadlines.
+  Set `DM_VK_FG_LEAD_120=0` to disable this adjustment alone.
+- [x] Add opt-in `DM_VK_FG_TRACE=1` and [offline analysis](../devtools/fg_trace.py)
+  for NVN, replay, queue waits, FG2, GPU and display timings. Reuse existing
+  tickets, command buffers, fences and timing feedback. No image readback.
+- [x] Exercise live 60 → 80 → 90 → 120 FPS changes, a 120 FPS request
+  capped at 90 and 60 Hz, 120 Hz jitter and stale feedback in host tests.
+  Build both Digimon Android hosts. Verify release signing, 16 KiB alignment
+  and the payload against the FG2 APK. Only `libdmhost.so` changed.
+- [x] Refresh both archived Digimon profile hashes after reviewing the
+  comment-only Android notes in `5cf33849`. Match the four previous receipts
+  for each preset separately. Keep the original and patched SDKs distinct.
+- [x] Verify the eight trace record formats in the release library against
+  the offline reader. Across the macOS suite and targeted reruns, 995 of
+  998 host tests passed. Three require Linux process maps or CPU affinity.
+  GPU timestamps and display feedback used simulated data.
+- [ ] Check the FG2 release on X9 Ultra after device testing resumes. Include
+  true cuts, fast pans, still scenes, wake and resizing on the virtual display.
+- [ ] Compare the release APK with [the previous release runs](#x9-ultra--digimon-story-time-stranger--2026-12-16)
+  on the same virtual display. Measure the parked view separately from the
+  46-second camera pan. Report original and displayed FPS, late presents,
+  graph time, skipped calls, HUD overlap and moving edges. Record the HTP
+  policy and actual display clock. Keep USB-powered runs out of the power comparison.
+- [ ] At a measured 120 Hz compare fixed scheduling off, fixed only and fixed
+  with the midpoint adjustment. Track both directions, long intervals, 1% low
+  and original latency from NVN and from queue handoff. Repeat with tracing
+  off for the power comparison.
+
+### Evidence for the change
+
+BananaNative `966fb4c1`, `dm/games/04007EF01F8AE000/README.md`, phases
+3D–3E, reports Fire Emblem 1.1.1 on SM8850 with Turnip R3 (`c5ef4bdfab`).
+In its 720p battlefield replay, FG2 had RGB / edge mean absolute errors of
+3.68 / 11.63, versus 5.56 / 15.20 for Quality and 6.36 / 16.38 for Ultra Fast.
+Graph execution averaged 11.04, 13.19 and 8.30 ms respectively on dispatch
+plan B. These errors measure reconstruction from alternating original frames
+(15 → 30 FPS). On the rewind timeline FG2 edge error was 14.22 versus 14.16
+for Quality. The revised pre-inference cut pass cleared all 24 earlier MLFI
+failures. The results support evaluating moving edges in Digimon, where
+neither sustained FPS nor power has been measured for FG2.
+
+BananaNative's Phase 5 **device** results for Fire Emblem report a drop
+in long original → generated intervals from 11.12% to 2.19% on the 120 Hz
+layer with the midpoint allowance. Original submission-to-display latency
+rose from 44.35 to 47.39 ms at p50 and from 49.76 to 53.78 ms at p99.
+The virtual display advertised 60 Hz. Its actual 120 Hz clock, plan B and
+stable 30 → 60 FPS input matter when interpreting those results. Our local
+Phase 5B tracing adapts the upstream work in progress to this host's replay
+and presentation queues. Digimon FG2 device measurements remain pending.
+
+## Historical · Phase 1 · RIFE · SM8850 / HTP v81
 
 Upgrade the optional Android stage from Vela v0.25.1 to v0.28.0
 (`52c97e3`) using BananaNative `3e4bebff`. Keep the Package 40 RIFE
@@ -72,13 +139,11 @@ window. These runs do not isolate a causal power change or sustained speedup.
 - Debug and release builds of the Vulkan host with runtime checkpoints and QNN headers compiled for the Tears of the Kingdom profile. APKs with the Gradle stage, standalone stage, legacy stage and no Vela passed signature and 16 KiB alignment checks. Compared with the previous X9U APK, the Vela payload changed only in the bridge, `warp_mlfi.spv`, `decode_mlfi_s1.spv` and the added `activity.spv`.
 - An offscreen lavapipe run exercised the host's extraction and dispatch code with the phase 1 Vulkan passes, actual staged shaders, simulated Android assets and simulated QNN calls. Both models passed 138/138 checks in total at 641×361, 960×540 and 1920×1080. All 72 still pairs avoided inference and synthesis. The 42 moving pairs invoked the simulated graph, including horizontal pans and HUD changes. The 12 cuts used current-frame copies. The remaining 12 frames initialized history. This does not measure HTP performance, device image quality or battery use.
 
-## Phase 2 · Candidates
+## Follow-up priorities
 
-- [ ] P1 · Test `edge_snap480` on Quality and native `decode_rife_hires` on Ultra Fast.
-- [ ] P1 · Investigate recovery after a stale HTP performance request.
-- [ ] P1 · Compile and compare RIFE Ultra 448×256 against Quality at 30 → 60 FPS.
-- [ ] P2 · Evaluate 576×320 under sustained thermal and frame-time constraints.
-- [ ] P2 · Compare Instant, Fast and Max Smooth with input-to-display measurements.
+- [ ] P1 · Compare FG2 against withheld originals, then inspect adjacent-frame
+  midpoints for HUD stability, disocclusion and ghosting.
+- [ ] P2 · Compare serial four- and two-thread dispatch on battery power.
+  Keep NPU super resolution and 3×/4× generation out of this comparison.
 
-Keep NPU super-resolution scheduling and 3×/4× generation outside phase 1.
 See the [stage and build instructions](DEVELOPMENT_GUIDE.md#x9u-npu-frame-generation-local-prototype).

@@ -10,7 +10,7 @@ _p = _ap.ArgumentParser(); _p.add_argument('so'); _p.add_argument('out'); _p.add
 _p.add_argument('--label', default='NX2A Probe'); _p.add_argument('--lib', default='probe'); _p.add_argument('--landscape', action='store_true')
 _vela = _p.add_mutually_exclusive_group()
 _vela.add_argument('--vela-stage', type=Path, help='override tools/vela-stage for an NVN game (or use BananaNative Gradle debug intermediates)')
-_vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and RIFE models')
+_vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and the MLFI FG2 model')
 _p.add_argument('--extra-so', action='append', default=[], help='another arm64 library packed beside the main one (a Vulkan validation layer)')
 _p.add_argument('--driver', help='the original Vulkan library, alongside its optional meta.json')
 _p.add_argument('--icon', help='launcher icon (a PNG, used at its own size: nodpi)')
@@ -41,32 +41,29 @@ if ARGS.vela_stage:
         assets = stage / 'assets/debug/mergeDebugAssets/vela/fg'
     libraries = [libs / ('lib' + name + '.so') for name in
                  ('banana_vela', 'QnnHtp', 'QnnSystem', 'QnnHtpV81', 'QnnHtpV81Stub', 'QnnHtpV81Skel', 'QairtHtpV81Skel')]
-    graphs = {'rife415_lite_224x128_pyr_gs16_b23.bin': 'af7ba127bdb99ad3cd2c2ef9e8f3d7c4c5aa25534ff78838422f96dce12cb002',
-              'rife415_lite_288x160_pyr_gs16_b23.bin': '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'}
-    models = [assets / 'rife' / name for name in (*graphs, 'pack_rife.spv', 'decode_rife.spv', 'pack_mlfi_qrgb.spv',
-                                                  'decode_mlfi_s1.spv', 'warp_mlfi.spv')]
+    graph = assets / 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin'
+    shaders = [assets / 'activity.spv', assets / 'edge_snap480.spv']
+    shaders.extend(assets / 'mlfi' / name for name in ('pack_mlfi_qrgb.spv', 'pack_mlfi_fused.spv',
+                   'decode_mlfi_s1.spv', 'decode_mlfi_s3.spv', 'warp_mlfi.spv'))
     for p in libraries:
         if not p.is_file() or not p.stat().st_size: _p.error(f'incomplete Vela stage: {p}')
     bridge = libraries[0].read_bytes()
-    if b'vela_interpolate_model\0' not in bridge:
-        _p.error('the Vela bridge must export vela_interpolate_model for Package 40 RIFE')
-    # The dispatch entry point predates activity detection. Check the bridge's
-    # shader dependency even if a partial stage omitted the file altogether.
-    if b'activity.spv' in bridge:
-        if b'vela_interpolate_dispatch\0' not in bridge:
-            _p.error('the Vela activity bridge must export vela_interpolate_dispatch')
-        models.append(assets / 'activity.spv')
-    for p in models:
-        if not p.is_file() or not p.stat().st_size: _p.error(f'incomplete Vela stage: {p}')
-        if p.suffix == '.spv':
-            shader = p.read_bytes()
-            if len(shader) < 20 or len(shader) % 4 or shader[:4] != b'\x03\x02\x23\x07':
-                _p.error(f'invalid Vela SPIR-V: {p}')
-    for name, digest in graphs.items():
-        if hashlib.sha256((assets / 'rife' / name).read_bytes()).hexdigest() != digest:
-            _p.error(f'unexpected Vela Package 40 v81 graph: {name}')
+    # Earlier dispatch bridges also accepted model ID 1 but used a different
+    # activity buffer. The FG2 stage needs the pre-inference cut and edge passes.
+    for symbol in (b'vela_init', b'vela_interpolate_dispatch', graph.stem.encode(), b'activity.spv', b'edge_snap480.spv'):
+        if symbol + b'\0' not in bridge:
+            _p.error(f'incompatible MLFI FG2 bridge: missing {symbol.decode()}')
+    if not graph.is_file() or hashlib.sha256(graph.read_bytes()).hexdigest() != 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f':
+        _p.error(f'missing or unexpected Vela Package 40 v81 graph: {graph}')
+    for p in shaders:
+        if not p.is_file(): _p.error(f'incomplete Vela stage: {p}')
+        shader = p.read_bytes()
+        if len(shader) < 20 or len(shader) % 4 or shader[:4] != b'\x03\x02\x23\x07':
+            _p.error(f'invalid Vela SPIR-V: {p}')
+        if p.name == 'activity.spv' and hashlib.sha256(shader).hexdigest() != '10e9ed8ea0cf9a3ff8730039a9f50d65f0995a5565dfb481a2f487a7a9e2a90a':
+            _p.error(f'expected the MLFI pre-inference cut shader: {p}')
     ARGS.extra_so.extend(map(str, libraries))
-    ARGS.asset.extend(f'vela/fg/{p.relative_to(assets).as_posix()}={p}' for p in models)
+    ARGS.asset.extend(f'vela/fg/{p.relative_to(assets).as_posix()}={p}' for p in (graph, *shaders))
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label
 if ARGS.activity != 'android.app.NativeActivity' and not (ARGS.dex or ARGS.compose_dir): _p.error('--activity requires --dex or --compose-dir')
 if ARGS.compose_dir and (ARGS.dex or not ARGS.compose_sdk or ARGS.activity not in ('org.nx2a.GameActivity', 'org.nx2a.ExternalActivity', 'org.nx2a.KeyboardExternalActivity')):

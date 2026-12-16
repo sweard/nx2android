@@ -150,7 +150,7 @@ int main(void) {
             if (ov_menu_fg_choice(ov_menu_item(1, row))) {
                 float r[4]; ov_menu_view_rowrect(p, row, r);
                 int item = ov_menu_item(1, row), count = ov_menu_choice_count(item);
-                assert(count == (item == OVM_FRAMEGEN ? 4 : 3));
+                assert(count == 3);
                 for (int k = 0; k < count; ++k) {
                     float box[4]; ov_menu_choice_rect(r, item, k, box);
                     assert(ov_menu_fg_choice_at(box[0]+box[2]/2, box[1]+box[3]/2, p, row, item) == k);
@@ -159,7 +159,7 @@ int main(void) {
                 if (item == OVM_FG_TARGET) {
                     reviewed = 63;
                     for (int doubled = 0; doubled <= 1; ++doubled) {
-                        backend = doubled ? FG_RIFE_QUALITY : FG_OFF;
+                        backend = doubled ? FG_MLFI_FG2 : FG_OFF;
                         int n = ov_menu_choice_count(item);
                         assert(n == (doubled ? 4 : 6));
                         for (int k = 0; k < n; ++k) {

@@ -72,6 +72,9 @@ VK_FNS(VK_DECL) VK_DEV_FNS(VK_DECL)
 // ---- device ----
 typedef struct {
     VkInstance inst; VkPhysicalDevice pd; VkDevice dev; VkQueue q; uint32_t qf;
+    int fg_trace;
+    uint32_t fg_timestamp_bits;
+    PFN_vkGetCalibratedTimestampsEXT fg_clock;   // optional device / CLOCK_MONOTONIC mapping
     VkPhysicalDeviceProperties props; VkPhysicalDeviceMemoryProperties mem;
     VkPipelineCache pcache;
     int db, db_robust, bindless;

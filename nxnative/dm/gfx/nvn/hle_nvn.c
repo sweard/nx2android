@@ -1520,6 +1520,23 @@ static pthread_mutex_t g_job_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond
 static int nvn_async(void) { static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_ASYNC"); on = e && atoi(e); } return on; }
 static void submit_now(NVNqueue *q, int n, const NVNcommandHandle *h);
 static _Atomic uint64_t g_fs_replay_ns;   // replay time accrued between JOB_PRESENTs so fstep_tick sees replay-thread saturation even when pq_ns hides it
+#ifdef DM_ANDROID
+// Join the producer to its eventual Vulkan ticket with the existing job number.
+// The ticket pointer can already have been reused when a log line is processed.
+static int nvn_fg_trace(void) {
+    static _Thread_local int enabled = -1;
+    if (enabled < 0) { const char *e = getenv("DM_VK_FG_TRACE"); enabled = e && atoi(e); }
+    return enabled;
+}
+static void fg_source(uint64_t job, uint64_t game, uint64_t entry, uint64_t capped, uint64_t ready, uint64_t pushed, uint64_t pq_wait) {
+    static _Thread_local uint64_t prev_cpu;
+    uint64_t cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+    LOG("fgtrace source job=%llu game=%llu entry=%llu capped=%llu ready=%llu pushed=%llu cpu=%llu pq_wait=%llu",
+        (unsigned long long)job, (unsigned long long)game, (unsigned long long)entry, (unsigned long long)capped,
+        (unsigned long long)ready, (unsigned long long)pushed, (unsigned long long)(prev_cpu ? cpu - prev_cpu : 0), (unsigned long long)pq_wait);
+    prev_cpu = cpu;
+}
+#endif
 static void *replay_main(void *arg) {
     (void)arg; pthread_setname_np("nvn replay"); dm_perf_replay_thread();   // Darwin's form (one argument); dm/android/compat/include/darwin_compat.h maps it to the caller for the Android build
     uint64_t fs_racc = 0;
@@ -1530,7 +1547,18 @@ static void *replay_main(void *arg) {
             static nvn_job prev; if (prev.h) { for (int i = 0; i < prev.n; i++) free((void *)(uintptr_t)prev.h[i]); free(prev.h); }   // the copies (rec_copy) go one submission later
             prev = j; uint64_t te = now_ns(); fs_racc += te - ts; g_tl_enq = j.t_enq; g_tl_start = ts; g_tl_end = te; }
         else { dm_perf_replay_thread();   // (again while its cores were refused: perf_android.c)
-            gfx_enter(); uint64_t t0 = now_ns(); uint64_t tk = mtl_present(j.tex, j.period, j.crop); __atomic_store_n(j.ticket, tk, __ATOMIC_RELEASE); gfx_leave(); uint64_t dt = now_ns() - t0; atomic_fetch_add(&g_nvn_ns, dt); atomic_store(&g_fs_replay_ns, fs_racc + dt); fs_racc = 0; }
+            gfx_enter(); uint64_t t0 = now_ns(); uint64_t tk = mtl_present(j.tex, j.period, j.crop); __atomic_store_n(j.ticket, tk, __ATOMIC_RELEASE); gfx_leave(); uint64_t dt = now_ns() - t0; atomic_fetch_add(&g_nvn_ns, dt); atomic_store(&g_fs_replay_ns, fs_racc + dt);
+#ifdef DM_ANDROID
+            if (nvn_fg_trace()) {
+                static uint64_t prev_cpu;
+                uint64_t cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+                LOG("fgtrace replay job=%llu game=%llu queued=%llu taken=%llu work=%llu replaycpu=%llu",
+                    (unsigned long long)(g_job_done + 1), (unsigned long long)tk, (unsigned long long)j.t_enq,
+                    (unsigned long long)t0, (unsigned long long)fs_racc, (unsigned long long)(prev_cpu ? cpu - prev_cpu : 0));
+                prev_cpu = cpu;
+            }
+#endif
+            fs_racc = 0; }
         pthread_mutex_lock(&g_job_mu);
         memmove(g_jobs, g_jobs + 1, sizeof *g_jobs * (size_t)--g_njob); g_job_done++; g_job_fence[g_job_done % JOB_RING] = mtl_last_fence();
         pthread_cond_broadcast(&g_jobdone_cv); pthread_mutex_unlock(&g_job_mu);
@@ -2286,8 +2314,12 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
         else { static int n; if (!n++) LOG("[nvn] [RED] a GL texture presented through an NVN window: this host has no GL layer for it"); }
         g_frame++; return;
     }
+#ifdef DM_ANDROID
+    uint64_t entry = nvn_fg_trace() ? now_ns() : 0, trace_job = 0, trace_game = 0;
+#endif
     dm_fps_lock_tick();
 #ifdef DM_ANDROID
+    uint64_t capped = entry ? now_ns() : 0;
     dm_render_1080_tick();
 #endif
     if (dm_fps_state) { static int was; int c = fps_step_cap(); if (c != was) { LOG("[nvn] frame step cap %d → %d fps at present %llu%s", was, c, (unsigned long long)o->presents, c == 30 && was == 60 ? " (prerendered movie)" : ""); was = c; } }
@@ -2325,11 +2357,25 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     if (idx >= 0 && idx < o->ntex && idx < 4) {
         o->done[idx] = nvn_fence_now();
         if (nvn_async()) { nvn_job j = {JOB_PRESENT, 0, NULL, q, CTX(o->tex[idx]), present_period(o) / 1e9, {0}, &o->ticket[idx]}; memcpy(j.crop, o->crop, sizeof j.crop);
-            o->ticket[idx] = ASYNC_FENCE | (g_job_enq + 1); job_push(j); }   // (the job overwrites the ticket with the present's own when it runs)
-        else o->ticket[idx] = mtl_present(CTX(o->tex[idx]), present_period(o) / 1e9, o->crop);   // enqueue only, return immediately
+            o->ticket[idx] = ASYNC_FENCE | (g_job_enq + 1);
+#ifdef DM_ANDROID
+            trace_job = job_push(j);
+#else
+            job_push(j);
+#endif
+        } else {
+            o->ticket[idx] = mtl_present(CTX(o->tex[idx]), present_period(o) / 1e9, o->crop);
+#ifdef DM_ANDROID
+            if (entry) trace_game = o->ticket[idx];
+#endif
+        }
     }
     gfx_leave();
-    atomic_fetch_add(&g_nvn_ns, now_ns() - t0);
+    uint64_t pushed = now_ns();
+    atomic_fetch_add(&g_nvn_ns, pushed - t0);
+#ifdef DM_ANDROID
+    if (entry && (trace_job || trace_game)) fg_source(trace_job, trace_game, entry, capped, t0, pushed, g_pq_wait_ns);
+#endif
     uint64_t f = g_frame, ps, dr; mtl_stats(&ps, &dr);
     if (g_nvn_prof) {   // DM_NVN_PROF (whether the first functions are implemented says nothing about it: Tears of the Kingdom's are not): record phase = time of all implemented functions except submit; submit phase = QueueSubmitCommands
         static unsigned isub = ~0u; static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb);
