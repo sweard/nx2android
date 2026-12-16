@@ -1,4 +1,4 @@
-"""Exercise the production presentation queue and plain blit without an Android device."""
+"""Exercise the production presentation queue, blit and SGSR without an Android device."""
 from pathlib import Path
 import os
 import shutil
@@ -19,7 +19,7 @@ class PresentCommands(unittest.TestCase):
             c, exe = Path(tmp) / 'probe.c', Path(tmp) / 'probe'
             c.write_text('#define VK_NO_PROTOTYPES\n#include <vulkan/vulkan_core.h>\n#include <assert.h>\n' + source)
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-pthread',
-                            '-I', str(DM / 'third_party/vulkan-headers/include'), str(c), '-o', str(exe)], check=True)
+                            '-I', str(DM / 'third_party/vulkan-headers/include'), str(c), '-lm', '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True, timeout=10)
 
     def test_slot_recovery(self):
@@ -225,15 +225,132 @@ int main(void) {
 }
 ''')
 
+    def test_power_defaults_and_independent_overrides(self):
+        self.run_probe(r'''
+#include <stdlib.h>
+''' + csrc.between(SRC, 'static int g_letterbox_clear =', 'static int swap_make(') + r'''
+static void read_options(void) {
+''' + csrc.between(SRC, '    if (g_letterbox_clear < 0)', '    if (vkCreateAndroidSurfaceKHR') + r'''
+}
+int main(void) {
+    unsetenv("DM_VK_LETTERBOX_CLEAR");
+    unsetenv("DM_VK_SR_ROTATE");
+    read_options();
+    assert(g_letterbox_clear == 1 && g_sr_rotate == 1);
+    setenv("DM_VK_LETTERBOX_CLEAR", "0", 1);
+    read_options();
+    assert(g_letterbox_clear == 1 && g_sr_rotate == 1); // startup settings survive swapchain rebuilds
+    g_letterbox_clear = -1;
+    read_options();
+    assert(!g_letterbox_clear && g_sr_rotate == 1);
+    setenv("DM_VK_LETTERBOX_CLEAR", "1", 1);
+    setenv("DM_VK_SR_ROTATE", "0", 1);
+    g_letterbox_clear = -1;
+    read_options();
+    assert(g_letterbox_clear == 1 && !g_sr_rotate);
+}
+''')
+
+    def test_sgsr_rotation_target(self):
+        self.run_probe(csrc.between(SRC, 'static int sr_turn_scale(', 'static int sr_on(') + r'''
+static VkExtent2D g_sext = {3168, 1440}, g_next = {1440, 3168};
+static VkFormat g_sfmt = VK_FORMAT_R8G8B8A8_UNORM, source = VK_FORMAT_R8G8B8A8_UNORM;
+static VkImage g_simg[] = {(VkImage)1};
+static VkImageView g_sview[] = {(VkImageView)2};
+static struct { VkImage img; VkImageView view; } g_rot = {(VkImage)3, (VkImageView)4};
+#define barrier(cb, image, from, to) assert((image) == (copy ? g_rot.img : g_simg[0]))
+#define vkCmdBeginRendering(cb, info) assert((info)->pColorAttachments->imageView == (copy ? g_rot.view : g_sview[0]) && \
+    (info)->pColorAttachments->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR && (info)->renderArea.extent.width == w && (info)->renderArea.extent.height == h)
+static void check(VkSurfaceTransformFlagBitsKHR g_pre, int g_sr_rotate, int sr, int cw, int ch, int dw, int dh, int expected) {
+    struct { unsigned w, h; VkFormat fmt; } image = {cw, ch, source}, *im = &image;
+    int cx = 0, cy = 0, idx = 0;
+''' + csrc.between(SRC, '    int turn = sr &&', '    static int sr_was') + r'''
+    int copy = !expected && g_pre != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    assert(turn == expected);
+    unsigned w = expected ? 1440 : 3168, h = expected ? 3168 : 1440;
+''' + csrc.between(SRC, '    int rotate_copy = ', '        vkCmdSetViewport(') + r'''
+        assert(vp.width == w && vp.height == h && sc.extent.width == w && sc.extent.height == h);
+    }
+    assert(rotate_copy == copy);
+}
+int main(void) {
+    _Static_assert(offsetof(sr_push, turn) == 56, "sr.vert push constants");
+    VkSurfaceTransformFlagBitsKHR cw = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    check(cw, 1, 1, 1280, 720, 2560, 1440, 1);
+    check(VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR, 1, 1, 1920, 1080, 2560, 1440, -1);
+    check(cw, 1, 1, 1280, 720, 1920, 1080, 1);
+    check(VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR, 1, 1, 1280, 720, 2560, 1440, 0);
+    check(cw, 0, 1, 1280, 720, 2560, 1440, 0);
+    check(cw, 1, 0, 1280, 720, 2560, 1440, 0);
+    check(cw, 1, 1, 1280, 720, 2559, 1440, 0);
+    check(cw, 1, 1, 1280, 720, 2560, 1441, 0);
+    check(cw, 1, 1, 100, 60, 220, 132, 0); // 11:5 hits gather boundaries
+    source = VK_FORMAT_B8G8R8A8_SRGB;
+    check(cw, 1, 1, 1280, 720, 2560, 1440, 0);
+    source = VK_FORMAT_B8G8R8A8_UNORM;
+    check(cw, 1, 1, 1280, 720, 2560, 1440, 1);
+    g_sfmt = VK_FORMAT_R8G8B8A8_SRGB;
+    check(cw, 1, 1, 1280, 720, 2560, 1440, 0);
+}
+''')
+
+    def test_rotated_overlay_pixel_centres(self):
+        self.run_probe('#include <math.h>\n' + csrc.between(
+            SRC, 'typedef struct { float pos[4], uv[4],', 'static void ov_draw(') + r'''
+int main(void) {
+    _Static_assert(offsetof(ov_quad, turn) == 36, "overlay.vert push constants");
+    VkExtent2D window = {500, 225};
+    for (int turn = -1; turn <= 1; turn += 2) {
+        int axis = turn > 0, n = axis ? window.height : window.width;
+        ov_quad q = {{-1, -1, 1, 1}, {0, 0, 1, 1}, 0.6f, turn};
+        q.pos[axis] = 2.f * 11.5f / n - 1;
+        q.pos[axis+2] = 2.f * 211.5f / n - 1;
+        ov_turn_edges(&q, window, 1.f / 256);
+        assert(q.pos[1-axis] == -1 && q.pos[3-axis] == 1 && q.alpha == 0.6f);
+        float lo = (1 - q.pos[axis+2]) * n / 2, hi = (1 - q.pos[axis]) * n / 2;
+        for (int i = 0; i < n; ++i) {
+            float p = n - (i + 0.5f);
+            assert((p >= lo && p < hi) == (i >= 11 && i < 211));
+            float t = (hi - p) / (hi - lo);
+            assert(fabsf(q.uv[axis] + t * (q.uv[axis+2] - q.uv[axis]) - (i - 11) / 200.f) < 1e-6f);
+        }
+    }
+}
+''')
+
     def test_blit_coverage(self):
-        harness = r'''
+        harness = csrc.function(SRC, 'static uint32_t blit_margins(') + r'''
 #include <string.h>
 static VkExtent2D g_sext = {8, 6};
-static int pixels[6][8], commands;
-#define barrier(cb, tgt, from, to) assert(!commands++ && from == VK_IMAGE_LAYOUT_UNDEFINED && to == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+static int pixels[6][8], commands, g_letterbox_clear, in_pass;
+static struct { int has_dynrender; } V;
+static struct { VkRenderPass rp; } g_ov;
+#define ov_fb(idx) ((VkFramebuffer)1)
+#define barrier(cb, tgt, from, to) do { \
+    if (to == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) assert(!commands++ && from == VK_IMAGE_LAYOUT_UNDEFINED); \
+    else assert(from == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL && to == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL); \
+} while (0)
 #define vkCmdClearColorImage(cb, tgt, layout, color, count, range) clear(color)
 #define vkCmdPipelineBarrier(cb, src, dst, flags, nm, m, nb, b, ni, i) order(i)
 #define vkCmdBlitImage(cb, src, sl, dst, dl, count, region, filter) blit(region)
+#define vkCmdBeginRendering(cb, info) do { assert((info)->pColorAttachments->loadOp == VK_ATTACHMENT_LOAD_OP_LOAD); in_pass = 1; } while (0)
+#define vkCmdBeginRenderPass(cb, info, type) do { assert((info)->framebuffer); in_pass = 1; } while (0)
+#define vkCmdClearAttachments(cb, na, a, nr, r) clear_margins(na, a, nr, r)
+static void clear_margins(int count, const VkClearAttachment *color, uint32_t n, const VkClearRect *rects) {
+    assert(in_pass && commands++ == 2 && count == 1 && n && n <= 4);
+    assert(color->aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && !color->colorAttachment);
+    for (int i = 0; i < 4; i++) assert(color->clearValue.color.float32[i] == (i == 3));
+    for (uint32_t i = 0; i < n; i++) {
+        VkRect2D a = rects[i].rect;
+        assert(!rects[i].baseArrayLayer && rects[i].layerCount == 1 && a.extent.width && a.extent.height);
+        assert(a.offset.x >= 0 && a.offset.y >= 0 && a.offset.x + a.extent.width <= 8 && a.offset.y + a.extent.height <= 6);
+        for (uint32_t y = 0; y < a.extent.height; y++) for (uint32_t x = 0; x < a.extent.width; x++) {
+            int *pixel = &pixels[a.offset.y + y][a.offset.x + x];
+            assert(*pixel == -1); // no double clear and no overlap with the blit
+            *pixel = 0;
+        }
+    }
+}
 static void clear(const VkClearColorValue *black) {
     assert(commands++ == 1 && black->float32[3] == 1);
     for (int i = 0; i < 3; i++) assert(!black->float32[i]);
@@ -250,24 +367,37 @@ static void blit(const VkImageBlit *b) {
         for (int x = b->dstOffsets[0].x; x < b->dstOffsets[1].x; x++)
             pixels[y][x] = 1 + 8*y + x;
 }
-static void check(int dx, int dy, int dw, int dh, int expected) {
-    memset(pixels, 0xff, sizeof pixels); commands = 0;
+static void check(int dx, int dy, int dw, int dh, int ovon) {
+    memset(pixels, 0xff, sizeof pixels); commands = in_pass = 0;
+    VkImageLayout lay;
+    VkImageView tview = VK_NULL_HANDLE;
     VkImage tgt = (VkImage)1;
     VkOffset3D offsets[2] = {{0, 0, 0}, {8, 6, 1}};
 ''' + csrc.between(SRC, '        barrier(cb, tgt, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);',
-                   '        lay = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;') + r'''
-    assert(commands == expected);
+                   '            vkCmdBindPipeline(') + r'''
+    }
+    assert(in_pass == ovon);
+    assert(commands == (dw == 8 && dh == 6 ? 2 : ovon && g_letterbox_clear ? 3 : 4));
     for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) {
         int inside = x >= dx && x < dx + dw && y >= dy && y < dy + dh;
         assert(pixels[y][x] == (inside ? 1 + 8*y + x : 0));
     }
 }
 int main(void) {
-    check(0, 0, 8, 6, 2);
-    check(1, 0, 6, 6, 4);
-    check(0, 1, 8, 4, 4);
-    check(0, 0, 8, 4, 4); // bottom gamepad band
-    check(0, 0, 7, 6, 4); // one column left over after rounding
+    // All positive subrectangles, including a gamepad band, odd rounding and all four margins.
+    for (g_letterbox_clear = 0; g_letterbox_clear <= 1; g_letterbox_clear++)
+        for (int pass = 0; pass < 3; pass++) {
+            V.has_dynrender = pass == 2;
+            for (int y = 0; y < 6; y++) for (int h = 1; h <= 6 - y; h++)
+                for (int x = 0; x < 8; x++) for (int w = 1; w <= 8 - x; w++)
+                    check(x, y, w, h, pass != 0);
+        }
+    VkClearRect r[4];
+    assert(!blit_margins(r, g_sext, 0, 0, 0, 1));
+    assert(!blit_margins(r, g_sext, -1, 0, 7, 5));
+    assert(!blit_margins(r, g_sext, 1, 0, 8, 6));
+    assert(blit_margins(r, (VkExtent2D){3168,1440}, 304,0,2560,1440) == 2);
+    assert(r[0].rect.extent.width == 304 && r[1].rect.offset.x == 2864 && r[1].rect.extent.width == 304);
 }
 '''
         self.run_probe(harness)

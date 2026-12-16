@@ -486,6 +486,30 @@ For example, compare step 3 alone with steps 3–5 using the same recorder confi
 
 The host tests in `test_vk_dq` and `test_vk_descriptor_paths` use simulated driver entry points. The shader check uses the NDK's `glslc` and `spirv-val`. On a future device run, first check a debug build with Vulkan validation enabled, then compare images, guest progress, frame times, latency, memory and thermal state without validation. Include a large pass, an early split, overlay/present overlap, a scene with changing texture bindings, and a driver without the optional extensions.
 
+## Android power optimizations
+
+All three optimizations are enabled by default when their prerequisites are met. To disable one, set its value to `0` in the data pack's `env.txt` and restart. Removing the entry or setting it to `1` restores the default on restart. These switches preserve the SGSR setting, replay mode, frame target, refresh request, frame generation, resolution, filter and game clock.
+
+| Default | Eligible work | Limits and checks |
+| --- | --- | --- |
+| `DM_VK_DQ_ADAPTIVE_SPIN=1` | With `DM_VK_MT_REPLAY=1`, two consecutive waits that reached the sleep path and took at least 100 µs start reducing the 50 µs spin budget. Further long waits halve it down to 3.125 µs. | A hit or short wait resets the budget. The next wait after every 16 long waits uses the full budget. `DM_VK_DQ_SPIN=1` overrides this option. Check recorder spin time, sleep count and drain latency. Waking a sleeping thread can delay a short burst. |
+| `DM_VK_LETTERBOX_CLEAR=1` | A plain blit with an active overlay clears up to four uncovered strips inside that pass. This removes a full-target transfer clear and its write barrier. | Full coverage, SGSR and frames without an overlay retain their paths. Compare odd margins, the gamepad band, rotated output and generated frames. A driver with a fast full clear may gain little or regress. |
+| `DM_VK_SR_ROTATE=1` | When SGSR is active, rotate the game and overlay vertices into the swapchain to skip a full-screen copy. Requires a 90° or 270° pre-transform, a full source, 8-bit RGBA/BGRA UNORM input and output, and 2×, 3:2 or 4:3 scaling on both axes. | Check the SGSR log for `fused rotation 90` or `-90`. Zero means no fusion. Check both orientations, overlay edges, frame generation, the pause menu and switching SGSR off and back on. Test sRGB and crops for fallback. |
+
+`test_vk_dq` checks the budgets and command order. `test_vk_present_commands` checks blit coverage, SGSR target selection and sprite edge coverage. `test_vk_present_timing` checks alternating original and generated frames. For later power comparisons keep the scene, brightness, driver, refresh, frame generation and thermal starting point fixed. Alternate disabled and default runs in ABBA order, varying one setting at a time. Check image equality, actual FPS, P95/P99 frame times and energy per presented frame. Spin duration, cleared area and logical image traffic alone cannot establish a battery saving.
+
+A local arm64 macOS check used the recorder from `test_vk_dq` with stub driver calls, `DM_VK_DQ_BATCH=8` and 1,000 bursts per process. Each burst called `put_call` in order, drained at `vkEndCommandBuffer` and slept for 500 µs unless marked continuous. The table shows medians of four runs per setting in ABBA then BAAB order. CPU time includes both threads. The percentiles measure individual drains.
+
+| Commands per burst | Process CPU time, fixed → adaptive | Recorder spin time | P95 drain time |
+| --- | --- | --- | --- |
+| 8 | 78.52 → 35.18 ms | 51.14 → 7.16 ms | 12 → 12 µs |
+| 128 | 87.22 → 74.02 ms | 52.17 → 38.87 ms | 8 → 8 µs |
+| 2,048 continuous | 180.33 → 179.65 ms | 47.14 → 46.52 ms | 1 → 1 µs |
+
+The clearest benefit came from sparse bursts. Continuous traffic showed little difference. A separate software Vulkan check with lavapipe matched all RGBA bytes in 64 pairs of pre-overlay readbacks across UNORM and sRGB, vertical flips, both rendering paths and eight rectangles. These host checks leave Android driver cost and device power unmeasured.
+
+For SGSR, a local lavapipe comparison used the previous two-pass shaders as the reference. It covered both quarter turns, vertical flips, translucent sprites, ramps, noise and checkerboards. Full-size cases included 720p and 1080p into 2560×1440 on a 3168×1440 target and 720p into 1920×1080 on a 2400×1080 target, at sharpness 0, 25 and 100. Of 1,968 image pairs, 504 used fused rotation. In those pairs 0.087% of pixels differed, by at most one 8-bit step per channel. The remaining pairs used the fallback and matched exactly. These are host results only. At 3168×1440 RGBA8, skipping the intermediate write and read removes 34.8 MiB of logical image traffic per fused frame. Compression, tile storage and caching affect actual memory traffic.
+
 ## Pull requests
 
 A pull request needs at least one run on a real Android device by its author, named in its text (device, driver, game and version, commit, what was played, proof). Community testers only confirm a tested result. [CONTRIBUTING.md](../CONTRIBUTING.md) has the full rule; `.github/pull_request_template.md` asks for each item.

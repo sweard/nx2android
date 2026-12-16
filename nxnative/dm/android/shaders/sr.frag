@@ -3,7 +3,7 @@
 // upscales the game's window texture into the window's picture rectangle and sharpens its edges: the base sample is the bilinear value under the
 // destination pixel, and the 12 taps are four textureGather reads (a 2x2 block left of it, one right of it, one above and one below), weighted by a
 // fast-Lanczos kernel stretched along the edge direction the taps vote for. The taps come from the Adreno texture unit's gather instruction, so the
-// whole filter costs one pass and no intermediate image: nothing is written to memory between the game's frame and the swapchain.
+// whole filter costs one pass. The presenter can rotate the result separately or turn the quad in sr.vert.
 // vp: the window texture's texel size and size (1/w, 1/h, w, h), as the shader's ViewportInfo. The sampler is LINEAR with CLAMP_TO_EDGE
 // (gfx_vk_present.c sr_ready): the base sample sits between the four texels it snaps to, and the taps at the border repeat the last row or column.
 //
@@ -11,7 +11,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Upstream: SnapdragonGameStudios/snapdragon-gsr, sgsr/v1/include/glsl/sgsr1_shader_mobile_edge_direction.frag (OperationMode 1, RGBA, with
 // UseEdgeDirection; the uniform block is this pass's push constant). The BSD 3-clause license is beside this file, sgsr1.LICENSE.
-// (the same push constant block as sr.vert: this stage reads vp only)
+// The prefix of sr.vert's push constants. The turn only affects vertex positions.
 layout(push_constant) uniform S { vec4 vp; vec4 dst; vec4 uv; float flip; float sharp; } s;
 layout(set = 0, binding = 0) uniform sampler2D ps0;
 layout(location = 0) in vec4 vTex;

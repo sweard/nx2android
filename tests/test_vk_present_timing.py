@@ -68,9 +68,14 @@ int main(void) {
 #include <stdint.h>
 typedef int VkImage, VkImageView;
 typedef struct { int x, y, z; } VkOffset3D;
-typedef struct { unsigned w, h; int samples, layers, d, img; } vkimg_t;
+typedef enum { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_A8B8G8R8_UNORM_PACK32 } VkFormat;
+typedef struct { unsigned w, h; int samples, layers, d, img; VkFormat fmt; } vkimg_t;
+static VkFormat g_sfmt = VK_FORMAT_R8G8B8A8_UNORM;
 static struct { int has_dynrender; } V = {1};
 static struct { unsigned width, height; } g_sext = {800, 400};
+typedef enum { VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR, VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR } VkSurfaceTransformFlagBitsKHR;
+static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+static int g_sr_rotate = 1, full;
 static int logs, sharpness = 50, selected;
 #define VKLOG(...) (++logs)
 #define VK_NULL_HANDLE 0
@@ -84,10 +89,11 @@ static VkImage vk_lsfg_record(int cb, VkImage source, int generated, VkImageView
     if (generated) *view = 2;
     return generated ? 3 : 0;
 }
-''' + csrc.between(src, 'typedef struct { float vp[4]', 'static int sr_on(') + r'''
+''' + csrc.between(src, 'static int sr_turn_scale(', 'static int sr_on(') + r'''
 static void present(int generated, int bottom_up, int npu) {
-    vkimg_t image = {640, 400, 1, 1, 1, 1}, *im = &image;
+    vkimg_t image = {640, 400, 1, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM}, *im = &image;
     int cx = 32, cy = 40, cw = 400, ch = 200, dw = 800, dh = 400, dx = 0, dy = 0;
+    if (full) { image.w = cw; image.h = ch; cx = cy = 0; }
     VkOffset3D offsets[2] = {{cx, bottom_up ? cy + ch : cy, 0}, {cx+cw, bottom_up ? cy : cy+ch, 1}};
     VkImage midpoint = npu && generated ? 3 : VK_NULL_HANDLE;
     VkImageView midpoint_view = npu && generated ? 2 : VK_NULL_HANDLE;
@@ -97,16 +103,20 @@ static void present(int generated, int bottom_up, int npu) {
     assert(sr && selected == (generated ? 2 : 1));
     assert(source == (generated ? 3 : 1)); (void)period; (void)ticket;
 ''' + csrc.between(src, '        float src_w = generated', '        vkCmdBindPipeline(') + r'''
-    assert(pc.vp[2] == (generated ? cw : 640) && pc.vp[3] == (generated ? ch : 400));
+    assert(pc.turn == full);
+    assert(pc.vp[2] == (generated ? cw : im->w) && pc.vp[3] == (generated ? ch : im->h));
     assert(pc.vp[0] == 1.f / pc.vp[2] && pc.vp[1] == 1.f / pc.vp[3]);
-    assert(pc.uv[0] == (generated ? 0 : cx / 640.f) && pc.uv[1] == (generated ? 0 : cy / 400.f));
-    assert(pc.uv[2] == (generated ? 1 : (cx+cw) / 640.f) && pc.uv[3] == (generated ? 1 : (cy+ch) / 400.f));
+    assert(pc.uv[0] == (generated ? 0 : cx / pc.vp[2]) && pc.uv[1] == (generated ? 0 : cy / pc.vp[3]));
+    assert(pc.uv[2] == (generated ? 1 : (cx+cw) / pc.vp[2]) && pc.uv[3] == (generated ? 1 : (cy+ch) / pc.vp[3]));
     assert(pc.flip == ((!generated || npu) && bottom_up) && pc.sharp == sharpness / 100.f);
 }
 int main(void) {
     for (int i = 0; i < 16; ++i) present(i % 2, (i / 2) % 2, (i / 4) % 2);
     assert(logs == 1);
     sharpness = 75; present(1, 1, 0); present(0, 1, 1); assert(logs == 2);
+    full = 1;
+    for (int i = 0; i < 8; ++i) present(i % 2, (i / 2) % 2, (i / 4) % 2);
+    assert(logs == 3);
 }
 '''
         cc = shutil.which('cc') or shutil.which('clang')

@@ -54,7 +54,18 @@ static void wake(void) { if (atomic_load(&g_sleeping)) { pthread_mutex_lock(&g_m
 // (Breath of the Wild at 60 fps, replay 4-6 ms a frame) "nvn replay" and "vk record" used 42-54% of a core each, with 35-65% of the app's CPU time in the
 // kernel. Now each side spins on the position itself for up to SPIN_NS without leaving user space, and then sleeps. DM_VK_DQ_SPIN=1 (start-up): the old loops
 #define SPIN_NS 50000ull
-static int g_spin;
+static int g_spin, adaptive_spin;
+// A host trace with 500 us between submissions spent about 50 us spinning per gap.
+// Only shorten a wait after two actual long sleeps. A short wait restores the full
+// budget. Probe it again after each 16 long gaps in case wake latency hides a hit.
+static uint64_t spin_budget(unsigned streak) {
+    if (streak < 2 || !(streak & 15)) return SPIN_NS;
+    return SPIN_NS >> (streak < 5 ? streak - 1 : 4);
+}
+static unsigned spin_observe(unsigned streak, int slept, uint64_t elapsed) {
+    if (!slept || elapsed < 2 * SPIN_NS) return 0;
+    return streak + 1;
+}
 static _Atomic uint64_t g_ns_drain, g_drain_sleeps, g_ns_rec_spin, g_rec_sleeps, g_ns_rec_sleep;   // vk_dq_report
 static _Thread_local uint64_t thread_wait_ns;
 uint64_t vk_dq_wait_ns(void) { return thread_wait_ns; }
@@ -66,16 +77,16 @@ static inline void dq_relax(void) {
 #endif
 }
 static uint64_t dq_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
-static int spin_rd(uint64_t w) {   // until the recorder has read up to w (1), or SPIN_NS passed (0)
+static int spin_rd(uint64_t w, uint64_t budget) {   // until the recorder has read up to w (1), or the budget expired (0)
     for (uint64_t t0 = 0;;) {
         for (int i = 0; i < 64; i++) { if (atomic_load_explicit(&g_rd, memory_order_acquire) >= w) return 1; dq_relax(); }
-        uint64_t t = dq_ns(); if (!t0) t0 = t; else if (t - t0 > SPIN_NS) return 0;
+        uint64_t t = dq_ns(); if (!t0) t0 = t; else if (t - t0 > budget) return 0;
     }
 }
-static uint64_t spin_pub(uint64_t r) {   // until the published end moves past r (its new value), or SPIN_NS passed (r)
+static uint64_t spin_pub(uint64_t r, uint64_t budget) {   // until the published end moves past r (its new value), or the budget expired (r)
     for (uint64_t t0 = 0;;) {
         for (int i = 0; i < 64; i++) { uint64_t pub = atomic_load(&g_pub); if (pub != r) return pub; dq_relax(); }
-        uint64_t t = dq_ns(); if (!t0) t0 = t; else if (t - t0 > SPIN_NS) return r;
+        uint64_t t = dq_ns(); if (!t0) t0 = t; else if (t - t0 > budget) return r;
     }
 }
 // DM_LOG_FPS: attribute actual waits, including the drains before queue submission.
@@ -108,9 +119,11 @@ static void drain_at(unsigned site) {
     if (dq_batch) dq_publish(w);
     if (atomic_load_explicit(&g_rd, memory_order_acquire) >= w) return;
     atomic_fetch_add_explicit(&g_dq_drains, 1, memory_order_relaxed); wake();
+    // Presentation and replay drain independently. A slow submit must not train a short begin.
+    static _Thread_local unsigned streak[DQ_SITES];
     uint64_t t0 = dq_ns(); int done;
     if (g_spin) { for (int i = 0; i < 2000 && atomic_load_explicit(&g_rd, memory_order_acquire) < w; i++) sched_yield(); done = atomic_load_explicit(&g_rd, memory_order_acquire) >= w; }   // the recorder is usually a few calls behind
-    else done = spin_rd(w);
+    else done = spin_rd(w, adaptive_spin ? spin_budget(streak[site]) : SPIN_NS);
     if (!done) {
         atomic_fetch_add_explicit(&g_drain_sleeps, 1, memory_order_relaxed);
         pthread_mutex_lock(&g_mu); atomic_fetch_add(&g_draining, 1);   // (a count: the replay and the present thread may both wait)
@@ -123,6 +136,7 @@ static void drain_at(unsigned site) {
         atomic_fetch_sub(&g_draining, 1); pthread_mutex_unlock(&g_mu);
     }
     uint64_t elapsed = dq_ns() - t0;
+    if (adaptive_spin) streak[site] = spin_observe(streak[site], !done, elapsed);
     if (vk_perf_detail) {
         thread_wait_ns += elapsed;
         atomic_fetch_add_explicit(&dq_sites[dq_scope][site].waits, 1, memory_order_relaxed);
@@ -347,12 +361,13 @@ static void run(const rec_hdr *h) {
 #include "gfx_vk_access.inc"
 static void *recorder_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk record"); uint64_t r = 0;
+    unsigned streak = 0;
     for (;;) {
         uint64_t pub = atomic_load(&g_pub);
         if (r == pub) {
             uint64_t t0 = dq_ns();
             if (g_spin) for (int i = 0; i < 200 && (pub = atomic_load(&g_pub)) == r; i++) sched_yield();   // the producer usually queues the next call within microseconds
-            else pub = spin_pub(r);
+            else pub = spin_pub(r, adaptive_spin ? spin_budget(streak) : SPIN_NS);
             uint64_t t1 = dq_ns(); atomic_fetch_add_explicit(&g_ns_rec_spin, t1 - t0, memory_order_relaxed);
             if (pub == r) {
                 atomic_fetch_add_explicit(&g_rec_sleeps, 1, memory_order_relaxed);
@@ -361,8 +376,10 @@ static void *recorder_main(void *arg) {
                 atomic_store(&g_sleeping, 1);
                 while ((pub = atomic_load(&g_pub)) == r) pthread_cond_wait(&g_cv, &g_mu);
                 atomic_store(&g_sleeping, 0); pthread_mutex_unlock(&g_mu);
-                atomic_fetch_add_explicit(&g_ns_rec_sleep, dq_ns() - t1, memory_order_relaxed);
-            }
+                uint64_t t2 = dq_ns();
+                atomic_fetch_add_explicit(&g_ns_rec_sleep, t2 - t1, memory_order_relaxed);
+                if (adaptive_spin) streak = spin_observe(streak, 1, t2 - t0);
+            } else streak = 0;
         }
         while (r != pub) { const rec_hdr *h = (const rec_hdr *)(g_ring + r % RING);
             if (track_access && full_barrier(h)) r = transfer_window(r, pub, h);
@@ -532,6 +549,9 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
     DQ_CMDS(DQ_SWAP) DQ_SYNC(DQ_SWAP)
     secondary_init();
     { const char *sp = getenv("DM_VK_DQ_SPIN"); g_spin = sp && atoi(sp) > 0; if (g_spin) VKLOG("DM_VK_DQ_SPIN=1: the replay queue waits in sched_yield loops (as before)"); }
+    const char *adapt = getenv("DM_VK_DQ_ADAPTIVE_SPIN");
+    adaptive_spin = !g_spin && (!adapt || atoi(adapt) == 1);
+    if (adaptive_spin) VKLOG("adaptive replay queue spin enabled (3.125-50 us)");
     const char *batch = getenv("DM_VK_DQ_BATCH");
     int n = batch ? atoi(batch) : 0;
     if (n >= 2 && n <= 64) dq_batch = (unsigned)n;

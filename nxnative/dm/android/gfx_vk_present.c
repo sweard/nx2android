@@ -194,6 +194,7 @@ void dm_perf_window(ANativeWindow *w, double fps);
 // frame ("CLIENT", "ROT_90" in its layer table) and showed a new frame only every second vsync, 30 fps on screen whatever the game made. With the surface's
 // rotation as the swapchain's preTransform the images are in the panel's orientation and the display shows them as they are: the frame is composed as before
 // (blit and overlay) into an image in the window's orientation (g_rot.img), and one draw (shaders/rot.*) copies it turned into the swapchain image.
+// SGSR can instead turn both sets of vertices as it draws into the swapchain. Keep g_rot available for the next frame's fallback.
 // DM_VK_PRETRANSFORM=0 (at the next swapchain) leaves the turn to the compositor; it needs dynamic rendering, else the compositor turns it as before
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
 static VkExtent2D g_next;   // the swapchain images' extent: the window's (g_sext), or the panel's orientation when pre-rotated
@@ -273,6 +274,7 @@ static int rot_setup(void) {
     vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
     return 1;
 }
+static int g_letterbox_clear = -1, g_sr_rotate;
 static int swap_make(void) {
     ANativeWindow *w = dm_front_window();
     if (w != g_win) { swap_destroy(); g_win = w; g_window_vote_hz = 0; }
@@ -281,6 +283,12 @@ static int swap_make(void) {
     if (g_swap && ww > 0 && wh > 0 && ((uint32_t)ww != g_sext.width || (uint32_t)wh != g_sext.height)) swap_destroy();
     if (g_swap) return 1;
     VkAndroidSurfaceCreateInfoKHR si = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, NULL, 0, w};
+    if (g_letterbox_clear < 0) {
+        const char *e = getenv("DM_VK_LETTERBOX_CLEAR");
+        g_letterbox_clear = !e || atoi(e) == 1;
+        e = getenv("DM_VK_SR_ROTATE");
+        g_sr_rotate = !e || atoi(e) == 1;
+    }
     if (vkCreateAndroidSurfaceKHR(V.inst, &si, NULL, &g_surf)) return 0;
     VkSurfaceCapabilitiesKHR caps; vkGetPhysicalDeviceSurfaceCapabilitiesKHR(V.pd, g_surf, &caps);
     uint32_t nf = 0; vkGetPhysicalDeviceSurfaceFormatsKHR(V.pd, g_surf, &nf, NULL); VkSurfaceFormatKHR sf[32]; if (nf > 32) nf = 32; vkGetPhysicalDeviceSurfaceFormatsKHR(V.pd, g_surf, &nf, sf);
@@ -334,7 +342,7 @@ enum { SP_DISC = OV_N, SP_BLACK, SP_WHITE, SP_ACCENT, SP_GREEN, SP_AMBER, SP_RED
 #define OV_FPS_CHARS "0123456789 FPS-CBATOURNIQM.DELGVY渲染显示提交"   // (the temperature rows: "SOC 52C", "BAT 38C"; the driver row: "TURNIP 27.0.0", "QCOM 512.676.53", "NVIDIA ...", "ID 1AB2 ...")
 static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkSampler samp; VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkDescriptorPool pool; VkDescriptorSet set;
                 VkPipeline pipe; VkFormat pfmt; uint32_t w, h, sh, pw, ph, gh, gs, gl, cpr, pad; int fk; VkBuffer up; VkDeviceMemory upm; uint8_t *px, *map; int uploaded, lay, cver, floating, checkpoint_phase; uint64_t panel; float sp[SP_N][4];
-                VkRenderPass rp; VkFramebuffer fb[8]; VkImageView fbview[8]; VkExtent2D fbext[8]; } g_ov;
+                int turn; float subpixel; VkRenderPass rp; VkFramebuffer fb[8]; VkImageView fbview[8]; VkExtent2D fbext[8]; } g_ov;
 static struct { const ov_theme *t; VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSet set; VkBuffer up; VkDeviceMemory upm; uint32_t upk; int ready; } g_tt[2];   // per layout
 // Without dynamic rendering (a Vulkan 1.1 / 1.2 device, V.has_dynrender) the overlay draws in a render pass object over the swapchain image: one pass for the swapchain's
 // format (load and store, the image already in COLOR_ATTACHMENT_OPTIMAL), and a framebuffer per swapchain image, made again when its view or the extent changes
@@ -881,11 +889,31 @@ static void ov_raster(uint8_t *px, uint32_t w, uint32_t h, uint32_t sh) {
         else ov_circle(px, w, h + sh, x, y, r, 2.5f);
     }
 }
-typedef struct { float pos[4], uv[4], alpha; } ov_quad;
-static void ov_draw(VkCommandBuffer cb, const ov_quad *q) { vkCmdPushConstants(cb, g_ov.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof *q, q); vkCmdDraw(cb, 6, 1, 0, 0); }
+typedef struct { float pos[4], uv[4], alpha; int32_t turn; } ov_quad;
+// A quarter turn reverses one axis. On that axis the rasterizer's inclusive edge becomes exclusive.
+// Move edges that land on pixel centres one subpixel towards the old inclusive side, extending UVs
+// along the same line so the covered pixels still sample the same part of the sprite.
+static void ov_turn_edges(ov_quad *q, VkExtent2D window, float step) {
+    int axis = q->turn > 0 ? 1 : 0;
+    float half = 0.5f * (axis ? window.height : window.width);
+    float span = q->pos[axis + 2] - q->pos[axis];
+    if (span == 0) return;
+    float uv = (q->uv[axis + 2] - q->uv[axis]) / span;
+    for (int i = axis; i < 4; i += 2) {
+        float px = (q->pos[i] + 1) * half, centre = floorf(px) + 0.5f;
+        if (fabsf(px - centre) > step * 0.5f) continue;
+        float shift = (centre - step - px) / half;
+        q->pos[i] += shift; q->uv[i] += shift * uv;
+    }
+}
+static void ov_draw(VkCommandBuffer cb, ov_quad *q) {
+    if (q->turn) ov_turn_edges(q, g_sext, g_ov.subpixel);
+    vkCmdPushConstants(cb, g_ov.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof *q, q);
+    vkCmdDraw(cb, 6, 1, 0, 0);
+}
 static void ov_rect(VkCommandBuffer cb, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, float alpha) {   // screen pixels, texels
     float W = (float)g_sext.width, H = (float)g_sext.height, tw = (float)g_ov.w, th = (float)(g_ov.h + g_ov.sh + g_ov.ph + g_ov.gh);
-    ov_quad q = {{x0 / W * 2 - 1, y0 / H * 2 - 1, x1 / W * 2 - 1, y1 / H * 2 - 1}, {u0 / tw, v0 / th, u1 / tw, v1 / th}, alpha}; ov_draw(cb, &q);
+    ov_quad q = {{x0 / W * 2 - 1, y0 / H * 2 - 1, x1 / W * 2 - 1, y1 / H * 2 - 1}, {u0 / tw, v0 / th, u1 / tw, v1 / th}, alpha, g_ov.turn}; ov_draw(cb, &q);
 }
 static void ov_sprite(VkCommandBuffer cb, int i, float sx, float sy, float r, float alpha) {   // sprite i centred on screen pixel (sx, sy), r screen pixels in half width
     float k = r / g_ov.sp[i][2], hx = g_ov.sp[i][2] + 3, hy = g_ov.sp[i][3] + 3;
@@ -896,7 +924,7 @@ static void ov_sprite(VkCommandBuffer cb, int i, float sx, float sy, float r, fl
 // a stick's knob where the finger has it (as far as the design lets it travel); the menu button last (ov_theme_menu), over everything
 static void ov_tsp(VkCommandBuffer cb, const ov_theme *t, const ov_tsprite *s, float cx, float cy, float k, float alpha) {
     float W = (float)g_sext.width, H = (float)g_sext.height, x0 = cx + s->ox * k, y0 = cy + s->oy * k, x1 = x0 + s->w / t->scale * k, y1 = y0 + s->h / t->scale * k;
-    ov_quad q = {{x0 / W * 2 - 1, y0 / H * 2 - 1, x1 / W * 2 - 1, y1 / H * 2 - 1}, {s->u / t->w, s->v / t->h, (s->u + s->w) / t->w, (s->v + s->h) / t->h}, alpha}; ov_draw(cb, &q);
+    ov_quad q = {{x0 / W * 2 - 1, y0 / H * 2 - 1, x1 / W * 2 - 1, y1 / H * 2 - 1}, {s->u / t->w, s->v / t->h, (s->u + s->w) / t->w, (s->v + s->h) / t->h}, alpha, g_ov.turn}; ov_draw(cb, &q);
 }
 static float ov_glow(int64_t t, int64_t now) {   // a held button's glow: bright at the press, fading to a steady one
     if (!t) return 0;
@@ -1129,7 +1157,9 @@ static void ov_frame(VkCommandBuffer cb, int sp, const float b[4], float t, floa
     float x0 = b[0] - b[2] - t, x1 = b[0] + b[2] + t, y0 = b[1] - b[3] - t, y1 = b[1] + b[3] + t;
     ov_block(cb, sp, x0, y0, x1, y0 + t, alpha); ov_block(cb, sp, x0, y1 - t, x1, y1, alpha); ov_block(cb, sp, x0, y0 + t, x0 + t, y1 - t, alpha); ov_block(cb, sp, x1 - t, y0 + t, x1, y1 - t, alpha);
 }
-static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps) {   // mode (dm_overlay_visible): 0 nothing, 1 the gamepad, 2 and 3 the menu button alone
+static void ov_render(VkCommandBuffer cb, int mode, int menu, int fps, int turn) {   // mode (dm_overlay_visible): 0 nothing, 1 the gamepad, 2 and 3 the menu button alone
+    g_ov.turn = turn;
+    if (turn) g_ov.subpixel = ldexpf(1.f, -(int)V.props.limits.subPixelPrecisionBits);
     float W = (float)g_sext.width, H = (float)g_sext.height, op = dm_overlay_opacity();
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); int64_t now = (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
     int edit = menu >= 0 && !(menu & OVT_ST) && (menu & OVE_ST);   // the layout editor: the gamepad over the held frame, every control (shown or not)
@@ -1625,14 +1655,31 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
 static int pace_drop_take(void) { if (!g_cad.drop) return 0; g_cad.drop = 0; return 1; }
 // ---- super resolution (the pause menu's Super resolution, settings.txt sr): the game's picture goes into the window's larger picture rectangle through
 // SGSR 1.0's edge-direction filter (dm/android/shaders/sr.frag: one pass, its 12 taps as four textureGather reads, upscale and sharpening together)
-// instead of the hardware blit, which only bilinearly enlarges. It is one draw in the present's own submission, into the swapchain image (or the
-// pre-rotated copy) and with no intermediate image: nothing of the game's picture is written to memory and read back. The overlay draws in the same
+// instead of the hardware blit, which only bilinearly enlarges. It is one draw in the present's own submission, into the swapchain image or
+// into g_rot.img when a separate rotation is needed. The overlay draws in the same
 // rendering scope after it. The output goes through the tap filter in linear light for an sRGB window texture. At Sharpness 0 the final sharpening
 // step stays inside the texels' own range (minY..maxY), so a bright edge has no halo in either encoding; higher Sharpness raises its multiplier
 // (2.0 to 8.0) and lets it pass that range by up to 35 percent ----
 static struct { VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkDescriptorPool pool; VkDescriptorSet set[8]; VkSampler samp; VkPipeline pipe; VkFormat pfmt; } g_sr;
 static int g_sr_dead;   // a device that refused the objects once is not asked again: the blit presents every frame
-typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;   // sr.vert, sr.frag: the image's texel size and size, the picture rectangle in clip space, its rectangle in the image (fractions), the image's row order
+// SGSR chooses its gather block with floor(uv * size +/- 0.5). On a half-texel boundary,
+// reversing interpolation can round to the adjacent block. At 2x, 3:2 and 4:3 the nearest
+// pixel centre (i + 0.5) * src / dst is at least 1/8 texel away from such a boundary.
+static int sr_turn_scale(int src, int dst) {
+    return src > 0 && (dst == 2 * src || 2 * dst == 3 * src || 3 * dst == 4 * src);
+}
+// With sRGB decoding, small interpolation differences can change the filter's edge vote.
+static int sr_turn_format(VkFormat fmt) {
+    return fmt == VK_FORMAT_R8G8B8A8_UNORM || fmt == VK_FORMAT_B8G8R8A8_UNORM || fmt == VK_FORMAT_A8B8G8R8_UNORM_PACK32;
+}
+static int sr_rotation(VkSurfaceTransformFlagBitsKHR pre, VkFormat src, VkFormat dst, int cw, int ch, int dw, int dh) {
+    if (!sr_turn_format(src) || !sr_turn_format(dst)) return 0;
+    if (!sr_turn_scale(cw, dw) || !sr_turn_scale(ch, dh)) return 0;
+    if (pre == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR) return 1;
+    if (pre == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR) return -1;
+    return 0;
+}
+typedef struct { float vp[4], dst[4], uv[4], flip, sharp; int32_t turn; } sr_push;   // sr.vert, sr.frag: texel and image size, clip and source rectangles, row order, sharpness and clockwise quarter turns
 static int sr_on(void) {
     static int env = -2;
     if (env == -2) { const char *e = getenv("DM_VK_SR"); env = e ? atoi(e) != 0 : -1; }   // DM_VK_SR=0/1: over the menu, for a device loop (read once)
@@ -1830,6 +1877,19 @@ static int acquire_present_slot(uint32_t k, uint64_t timeout, uint32_t *idx, uin
     lat_mark(ticket, 2);
     return 1;
 }
+// Clear only the margins in an existing overlay pass. On a 3168x1440 target the
+// old full clear also writes the 2560x1440 pixels immediately replaced by a 16:9 blit.
+// Top and bottom span the target. The side strips stop at their inner edges.
+static uint32_t blit_margins(VkClearRect rects[4], VkExtent2D extent, int x, int y, int w, int h) {
+    int width = (int)extent.width, height = (int)extent.height;
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || w > width - x || h > height - y) return 0;
+    uint32_t n = 0;
+    if (y) rects[n++] = (VkClearRect){{{0, 0}, {width, y}}, 0, 1};
+    if (y + h < height) rects[n++] = (VkClearRect){{{0, y + h}, {width, height - y - h}}, 0, 1};
+    if (x) rects[n++] = (VkClearRect){{{0, y}, {x, h}}, 0, 1};
+    if (x + w < width) rects[n++] = (VkClearRect){{{x + w, y}, {width - x - w, h}}, 0, 1};
+    return n;
+}
 // The caller submits the real frame separately after a successful midpoint.
 // A redraw never feeds frame history.
 enum { PRESENT_REAL, PRESENT_CAPTURE, PRESENT_AFTER_MIDPOINT, PRESENT_HISTORY, PRESENT_EARLY, PRESENT_QUEUED_HISTORY };
@@ -1889,8 +1949,6 @@ prepare_picture:;
             goto prepare_picture;
         }
     }
-    int turned = g_pre != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // composed into g_rot.img, then copied turned into the swapchain image
-    VkImage tgt = turned ? g_rot.img : g_simg[idx]; VkImageView tview = turned ? g_rot.view : g_sview[idx];
     VkCommandBuffer cb = g_pcb[k];
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     present_check(vkBeginCommandBuffer(cb, &bi), "begin recording");
@@ -1914,23 +1972,29 @@ prepare_picture:;
     int ovon = (ovm || menu >= 0 || fps) && overlay_ready(cb, k, menu) && (V.has_dynrender || ov_fb(idx));
     // a picture that grows by at least a sixteenth goes through SGSR 1.0; one that shrinks or fits stays with the blit (the same cost, no filter)
     int sr = sr_on() && dw * 16 >= cw * 17 && V.has_dynrender && im->samples == 1 && im->layers == 1 && im->d == 1 && sr_ready(k, im, midpoint_view);
-    static int sr_was = -1, sr_ws = -1, sr_lw, sr_lh, sr_ldw, sr_ldh;   // the log follows the switch, a new picture size and a new sharpness, not every frame
+    // Decide after sr_ready, using the original image even on generated frames so a pair takes the same path.
+    int turn = sr && g_sr_rotate && !cx && !cy && cw == (int)im->w && ch == (int)im->h
+        ? sr_rotation(g_pre, im->fmt, g_sfmt, cw, ch, dw, dh) : 0;
+    static int sr_was = -1, sr_ws = -1, sr_lw, sr_lh, sr_ldw, sr_ldh, sr_last_turn;
     int sh = sr ? sr_sharp() : 0;
-    if (sr && (sr_was != 1 || sr_lw != cw || sr_lh != ch || sr_ldw != dw || sr_ldh != dh || sr_ws != sh))
-        VKLOG("[perf] super resolution on: SGSR 1.0 (edge direction) %dx%d into %dx%d, sharpness %d%%", cw, ch, dw, dh, sh);
+    if (sr && (sr_was != 1 || sr_lw != cw || sr_lh != ch || sr_ldw != dw || sr_ldh != dh || sr_ws != sh || sr_last_turn != turn))
+        VKLOG("[perf] super resolution on: SGSR 1.0 (edge direction) %dx%d into %dx%d, sharpness %d%%, fused rotation %d", cw, ch, dw, dh, sh, turn * 90);
     else if (!sr && sr_was == 1) VKLOG("[perf] super resolution off: the blit scales the picture");
-    sr_was = sr; sr_lw = cw; sr_lh = ch; sr_ldw = dw; sr_ldh = dh; sr_ws = sh;
+    sr_was = sr; sr_lw = cw; sr_lh = ch; sr_ldw = dw; sr_ldh = dh; sr_ws = sh; sr_last_turn = turn;
     VkImageLayout lay;
+    int rotate_copy = !turn && g_pre != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    VkImage tgt = rotate_copy ? g_rot.img : g_simg[idx]; VkImageView tview = rotate_copy ? g_rot.view : g_sview[idx];
     if (sr) {
         // One rendering scope for the upscale and the overlay: dynamic rendering needs no render pass, and the game's picture is read (12 taps) and
         // written once. The clear makes the letterbox black before the picture's rectangle is drawn over it
         VkClearValue black = {{{0, 0, 0, 1}}};
         VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, NULL, tview, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED,
                                         VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE, black};
-        VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, {{0, 0}, g_sext}, 1, 0, 1, &ca, NULL, NULL};
+        VkExtent2D extent = turn ? g_next : g_sext;   // only the target changes, picture and controls stay in window coordinates
+        VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, {{0, 0}, extent}, 1, 0, 1, &ca, NULL, NULL};
         barrier(cb, tgt, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         vkCmdBeginRendering(cb, &ri);
-        VkViewport vp = {0, 0, (float)g_sext.width, (float)g_sext.height, 0, 1}; VkRect2D sc = {{0, 0}, g_sext};
+        VkViewport vp = {0, 0, (float)extent.width, (float)extent.height, 0, 1}; VkRect2D sc = {{0, 0}, extent};
         vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &sc);
         // Generated frames already contain only the cropped region.
         float src_w = generated ? (float)cw : (float)im->w;
@@ -1939,7 +2003,7 @@ prepare_picture:;
         sr_push pc = {{1.0f / src_w, 1.0f / src_h, src_w, src_h},
                       {(float)dx * 2 / g_sext.width - 1, (float)dy * 2 / g_sext.height - 1, (float)(dx + dw) * 2 / g_sext.width - 1, (float)(dy + dh) * 2 / g_sext.height - 1},
                       {src_x / src_w, src_y / src_h, (src_x + cw) / src_w, (src_y + ch) / src_h},
-                      offsets[0].y > offsets[1].y ? 1.0f : 0.0f, (float)sh / 100.0f};
+                      offsets[0].y > offsets[1].y ? 1.0f : 0.0f, (float)sh / 100.0f, turn};
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_sr.pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_sr.layout, 0, 1, &g_sr.set[k], 0, NULL);
         vkCmdPushConstants(cb, g_sr.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
@@ -1947,14 +2011,16 @@ prepare_picture:;
         if (ovon) {
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_ov.pipe);
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_ov.layout, 0, 1, &g_ov.set, 0, NULL);
-            ov_render(cb, ovm, menu, fps);
+            ov_render(cb, ovm, menu, fps, turn);
         }
         vkCmdEndRendering(cb);
         lay = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     } else {
         barrier(cb, tgt, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        VkClearRect margins[4];
+        uint32_t nmargins = ovon && g_letterbox_clear == 1 ? blit_margins(margins, g_sext, dx, dy, dw, dh) : 0;
         // Compare the final blit rectangle with the full composition target, including any reserved gamepad band.
-        if (dx || dy || dw != (int)g_sext.width || dh != (int)g_sext.height) {
+        if (!nmargins && (dx || dy || dw != (int)g_sext.width || dh != (int)g_sext.height)) {
             VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
             vkCmdClearColorImage(cb, tgt, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
             // TRANSFER_WRITE -> TRANSFER_WRITE: Vulkan does not order two transfer writes to the same image;
@@ -1974,15 +2040,19 @@ prepare_picture:;
             if (V.has_dynrender) vkCmdBeginRendering(cb, &ri);
             else { VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, NULL, g_ov.rp, ofb, {{0, 0}, g_sext}, 0, NULL};
                    vkCmdBeginRenderPass(cb, &rbi, VK_SUBPASS_CONTENTS_INLINE); }
+            if (nmargins) {
+                VkClearAttachment black = {VK_IMAGE_ASPECT_COLOR_BIT, 0, {.color = {{0, 0, 0, 1}}}};
+                vkCmdClearAttachments(cb, 1, &black, nmargins, margins);
+            }
             vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_ov.pipe);
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_ov.layout, 0, 1, &g_ov.set, 0, NULL);
             VkViewport vp = {0, 0, (float)g_sext.width, (float)g_sext.height, 0, 1}; VkRect2D sc = {{0, 0}, g_sext};
             vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &sc);
-            ov_render(cb, ovm, menu, fps);
+            ov_render(cb, ovm, menu, fps, 0);
             if (V.has_dynrender) vkCmdEndRendering(cb); else vkCmdEndRenderPass(cb);
         }
     }
-    if (turned) {
+    if (rotate_copy) {
         barrier(cb, g_rot.img, lay, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         barrier(cb, g_simg[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         VkRenderingAttachmentInfo ra = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, NULL, g_sview[idx], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED,

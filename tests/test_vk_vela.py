@@ -39,7 +39,7 @@ static int run(int mode, int backend, int first, int second, int rebuild) {
     present_backend=backend; replies[0]=first; replies[1]=second;
 ''' + csrc.between(src, '    int defer_slot = ', '    int cx = crop ?') + r'''
     note(mode==PRESENT_CAPTURE ? 'M' : 'R');
-''' + csrc.between(src, '    if (defer_slot) {', '    int turned = g_pre') + r'''
+''' + csrc.between(src, '    if (defer_slot) {', '    VkCommandBuffer cb = g_pcb[k];') + r'''
     return PRESENT_SUBMITTED;
 }
 int main(void) {

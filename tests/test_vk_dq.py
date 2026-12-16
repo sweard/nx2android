@@ -174,6 +174,17 @@ static int async_test(void) {
     return 0;
 }
 #include "vk_dq_experiments.c"
+static void check_spin_budget(void) {
+    unsigned streak = 0;
+    const uint64_t budgets[] = {50000, 50000, 25000, 12500, 6250, 3125};
+    for (int i = 0; i < 6; i++) {
+        assert(spin_budget(streak) == budgets[i]);
+        streak = spin_observe(streak, 1, 2 * SPIN_NS);
+    }
+    assert(!spin_observe(streak, 0, 3 * SPIN_NS)); // descheduled during a hit
+    assert(!spin_observe(streak, 1, 2 * SPIN_NS - 1));
+    for (; streak < 65; streak++) assert(spin_budget(streak) == (streak % 16 ? 3125 : SPIN_NS));
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "experiments")) return experiments();
     (void)argc; N0 = strtoull(argv[1], NULL, 10); N1 = N0 / 20;
@@ -181,6 +192,9 @@ int main(int argc, char **argv) {
     vkCmdDraw = s_draw; vkCmdBindVertexBuffers = s_vb; vkEndCommandBuffer = s_end; vkQueuePresentKHR = s_present;
     if (argc == 3) { mode = atoi(argv[2]); return async_test(); }
     vk_dq_init();
+    check_spin_budget();
+    const char *adaptive = getenv("DM_VK_DQ_ADAPTIVE_SPIN");
+    assert(adaptive_spin == (!g_spin && (!adaptive || !strcmp(adaptive, "1"))));
     vk_dq_replay_scope(1,1);
     // An unpublished record reserves the producer lock, not a place in this drain.
     pthread_spin_lock(&g_pl);
@@ -224,7 +238,9 @@ int main(int argc, char **argv) {
         if r.returncode: raise AssertionError(r.stderr)
 
     def run_mode(self, env):
-        e = dict(os.environ); e.pop('DM_VK_DQ_SPIN', None); e.update(env)
+        e = dict(os.environ)
+        for key in ('DM_VK_DQ_SPIN', 'DM_VK_DQ_ADAPTIVE_SPIN'): e.pop(key, None)
+        e.update(env)
         r = subprocess.run([str(self.exe), '3000000'], capture_output=True, text=True, timeout=120, env=e)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-4000:])
         self.assertIn('made ', r.stdout)
@@ -251,10 +267,13 @@ int main(int argc, char **argv) {
         self.run_mode({})
 
     def test_unaligned_batch_and_partial_drains(self):
-        self.run_mode({'DM_VK_DQ_BATCH': '17'})
+        self.run_mode({'DM_VK_DQ_BATCH': '17', 'DM_VK_DQ_ADAPTIVE_SPIN': '0'})
+
+    def test_adaptive_waits_with_batched_publication(self):
+        self.run_mode({'DM_VK_DQ_BATCH': '8', 'DM_VK_DQ_ADAPTIVE_SPIN': '1'})
 
     def test_every_call_made_in_order_spinning(self):
-        self.run_mode({'DM_VK_DQ_SPIN': '1'})
+        self.run_mode({'DM_VK_DQ_SPIN': '1', 'DM_VK_DQ_ADAPTIVE_SPIN': '1'})
 
 
 if __name__ == '__main__':

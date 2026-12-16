@@ -241,7 +241,22 @@ needs `env DM_NVN_CPU_TEX2D_FIRST_USE=1`. With `env DM_NVN_CPU_NO_ACCESS_IMAGE_F
 uncompressed 2D colour `IMAGE` can upload initial data from `CPU_NO_ACCESS` storage once without
 CPU write tracking. Both paths check for GPU-written aliases.
 
-**Super resolution** (the pause menu's Game tab, `settings.txt` `sr=`; off by default): a window texture whose picture grows by at least a sixteenth when it is fitted to the window (a Switch game's 1920x1080 picture on a 2560x1600 tablet) is drawn into the swapchain image (or the pre-rotated copy) by Snapdragon Game Super Resolution 1.0's edge-direction fragment shader (`dm/android/shaders/sr.frag`: the base bilinear sample, its 12 taps as four `textureGather` reads, a fast-Lanczos kernel stretched along the direction the taps vote for, and the sharpening step, all in one pass; its taps clamp to the picture's crop, so a window or vi crop never reads the texels beside it) instead of the hardware blit, which only bilinearly enlarges. The upscale is one draw in the present's own submission: it reads the game's picture once and writes the composited image once, the overlay draws in the same rendering scope after it, and no intermediate image holds the upscaled frame. It needs dynamic rendering, a 2D single-sample window texture and a view, sampler and pipeline the device grants, and falls back to the blit (with one `[RED]` line) when any is missing. `DM_VK_SR=0/1` overrides the setting for a device run. The filter works on the stored values of a UNORM window texture and on the linear values of an sRGB one. Its Sharpness slider (the pause menu's row, `sharpness=`; 0 by default) moves the three values the published shader fixes: the edge threshold falls from 8/255 to 2/255, so near-flat texture is refined too, the sharpen multiplier rises from 2.0 to 8.0, and its step may pass the neighbouring texels' range (by up to 35 percent of the overshoot) and widen from 23/255 to 70/255. At 0 none of them moves and the shader is as published, with no halo at an edge; at 100 edges ring the way an emulator's sharpness at 100 does. The shader is BSD-3-Clause (`dm/android/shaders/sgsr1.LICENSE`).
+**Super resolution** (the pause menu's Game tab, `settings.txt` `sr=`; off by default): a window texture whose picture grows by at least a sixteenth when it is fitted to the window (a Switch game's 1920x1080 picture on a 2560x1600 tablet) is drawn into the swapchain image (or the pre-rotated copy) by Snapdragon Game Super Resolution 1.0's edge-direction fragment shader (`dm/android/shaders/sr.frag`: the base bilinear sample, its 12 taps as four `textureGather` reads, a fast-Lanczos kernel stretched along the direction the taps vote for, and the sharpening step, all in one pass; its taps clamp to the picture's crop, so a window or vi crop never reads the texels beside it) instead of the hardware blit, which only bilinearly enlarges. The upscale is one draw in the present's submission. The overlay follows in the same rendering scope. When a pre-rotated swapchain needs a separate rotation pass, the presenter draws both into `g_rot.img` and rotates the result with a full-screen draw. It needs dynamic rendering, a 2D single-sample window texture and a view, sampler and pipeline the device grants, and falls back to the blit (with one `[RED]` line) when any is missing. `DM_VK_SR=0/1` overrides the setting for a device run. The filter works on the stored values of a UNORM window texture and on the linear values of an sRGB one. Its Sharpness slider (the pause menu's row, `sharpness=`; 0 by default) moves the three values the published shader fixes: the edge threshold falls from 8/255 to 2/255, so near-flat texture is refined too, the sharpen multiplier rises from 2.0 to 8.0, and its step may pass the neighbouring texels' range (by up to 35 percent of the overshoot) and widen from 23/255 to 70/255. At 0 none of them moves and the shader is as published, with no halo at an edge; at 100 edges ring the way an emulator's sharpness at 100 does. The shader is BSD-3-Clause (`dm/android/shaders/sgsr1.LICENSE`).
+
+By default, the SGSR and overlay vertex shaders rotate eligible frames directly
+into the acquired image. The render area, viewport and scissor use the panel
+extent. Picture fitting, input
+coordinates, gamepad layout, source UVs and SGSR taps stay in their original
+coordinate systems. For sprite edges on pixel centres, the reversed axis gets a
+one-subpixel adjustment with matching UV compensation to preserve coverage.
+
+This path requires a 90° or 270° pre-transform, 8-bit RGBA or BGRA UNORM input
+and output, no crop, and a 2×, 3:2 or 4:3 enlargement on each axis. These ratios keep destination pixel
+centres at least 1/8 texel from the filter's gather boundaries. With sRGB,
+rounding can also change the edge vote. Original and generated frames use the
+original image's eligibility. Other pre-rotated frames still use the separate
+draw, so the intermediate stays allocated across menu and frame changes.
+Set `DM_VK_SR_ROTATE=0` to use the separate rotation pass for all pre-rotated frames.
 
 ## Settings
 
@@ -293,9 +308,19 @@ The presenter bounds GPU-work lead by the swapchain depth and resets an ordinary
 Only a successful queue submission makes a presentation slot's fence eligible
 for waiting. On an out-of-memory result the presenter retries the failed submit
 or present once with the same image and semaphores. Persistent allocation failure
-or device loss ends the run. The ordinary blit skips the black clear and its
-write barrier only when the final rectangle covers the entire composition target,
-including any area reserved for the gamepad.
+or device loss ends the run. A full-target blit needs no black clear. For a
+partial blit, an existing overlay pass clears just the uncovered
+rectangles after the blit and before blending. Coordinates use the composition
+extent before rotation, including the gamepad band. Both dynamic rendering and
+the overlay render pass load the blitted image. Missing overlays, invalid
+rectangles or `DM_VK_LETTERBOX_CLEAR=0` use a full clear followed by a transfer
+write barrier. SGSR uses its own attachment clear.
+
+When two-stage replay is active, the recorder and each producer's drain sites
+adapt their spin budgets independently after repeated long waits. Publication,
+acquire checks, condition variables, queue ordering and fence ownership are
+unchanged. `DM_VK_DQ_ADAPTIVE_SPIN=0` restores the fixed budget. The legacy
+yield mode takes precedence.
 
 ## Android runtime performance experiments
 
