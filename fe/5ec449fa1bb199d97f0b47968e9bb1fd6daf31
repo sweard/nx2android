@@ -1,0 +1,21 @@
+README.md
+  s_805b7fc978cefe::t_fcc9595c3e08f7 13,116
+  s_805b7fc978cefe::t_7bf1e9bc922266 118-125,151-157,185-186,189,195-197
+  s_805b7fc978cefe::t_5bdb814276f38e 198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe5ec449fa1bb199d97f0b47968e9bb1fd6daf31",
+  "prompts": {},
+  "sessions": {
+    "s_805b7fc978cefe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27d0e-ca01-7991-b1b3-3cb9cf533d52",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
