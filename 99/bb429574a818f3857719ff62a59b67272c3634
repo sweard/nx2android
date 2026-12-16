@@ -1,0 +1,70 @@
+docs/DEVELOPMENT_GUIDE.md
+  s_e2654036b71187::t_d42a0dae04c651 495,500-502,504-509
+  s_e2654036b71187::t_3633e82de273c8 497
+  s_e2654036b71187::t_a38b48a42f810b 490,492,494,496,498,510
+  s_e2654036b71187::t_42e41204369964 511-512
+  s_de4f2e00809c00::t_2e74c0b15bdb3e 491,493,499,503
+  s_e2654036b71187::t_ab6f2fe41b60fb 489
+tests/test_vk_vela.py
+  s_e2654036b71187::t_8d9e0730e45700 42
+tests/test_vk_dq.py
+  s_e2654036b71187::t_e829f57e8003ef 197
+  s_e2654036b71187::t_05c2a4970d2a56 177-187,195,241-243,271-273,276
+  s_e2654036b71187::t_a5f4121a186564 196,270
+nxnative/dm/android/shaders/sr.vert
+  s_e2654036b71187::t_4ee37154a7fab0 6,14-16,18
+docs/ARCHITECTURE.md
+  s_de4f2e00809c00::t_5bb3410fe28392 245,249-252,255-258
+  s_de4f2e00809c00::t_2e74c0b15bdb3e 244,259,315-323
+  s_e2654036b71187::t_ab6f2fe41b60fb 246-248,253-254,312
+  s_e2654036b71187::t_ce4ae7592c6073 311,313-314
+nxnative/dm/android/gfx_vk_present.c
+  s_e2654036b71187::t_e829f57e8003ef 288,290
+  s_e2654036b71187::t_0f389ec63171e4 1671-1676,1977
+  s_e2654036b71187::t_45e40669610b9c 345,896,901,910,1162,1985-1986,2055
+  s_e2654036b71187::t_357f91a425bdb1 197,277,289,892-895,897-900,902-909,911-913,916,927,1160-1161
+  s_e2654036b71187::t_5674cfc838ed35 286-287,291,1880-1891,2020-2021,2023,2043-2046
+  s_e2654036b71187::t_0b024a17d25bb8 1658-1659,1665-1670,1677-1682,1892,1975-1976,1978,1980-1981,1983,1993-1994,1997,2006,2014,2051
+tests/test_vk_present_timing.py
+  s_e2654036b71187::t_0f389ec63171e4 71-73,94
+  s_e2654036b71187::t_35a93a1f1cfce3 76-78,92,96,106-107,109-110,117-119
+tests/test_vk_present_commands.py
+  s_e2654036b71187::t_0f389ec63171e4 257,265,288-293
+  s_e2654036b71187::t_e829f57e8003ef 228-253
+  s_e2654036b71187::t_f9636968142afc 318,322,325-332,336-353,370-373,377-380,387-400
+  s_e2654036b71187::t_bc751bbe7c2abc 1,22,226-227,254-256,258-264,266-287,294-317
+nxnative/dm/android/gfx_vk_dq.c
+  s_e2654036b71187::t_d4e4dcedcbfff7 60,62,67
+  s_e2654036b71187::t_39b312a9bf9e9b 57-59,61,63-66,68,80,83,86,89,122-123,126,139,364,370,379-382,552,554
+  s_e2654036b71187::t_e829f57e8003ef 553
+nxnative/dm/android/shaders/sr.frag
+  s_e2654036b71187::t_4ee37154a7fab0 6,14,109
+nxnative/dm/settings.tsv
+  s_e2654036b71187::t_e829f57e8003ef 316,333,428
+nxnative/dm/android/shaders/overlay.vert
+  s_e2654036b71187::t_4ee37154a7fab0 4,10-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "99bb429574a818f3857719ff62a59b67272c3634",
+  "prompts": {},
+  "sessions": {
+    "s_de4f2e00809c00": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a277c9-0ff7-7c93-8fc6-f78c1a2b577b",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_e2654036b71187": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c9-0ff7-7c93-8fc6-f78c1a2b577b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
