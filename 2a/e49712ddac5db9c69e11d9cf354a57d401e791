@@ -1,0 +1,118 @@
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_407fd643035b89::t_089698d456e640 1531,1534,1536,2377
+  s_407fd643035b89::t_6003807350f77e 1523-1530,1532-1533,1535,1537-1539,1550-1561,2317-2319,2322,2360-2371,2374-2376,2378
+nxnative/dm/android/gfx_vk_vela.h
+  s_407fd643035b89::t_51dce7fe1d5e21 15
+nxnative/dm/android/pause_compose.inc
+  s_407fd643035b89::t_08049d7d30b513 121-122
+nxnative/dm/android/front_android.c
+  s_407fd643035b89::t_08049d7d30b513 230-233,893,895
+nxnative/dm/settings.tsv
+  s_407fd643035b89::t_5507c580f68f20 324-326
+nxnative/dm/android/gfx_vk.h
+  s_407fd643035b89::t_6003807350f77e 75-77
+nxnative/dm/games/010062E01FE0C000/export_presets.json
+  s_407fd643035b89::t_dfda57ddd6657f 60,138,147-154
+tests/test_overlay_layout.py
+  s_805b7fc978cefe::t_ff6b7d9137a827 153
+  s_805b7fc978cefe::t_b2a189e53c7bc2 162
+porter/cli.py
+  s_407fd643035b89::t_51dce7fe1d5e21 30-31
+nxnative/dm/android/gfx_vk_tex.c
+  s_407fd643035b89::t_51dce7fe1d5e21 214
+tests/test_menu_scroll.py
+  s_805b7fc978cefe::t_b2a189e53c7bc2 67-70,247
+nxnative/dm/android/overlay_layout.h
+  s_407fd643035b89::t_08049d7d30b513 343,349,449,454-456
+nxnative/dm/android/gfx_vk_vela.c
+  s_805b7fc978cefe::t_20424927409086 222-225
+  s_407fd643035b89::t_51dce7fe1d5e21 1,19-20,25,37,54-56,78,140,143,145,150-151,156,201,203,208,219-220,226-228,230-231,233-234,243-244
+nxnative/dm/android/gfx_vk_core.c
+  s_407fd643035b89::t_51dce7fe1d5e21 520,524
+  s_407fd643035b89::t_6003807350f77e 302-326,519,1869
+nxnative/dm/android/gfx_vk_present.c
+  s_407fd643035b89::t_51dce7fe1d5e21 722,725,732,1943,1975,2250
+  s_407fd643035b89::t_eb8811aa28f010 1558,1563-1566,1568-1574,1592,1660,2151
+  s_407fd643035b89::t_611cebb9838c63 1656-1657,2357
+  s_805b7fc978cefe::t_20424927409086 1504,1517,1616-1618,1628,1894,1899,1910,1939,1974,1976,1992,2113,2120,2154,2560,2564,2567-2568,2575,2584-2593
+  s_407fd643035b89::t_5507c580f68f20 1398,1485-1495,1502,1654-1655,1658,2275-2281,2388-2389
+nxnative/dm/android/framegen.h
+  s_407fd643035b89::t_08049d7d30b513 3-10
+tests/test_vk_present_commands.py
+  s_805b7fc978cefe::t_b1383d679c0341 75-78,245
+  s_407fd643035b89::t_adcb4117e6384f 25-65
+nxnative/dm/android/apk/mkapk.py
+  s_407fd643035b89::t_51dce7fe1d5e21 13
+  s_407fd643035b89::t_e3a801dae7610a 44-47,51-64,66
+porter/pipeline.py
+  s_407fd643035b89::t_51dce7fe1d5e21 1322
+nxnative/dm/games/0100F2C0115B6000/README.md
+  s_805b7fc978cefe::t_ff6b7d9137a827 49
+docs/VELA_TODO.md
+  s_805b7fc978cefe::t_087ab9ad47d784 16-17,25-28,61
+  s_805b7fc978cefe::t_16cb7162a4f0ce 29-35
+  s_407fd643035b89::t_ebf919d5929e82 3-7,38-42,48-59,69-70,142,144-147
+  s_805b7fc978cefe::t_a9563a89b7767e 8-15,18-24,36-37,43-47,60,62-68
+nxnative/dm/android/gfx_vk_fg_trace.inc
+  s_805b7fc978cefe::t_20424927409086 1-53,55-65,67,69-73
+  s_407fd643035b89::t_eb8811aa28f010 54,66,68
+devtools/fg_trace.py
+  s_407fd643035b89::t_23e818568b3818 82-83,99-101,107-108,122,124-126,128,141,152-154
+  s_407fd643035b89::t_fef861f764e021 1-11,13-61,64-81,84-98,102-106,109-111,113-121,123,127,129-140,142-151,155-215
+  s_407fd643035b89::t_089698d456e640 12,62-63,112
+docs/DEVELOPMENT_GUIDE.md
+  s_805b7fc978cefe::t_087ab9ad47d784 630-635
+  s_805b7fc978cefe::t_a9563a89b7767e 620-629,636-646
+  s_805b7fc978cefe::t_ff6b7d9137a827 612,614,618
+  s_805b7fc978cefe::t_25b03a1981033d 619
+tests/test_overlay_visibility.py
+  s_805b7fc978cefe::t_b2a189e53c7bc2 747-748,751
+tests/test_fg_trace.py
+  s_407fd643035b89::t_23e818568b3818 51-56,79-89
+  s_407fd643035b89::t_adcb4117e6384f 1-33,36-50,57-78,90-104
+  s_407fd643035b89::t_089698d456e640 34-35
+nxnative/dm/android/gfx_vk_dq.c
+  s_407fd643035b89::t_089698d456e640 140,244,246,251,262
+docs/ARCHITECTURE.md
+  s_805b7fc978cefe::t_a9563a89b7767e 645,648-651
+  s_805b7fc978cefe::t_ff6b7d9137a827 371,647
+README.md
+  s_805b7fc978cefe::t_ff6b7d9137a827 13,118
+tests/test_vk_present_timing.py
+  s_805b7fc978cefe::t_b1383d679c0341 611-613
+  s_407fd643035b89::t_611cebb9838c63 291,301-303,309,677,682,692-709
+  s_805b7fc978cefe::t_526d7195f67c53 225,241,419-435
+  s_805b7fc978cefe::t_c76eea72d3d4ee 167,462-478,629-630,669-676,678-681,683-691
+  s_805b7fc978cefe::t_b2a189e53c7bc2 180-182,184,191,196,289-290
+tests/test_vk_dq.py
+  s_407fd643035b89::t_089698d456e640 57
+tests/test_vk_vela.py
+  s_805b7fc978cefe::t_b2a189e53c7bc2 19,21-23,25-26,33,36-44,50,55,58-76,112,114-117,145,147,152,161-162,173,178,187,189,191,193-195,197,199,201,208,214-215,217-222,224-225,227-228
+  s_805b7fc978cefe::t_b1383d679c0341 88-90,146
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_407fd643035b89::t_08049d7d30b513 291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2ae49712ddac5db9c69e11d9cf354a57d401e791",
+  "prompts": {},
+  "sessions": {
+    "s_407fd643035b89": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d0e-ca01-7991-b1b3-3cb9cf533d52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_805b7fc978cefe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27d0e-ca01-7991-b1b3-3cb9cf533d52",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
