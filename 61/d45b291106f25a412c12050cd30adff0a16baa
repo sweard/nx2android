@@ -1,0 +1,67 @@
+nxnative/dm/android/gfx_vk_dq.c
+  s_407fd643035b89::t_52a6d04d40735e 230,252-257,268-269
+nxnative/dm/android/gfx_vk.h
+  s_407fd643035b89::t_52a6d04d40735e 36
+nxnative/dm/android/gfx_vk_present.c
+  s_407fd643035b89::t_52a6d04d40735e 2587-2590,2593-2597
+docs/VELA_TODO.md
+  s_407fd643035b89::t_b16ef8ef5c3c5e 6,12-30,33-36,61-69,91,98-102
+  s_805b7fc978cefe::t_9cf364a58b6f88 31-32
+docs/ARCHITECTURE.md
+  s_407fd643035b89::t_b16ef8ef5c3c5e 647,651
+nxnative/dm/android/gfx_vk_core.c
+  s_407fd643035b89::t_52a6d04d40735e 1881-1884
+nxnative/dm/settings.tsv
+  s_407fd643035b89::t_52a6d04d40735e 326
+nxnative/dm/gfx/nvn/hle_nvn.c
+  s_805b7fc978cefe::t_4ca8e71eed6f4b 898-904,909-917,929-931,1551-1552,1554-1561,1567-1571,1577-1578,1583-1584,1588,1590-1591,1593-1598,1616-1618,2363-2367,2426-2429
+  s_407fd643035b89::t_52a6d04d40735e 1579-1582
+nxnative/dm/host/hle_thread.c
+  s_805b7fc978cefe::t_4ca8e71eed6f4b 290-300,335-337,340-342,957-959,965-967
+tests/test_vk_present_commands.py
+  s_407fd643035b89::t_52a6d04d40735e 269-274
+nxnative/dm/host/hle.h
+  s_805b7fc978cefe::t_4ca8e71eed6f4b 64-66
+nxnative/dm/android/gfx_vk_vela.c
+  s_407fd643035b89::t_c33740419ee8c7 37
+tests/test_vk_vela.py
+  s_407fd643035b89::t_c33740419ee8c7 25-27,46-47,63-76,86
+tests/test_fg_trace.py
+  s_805b7fc978cefe::t_eeff9bf2ca9fa4 71-100,102,110
+  s_805b7fc978cefe::t_9cf364a58b6f88 59-60
+nxnative/dm/android/apk/mkapk.py
+  s_407fd643035b89::t_c33740419ee8c7 56-68,76-77
+tests/test_vk_dq.py
+  s_407fd643035b89::t_52a6d04d40735e 35,154,175-176
+devtools/fg_trace.py
+  s_805b7fc978cefe::t_eeff9bf2ca9fa4 22-28,115-117,124,144-147,166,178-181,200,202-220,245-246
+  s_805b7fc978cefe::t_9cf364a58b6f88 40-41,128-131,167-168
+  s_407fd643035b89::t_f67832731ad2a8 29,169-170
+docs/DEVELOPMENT_GUIDE.md
+  s_407fd643035b89::t_b16ef8ef5c3c5e 612,614,648-663
+  s_805b7fc978cefe::t_951425002ed776 664
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "61d45b291106f25a412c12050cd30adff0a16baa",
+  "prompts": {},
+  "sessions": {
+    "s_407fd643035b89": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d0e-ca01-7991-b1b3-3cb9cf533d52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_805b7fc978cefe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a27d0e-ca01-7991-b1b3-3cb9cf533d52",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
