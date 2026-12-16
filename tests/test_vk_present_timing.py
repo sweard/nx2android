@@ -205,7 +205,7 @@ static int dm_framegen_target(void) { return goal; }
 static void dm_perf_framegen_rate(int fps) { usable_rate = fps; }
 static int dm_game_held(void) { return held; }
 static int dm_menu_state(void) { return menu; }
-static int preferred_hz, window_mode_changes, retry_pending, early_attempts, spare_slot;
+static int preferred_hz, window_mode_changes, retry_pending, early_attempts, spare_slot, idle;
 static int vk_lsfg_retry_pending(uint64_t now) { (void)now; return retry_pending; }
 static void dm_fps_window_mode(int hz) { preferred_hz = hz; window_mode_changes++; }
 static int vk_lsfg_poll(uint64_t n) { (void)n; return 0; }
@@ -231,7 +231,7 @@ static enum present_result present_window(vkimg_t *im, const int c[4], double p,
         assert(fabs(p - g_refresh_ns / 1e9) < 1e-12);
         m = spare_slot ? PRESENT_CAPTURE : PRESENT_HISTORY;
     }
-    if (m == PRESENT_CAPTURE) { captures++; return PRESENT_GENERATED; }
+    if (m == PRESENT_CAPTURE) { captures++; return idle ? PRESENT_IDLE : PRESENT_GENERATED; }
     if (m == PRESENT_HISTORY || m == PRESENT_QUEUED_HISTORY) histories++;
     if (m == PRESENT_AFTER_MIDPOINT) followups++;
     return PRESENT_SUBMITTED;
@@ -285,6 +285,15 @@ int main(void) {
     g_set_framegen = FG_RIFE_QUALITY;
     int before_switch = forgets;
     run_frames(); assert(captures > 0 && usable_rate > 0 && forgets > before_switch);
+    int before_idle = forgets, shown = followups;
+    idle = 1;
+    for (int i=9; i<=20; ++i) {
+        present_game_frame(NULL, NULL, 1.0/30, i, 1000000000ull + i * 33333333ull, 0);
+        assert(last_outcome == FG_IDLE && followups == shown && forgets == before_idle && usable_rate == 60);
+    }
+    idle = 0;
+    present_game_frame(NULL, NULL, 1.0/30, 21, 1000000000ull + 21 * 33333333ull, 0);
+    assert(last_outcome == FG_PAIR && followups == shown+1 && forgets == before_idle);
     npu_window = 0; run_frames(); assert(!captures && !usable_rate);
     npu_available = 0; npu_window = 1; g_set_framegen = FG_LSFG; available = 1;
     retry_pending = 1; run_frames(); assert(captures == 0 && real_period == 1.0/30 && usable_rate == 0);

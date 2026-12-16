@@ -45,15 +45,28 @@ if ARGS.vela_stage:
               'rife415_lite_288x160_pyr_gs16_b23.bin': '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'}
     models = [assets / 'rife' / name for name in (*graphs, 'pack_rife.spv', 'decode_rife.spv', 'pack_mlfi_qrgb.spv',
                                                   'decode_mlfi_s1.spv', 'warp_mlfi.spv')]
-    for p in libraries + models:
+    for p in libraries:
         if not p.is_file() or not p.stat().st_size: _p.error(f'incomplete Vela stage: {p}')
-    if b'vela_interpolate_model\0' not in libraries[0].read_bytes():
+    bridge = libraries[0].read_bytes()
+    if b'vela_interpolate_model\0' not in bridge:
         _p.error('the Vela bridge must export vela_interpolate_model for Package 40 RIFE')
+    # The dispatch entry point predates activity detection. Check the bridge's
+    # shader dependency even if a partial stage omitted the file altogether.
+    if b'activity.spv' in bridge:
+        if b'vela_interpolate_dispatch\0' not in bridge:
+            _p.error('the Vela activity bridge must export vela_interpolate_dispatch')
+        models.append(assets / 'activity.spv')
+    for p in models:
+        if not p.is_file() or not p.stat().st_size: _p.error(f'incomplete Vela stage: {p}')
+        if p.suffix == '.spv':
+            shader = p.read_bytes()
+            if len(shader) < 20 or len(shader) % 4 or shader[:4] != b'\x03\x02\x23\x07':
+                _p.error(f'invalid Vela SPIR-V: {p}')
     for name, digest in graphs.items():
         if hashlib.sha256((assets / 'rife' / name).read_bytes()).hexdigest() != digest:
             _p.error(f'unexpected Vela Package 40 v81 graph: {name}')
     ARGS.extra_so.extend(map(str, libraries))
-    ARGS.asset.extend(f'vela/fg/rife/{p.name}={p}' for p in models)
+    ARGS.asset.extend(f'vela/fg/{p.relative_to(assets).as_posix()}={p}' for p in models)
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label
 if ARGS.activity != 'android.app.NativeActivity' and not (ARGS.dex or ARGS.compose_dir): _p.error('--activity requires --dex or --compose-dir')
 if ARGS.compose_dir and (ARGS.dex or not ARGS.compose_sdk or ARGS.activity not in ('org.nx2a.GameActivity', 'org.nx2a.ExternalActivity', 'org.nx2a.KeyboardExternalActivity')):

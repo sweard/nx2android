@@ -1,4 +1,7 @@
 # Digimon Story: Time Stranger on Android (Unreal Engine 4 on SDK 20.5.21, update 1.2.2 with its 14 DLC; keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-16 PMA110, Android 17, Adreno 840, Turnip c5ef4bdfab, release 183ffdb7 vs Vela P0, docked, 1080p60 virtual display.
+# 1.2.2, autosave notice and right-stick turns on the underground tracks. The fixed button labels were steadier in both
+# RIFE modes. See docs/VELA_TODO.md for FPS and whole-device power. Settings restored, five exported save files matched.
 # 2026-12-14 PMA110, Android 17, Adreno 840, Turnip 2648b2059f, 1385b867 + recorder diagnostic, docked, 1080p60 virtual display.
 # Underground tracks, 1.2.2. With replay on CPUs 6 and 7, restricting the recorder to the same cores reduced mean recorder
 # CPU time from 19.32 to 15.71 ms over two diagnostic runs (ABBA and BAAB). No change to the profile defaults.

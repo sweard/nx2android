@@ -1,9 +1,14 @@
-"""Exercise the native frame handoff with an in-memory RIFE bridge and no device."""
+"""Exercise stage selection and the native frame handoff without a device."""
+import contextlib
+import io
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 import csrc
 
@@ -11,6 +16,58 @@ ANDROID = Path(__file__).resolve().parents[1] / 'nxnative/dm/android'
 
 
 class VelaFrame(unittest.TestCase):
+    def test_stage_assets_and_legacy_bridge(self):
+        apk = ANDROID / 'apk'
+        names = ('rife415_lite_224x128_pyr_gs16_b23.bin', 'rife415_lite_288x160_pyr_gs16_b23.bin',
+                 'pack_rife.spv', 'decode_rife.spv', 'pack_mlfi_qrgb.spv', 'decode_mlfi_s1.spv', 'warp_mlfi.spv')
+        digests = {names[0]: 'af7ba127bdb99ad3cd2c2ef9e8f3d7c4c5aa25534ff78838422f96dce12cb002',
+                   names[1]: '860048601760ffb329f37e7cd37c3ee028cdc53fc79796beeb6aa460bb24b071'}
+        shader = b'\x03\x02\x23\x07' + bytes(16)
+        for gradle in (False, True):
+            with self.subTest(gradle=gradle), tempfile.TemporaryDirectory() as temp:
+                stage = Path(temp)
+                libs = stage / ('stripped_native_libs/debug/stripDebugDebugSymbols/out/lib' if gradle else 'jniLibs') / 'arm64-v8a'
+                fg = stage / ('assets/debug/mergeDebugAssets' if gradle else 'assets') / 'vela/fg'
+                libs.mkdir(parents=True)
+                (fg / 'rife').mkdir(parents=True)
+                for name in ('QnnHtp', 'QnnSystem', 'QnnHtpV81', 'QnnHtpV81Stub', 'QnnHtpV81Skel', 'QairtHtpV81Skel'):
+                    (libs / f'lib{name}.so').write_bytes(b'library')
+                for name in names:
+                    (fg / 'rife' / name).write_bytes(name.encode() if name in digests else shader)
+                (fg / 'rife/rife415_lite_256x160_pyr_gs16_b23.bin').write_bytes(b'extra')
+                bridge, activity = libs / 'libbanana_vela.so', fg / 'activity.spv'
+                legacy = b'vela_interpolate_model\0'
+                dispatch = legacy + b'vela_interpolate_dispatch\0'
+
+                def assets():
+                    argv = ['mkapk.py', 'host.so', 'unused.apk', '--vela-stage', temp]
+                    with patch.object(sys, 'argv', argv), patch.object(sys, 'path', [str(apk), *sys.path]), \
+                            patch('hashlib.sha256') as sha:
+                        # Only graph data is synthetic. Use the real stage checks and asset paths.
+                        sha.side_effect = lambda data: Mock(hexdigest=lambda: digests[data.decode()])
+                        args = runpy.run_path(str(apk / 'mkapk.py'))['ARGS']
+                    self.assertEqual(len(args.extra_so), 7)
+                    return dict(a.split('=', 1) for a in args.asset)
+
+                expected = {f'vela/fg/rife/{n}': str(fg / 'rife' / n) for n in names}
+                for binary in (legacy, dispatch):
+                    bridge.write_bytes(binary)
+                    self.assertEqual(assets(), expected)
+                bridge.write_bytes(dispatch + b'activity.spv\0')
+                for contents in (None, b'', shader[:4], shader + b'!', bytes(20)):
+                    if contents is not None: activity.write_bytes(contents)
+                    with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                        assets()
+                    self.assertIn('activity.spv', err.getvalue())
+                activity.write_bytes(shader)
+                self.assertEqual(assets(), {**expected, 'vela/fg/activity.spv': str(activity)})
+                bridge.write_bytes(legacy + b'activity.spv\0')
+                with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                    assets()
+                self.assertIn('vela_interpolate_dispatch', err.getvalue())
+                bridge.write_bytes(legacy)  # a stale activity file alone cannot upgrade the ABI
+                self.assertEqual(assets(), expected)
+
     def test_midpoint_can_precede_acquire_and_is_discarded_on_resize(self):
         src = (ANDROID / 'gfx_vk_present.c').read_text()
         code = r'''
@@ -100,6 +157,17 @@ static int infer(int id,const vela_fg_input *in,VkFormat fmt,VkResult (*submissi
     return !fail;
 }
 static __typeof__(&infer) interpolate_model=infer;
+static int idle;
+static int dispatch(int id,const vela_fg_input *in,VkFormat fmt,vela_submit submission,vela_fg_output *out,vela_dispatch_stats *stats) {
+    assert(sizeof(*stats)==88);
+    *stats=(vela_dispatch_stats){.inputs=120};
+    if (idle) {
+        assert(in->interpolate && in->concurrent==0 && !out->image && !out->view);
+        return 2;
+    }
+    return infer(id,in,fmt,submission,out);
+}
+static __typeof__(&dispatch) interpolate_dispatch;
 static int open_bridge(void) { assert(0); return 0; }
 static int output_size(VkExtent2D extent) { (void)extent;return 1; }
 ''' + csrc.between(src, 'void vk_vela_forget(', 'static int unpack(') + src[src.index('static int color32('):] + csrc.between(
@@ -139,6 +207,23 @@ int main(void) {
         assert(vk_vela_frame(mode,&im,capture,crop,10+2*i,1,&image,&view) && !pair);
         assert(vk_vela_frame(mode,&im,capture,crop,11+2*i,1,&image,&view) && pair);
     }
+    interpolate_dispatch=dispatch;
+    for (int i=0;i<2;i++) {
+        mode=i ? FG_RIFE_QUALITY : FG_RIFE_ULTRA_FAST;
+        vk_vela_forget();
+        int t=20+4*i;
+        assert(vk_vela_frame(mode,&im,im.fmt,crop,t,1,&image,&view)==1 && !pair);
+        idle=1;
+        for (int j=1;j<=2;j++) {
+            assert(vk_vela_frame(mode,&im,im.fmt,crop,t+j,1,&image,&view)==2);
+            assert(!image && !view && vk_vela_has_history(t+j+1,im.fmt,crop));
+        }
+        idle=0;
+        assert(vk_vela_frame(mode,&im,im.fmt,crop,t+3,1,&image,&view)==1 && pair && image==7 && view==8);
+    }
+    fail=1;
+    assert(!vk_vela_frame(mode,&im,im.fmt,crop,28,1,&image,&view) && !history_ticket);
+    assert(available==(1<<FG_RIFE_ULTRA_FAST));
 }
 '''
         with tempfile.TemporaryDirectory() as directory:

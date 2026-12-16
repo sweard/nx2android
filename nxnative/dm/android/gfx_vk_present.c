@@ -1387,7 +1387,7 @@ static uint64_t g_fg_cpu_present_ns;
 __attribute__((weak)) uint64_t dm_display_refresh_ns(void) { return 0; }
 enum framegen_outcome {
     FG_PAIR, FG_NO_REFRESH, FG_PACE_OFF, FG_HELD, FG_MOVIE, FG_QUEUED, FG_MODE_CHANGE,
-    FG_WARMUP, FG_STALL, FG_BUNCHED, FG_REFRESH_LIMIT, FG_TARGET_LIMIT, FG_NO_HISTORY, FG_SETUP_FAILED, FG_PRESENT_FAILED, FG_OUTCOMES
+    FG_WARMUP, FG_STALL, FG_BUNCHED, FG_REFRESH_LIMIT, FG_TARGET_LIMIT, FG_NO_HISTORY, FG_IDLE, FG_SETUP_FAILED, FG_PRESENT_FAILED, FG_OUTCOMES
 };
 typedef struct {
     uint64_t last_ns, short_start_ns;
@@ -1893,7 +1893,7 @@ static uint32_t blit_margins(VkClearRect rects[4], VkExtent2D extent, int x, int
 // The caller submits the real frame separately after a successful midpoint.
 // A redraw never feeds frame history.
 enum { PRESENT_REAL, PRESENT_CAPTURE, PRESENT_AFTER_MIDPOINT, PRESENT_HISTORY, PRESENT_EARLY, PRESENT_QUEUED_HISTORY };
-enum present_result { PRESENT_FAILED, PRESENT_SUBMITTED, PRESENT_GENERATED, PRESENT_NO_HISTORY, PRESENT_SETUP_FAILED };
+enum present_result { PRESENT_FAILED, PRESENT_SUBMITTED, PRESENT_GENERATED, PRESENT_NO_HISTORY, PRESENT_IDLE, PRESENT_SETUP_FAILED };
 static enum present_result present_window(vkimg_t *im, const int crop[4], double period, uint64_t ticket, int mode) {
     if (mode == PRESENT_AFTER_MIDPOINT && !framegen_display_clock()) framegen_wait_followup(period);
     if (period >= 0 && pace_drop_take() && mode == PRESENT_REAL && !dm_framegen_enabled()) return PRESENT_SUBMITTED;
@@ -2141,6 +2141,7 @@ prepare_picture:;
     }
     if (r < 0) return PRESENT_FAILED;
     if (generated) return PRESENT_GENERATED;
+    if (npu && capture == VK_VELA_IDLE) return PRESENT_IDLE;
     if (wants_history && !capture && !queued_history) return PRESENT_SETUP_FAILED;
     if (mode == PRESENT_CAPTURE) return PRESENT_NO_HISTORY;
     return PRESENT_SUBMITTED;
@@ -2208,12 +2209,12 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
               real / seconds, (real + generated) / seconds, measured ? "on display" : "submitted (no display feedback)",
               (unsigned long long)generated, seconds, fg_is_npu(present_backend) ? fg_rife_name(present_backend) : "Lossless Scaling");
         VKLOG("[fg] refresh %.2f Hz, input %.2f ms, pairs %u, generated submitted %llu, late presents %llu, pair wall avg/max %.2f/%.2f ms; "
-              "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u; early pairs=%u, double_short=%u short_resets=%u",
+              "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u; early pairs=%u, double_short=%u short_resets=%u idle=%u",
               refresh_ns ? 1e9 / refresh_ns : 0, g_fg_cadence.interval_ns / 1e6, count[FG_PAIR],
               (unsigned long long)(g_generated_presented - submitted0), (unsigned long long)(g_pace_slip - late0),
               count[FG_PAIR] ? pair_total / (1e6 * count[FG_PAIR]) : 0, pair_max / 1e6,
               count[FG_REFRESH_LIMIT], count[FG_TARGET_LIMIT], count[FG_QUEUED], count[FG_BUNCHED], count[FG_STALL], count[FG_WARMUP], count[FG_NO_HISTORY],
-              count[FG_NO_REFRESH], count[FG_MODE_CHANGE], count[FG_MOVIE], count[FG_HELD], count[FG_PACE_OFF], count[FG_SETUP_FAILED], count[FG_PRESENT_FAILED], early_pairs, double_short, short_resets);
+              count[FG_NO_REFRESH], count[FG_MODE_CHANGE], count[FG_MOVIE], count[FG_HELD], count[FG_PACE_OFF], count[FG_SETUP_FAILED], count[FG_PRESENT_FAILED], early_pairs, double_short, short_resets, count[FG_IDLE]);
         if (measured && g_real_latency.samples)
             VKLOG("[fg] real display latency: ready-to-display avg/max %.2f/%.2f ms (%u samples)",
                   g_real_latency.total_ns / (1e6 * g_real_latency.samples), g_real_latency.max_ns / 1e6, g_real_latency.samples);
@@ -2349,6 +2350,9 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
         outcome = FG_PAIR;
         if (!swap_make() || present_window(im, crop, step ? step : period, ticket, PRESENT_AFTER_MIDPOINT) == PRESENT_FAILED)
             outcome = FG_PRESENT_FAILED;
+    } else if (result == PRESENT_IDLE) {
+        setup_errors = 0;
+        outcome = FG_IDLE;
     } else if (result == PRESENT_SETUP_FAILED) {
         outcome = FG_SETUP_FAILED;
         if (!dm_framegen_enabled() || (present_backend == FG_LSFG && vk_lsfg_retry_pending(poll_ns))) {
