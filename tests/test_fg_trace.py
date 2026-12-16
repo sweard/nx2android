@@ -56,6 +56,8 @@ class Trace(unittest.TestCase):
         self.assertEqual(counts['fixed_midpoints'], 1)
         for key in ('long_midpoint', 'lead_under_refresh', 'gpu_by_request', 'handoff_grew'):
             self.assertEqual(counts[key], 1, key)
+        self.assertNotIn('pending_peak', counts)
+        self.assertNotIn('jobs', counts)
         self.assertEqual(counts['submits'], 5)
         self.assertEqual(counts['no_gpu'], 2)
         with tempfile.TemporaryDirectory() as d:
@@ -66,8 +68,38 @@ class Trace(unittest.TestCase):
             with out.open(newline='') as f:
                 self.assertEqual([r['job'] for r in csv.DictReader(f)], ['0', '70', '70'])
 
+    def test_four_refresh_diagnostics_count_the_game_once(self):
+        lines = [
+            send(1, 3), show(1, 100000000), send(2, 4, 1), show(2, 133333333),
+            send(3, 4), show(3, 166666666),
+            'fgtrace source job=0 game=3 entry=1 capped=2 ready=3 pushed=10 cpu=0 pq_wait=0',
+            'fgtrace source job=9 game=0 entry=40000010 capped=40000020 ready=40000030 pushed=40000040 '
+            'cpu=16000003 pq_wait=0 previous=10 pre_cpu=16000000 guest=12500000 sync=5 pending=4',
+            'fgtrace replay job=9 game=4 queued=40000035 taken=50000035 work=9 replaycpu=10 jobs=2 '
+            'first_q=10 first_start=15 first_end=17 last_q=16 last_start=22 last_end=29',
+            'fgtrace host game=4 entered=50000038 perf=1 qlock=2 qcall=3 drain=4 submits=2 '
+            'first_submit=17 last_submit=26 recorder=9000000',
+            'fgtrace fill game=3 ready_host=4 queue=5 filled=6',
+            'fgtrace fill game=4 ready_host=50000039 queue=50000040 filled=50000041',
+        ]
+        samples, counts = fg.summarize(fg.read_trace(lines))
+        for key, value in dict(pre_limit_wall=40000000, pre_cpu=16000000, guest=12500000, sync=5,
+                               first_job_wait=5, last_job_wait=6, job_span=14, submit_span=9, recorder=9000000).items():
+            self.assertEqual(samples[key], [value], key)
+        self.assertEqual(counts['jobs'], 2)
+        self.assertEqual(counts['pending_peak'], 4)
+        for key in ('four_or_more_midpoint', 'four_or_more_followup', 'four_or_more_traced', 'four_game_long',
+                    'four_handoff_grew', 'four_pre_cpu_over_refresh', 'four_guest_over_refresh',
+                    'four_worker_over_refresh', 'four_recorder_over_refresh'):
+            self.assertEqual(counts[key], 1, key)
+        self.assertEqual(counts['four_sync_over_refresh'], 0)
+        lines[7] = lines[7].replace('previous=10', 'previous=9')
+        self.assertNotIn('pre_cpu', fg.summarize(fg.read_trace(lines))[0])
+        with self.assertRaises(ValueError):
+            fg.read_trace([*lines[:8], lines[8].split(' last_end')[0]])
+
     def test_actual_pair_budget_and_fractional_grid(self):
-        for refresh, period, slots in [(8333333, 25000000, 3), (11111111, 16666667, 2),
+        for refresh, period, slots in [(8333333, 33333333, 4), (8333333, 25000000, 3), (11111111, 16666667, 2),
                                         (8293953, 16666667, 2), (16666667, 16666667, 1)]:
             def run(extra):
                 lines = [send(1, 1, refresh=refresh), show(1, 100000000),
@@ -75,6 +107,7 @@ class Trace(unittest.TestCase):
                          show(2, 100000000 + refresh*(slots+extra))]
                 return fg.summarize(fg.read_trace(lines))[1]
             self.assertEqual(run(0)['long_midpoint'], 0)
+            self.assertEqual(run(0)['four_or_more_midpoint'], 0)
             self.assertEqual(run(1)['request_after_slot'], 1)
 
     def test_late_original_is_separate_from_late_midpoint(self):

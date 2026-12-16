@@ -1878,6 +1878,10 @@ static VkResult replay_submit(const VkSubmitInfo *si, VkFence fence, int part) {
     if (!part) g_ns_submit += replay_ns() - start;   // keep the original final-submit series comparable
     if (detail) {
         drain = vk_dq_wait_ns() - drain;
+        if (V.fg_trace) {
+            if (!vk_rperf.first_submit) vk_rperf.first_submit = locked;
+            vk_rperf.last_submit = end;
+        }
         vk_rperf.submits++; vk_rperf.parts += part;
         vk_rperf.lock_ns += locked - start;
         if (locked - start > vk_rperf.lock_max) vk_rperf.lock_max = locked - start;

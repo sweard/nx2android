@@ -266,6 +266,12 @@ int main(void) {
     assert(vk_rperf.submits == 2 && vk_rperf.parts == 1 && g_ns_submit == 220);
     assert(vk_rperf.lock_ns == 20 && vk_rperf.lock_max == 10);
     assert(vk_rperf.submit_ns == 120 && vk_rperf.drain_ns == 80);
+    assert(!vk_rperf.first_submit && !vk_rperf.last_submit);
+    vk_perf_detail = 0;
+    V.fg_trace = 1;
+    uint64_t start = t;
+    assert(!replay_submit(NULL, NULL, 1) && !replay_submit(NULL, NULL, 0));
+    assert(vk_rperf.first_submit == start + 20 && vk_rperf.last_submit == t - 10);
 }
 ''')
 

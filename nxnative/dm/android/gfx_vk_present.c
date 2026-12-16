@@ -2584,10 +2584,17 @@ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
     if (entered) {
         // The existing counters reset after the 600th report. Take deltas before that reset.
         static uint64_t lock, call, drain, submits;
-        VKLOG("fgtrace host game=%llu entered=%llu perf=%llu qlock=%llu qcall=%llu drain=%llu submits=%llu",
+        static _Thread_local uint64_t last_wait;
+        uint64_t waited = vk_dq_wait_ns();
+        VKLOG("fgtrace host game=%llu entered=%llu perf=%llu qlock=%llu qcall=%llu drain=%llu submits=%llu "
+              "first_submit=%llu last_submit=%llu recorder=%llu",
               (unsigned long long)n, (unsigned long long)entered, (unsigned long long)(ready_ns - entered),
               (unsigned long long)(vk_rperf.lock_ns - lock), (unsigned long long)(vk_rperf.submit_ns - call),
-              (unsigned long long)(vk_rperf.drain_ns - drain), (unsigned long long)(vk_rperf.submits - submits));
+              (unsigned long long)(vk_rperf.drain_ns - drain), (unsigned long long)(vk_rperf.submits - submits),
+              (unsigned long long)vk_rperf.first_submit, (unsigned long long)vk_rperf.last_submit,
+              (unsigned long long)(waited - last_wait));
+        vk_rperf.first_submit = vk_rperf.last_submit = 0;
+        last_wait = waited;
         lock = vk_rperf.lock_ns; call = vk_rperf.submit_ns; drain = vk_rperf.drain_ns; submits = vk_rperf.submits;
         if (vk_perf_detail && n % 600 == 0) lock = call = drain = submits = 0;
     }

@@ -53,6 +53,19 @@ if ARGS.vela_stage:
     for symbol in (b'vela_init', b'vela_interpolate_dispatch', graph.stem.encode(), b'activity.spv', b'edge_snap480.spv'):
         if symbol + b'\0' not in bridge:
             _p.error(f'incompatible MLFI FG2 bridge: missing {symbol.decode()}')
+    # 98e436f7 removed the multi-model entry points and the activity
+    # shader's 4-byte push constant together. Never mix the two layouts.
+    retired = (b'vela_interpolate_rife\0', b'vela_interpolate_model\0', b'vela_interpolate_format\0')
+    legacy = sum(symbol in bridge for symbol in retired)
+    if legacy not in (0, len(retired)):
+        _p.error(f'inconsistent Vela bridge entry points: {libraries[0]}')
+    activity_sha = ('10e9ed8ea0cf9a3ff8730039a9f50d65f0995a5565dfb481a2f487a7a9e2a90a' if legacy else
+                    'b132ef57571554e01d598b64636595936409b7798e05b6f19a78ce9461350e86')
+    if not legacy:
+        expected = {graph, *shaders}
+        for asset in assets.rglob('*'):
+            if asset.is_file() and asset not in expected:
+                _p.error(f'unexpected asset in FG2-only stage: {asset}')
     if not graph.is_file() or hashlib.sha256(graph.read_bytes()).hexdigest() != 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f':
         _p.error(f'missing or unexpected Vela Package 40 v81 graph: {graph}')
     for p in shaders:
@@ -60,8 +73,8 @@ if ARGS.vela_stage:
         shader = p.read_bytes()
         if len(shader) < 20 or len(shader) % 4 or shader[:4] != b'\x03\x02\x23\x07':
             _p.error(f'invalid Vela SPIR-V: {p}')
-        if p.name == 'activity.spv' and hashlib.sha256(shader).hexdigest() != '10e9ed8ea0cf9a3ff8730039a9f50d65f0995a5565dfb481a2f487a7a9e2a90a':
-            _p.error(f'expected the MLFI pre-inference cut shader: {p}')
+        if p.name == 'activity.spv' and hashlib.sha256(shader).hexdigest() != activity_sha:
+            _p.error(f'activity.spv does not match the Vela bridge. Rebuild both in a fresh stage: {p}')
     ARGS.extra_so.extend(map(str, libraries))
     ARGS.asset.extend(f'vela/fg/{p.relative_to(assets).as_posix()}={p}' for p in (graph, *shaders))
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label

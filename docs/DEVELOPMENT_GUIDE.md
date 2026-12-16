@@ -609,9 +609,9 @@ Run `python -m unittest tests.test_fpslocker_rates tests.test_overlay_layout tes
 
 For NVN ports, `python -m porter port` automatically bundles the Snapdragon SM8850 (HTP v81) stage from `tools/vela-stage` in the checkout or `vela-stage` in the player toolchain folder, in that order. Pass `--vela-stage <stage>` to override the directory or `--no-vela-stage` to omit the payload. If neither directory exists, Porter reports that NPU frame generation is unavailable and continues. An incomplete stage fails validation. Direct `mkapk.py` builds with `--lib dmhost --game-mode-performance` also look in `tools/vela-stage` unless explicitly disabled. The default applies to packaging only. The player still chooses a frame generation mode in the game.
 
-Use a local BananaNative stage containing `jniLibs/arm64-v8a` and `assets/vela/fg`, or pass its built `android/app/build/intermediates` directory (debug variant). The [FG2 stage](VELA_TODO.md) uses BananaNative `966fb4c1` with Vela `v0.28.0` (`52c97e3`). In BananaNative's `scripts/build_vela_android.py`, supply the Package 40 v81 `mlfi_fg2_192_s160_3lvl_u8.bin` as `--mlfi-graph`. That script also requires the Vela checkout as `--rife-source`, the Quality graph as `--rife-graph` to build the shared edge pass, and `provider/` as `--vela-provider` alongside the SDK, toolchain and runtime paths. Only the FG2 graph goes into the game.
+Use a local BananaNative stage containing `jniLibs/arm64-v8a` and `assets/vela/fg`, or pass its built `android/app/build/intermediates` directory (debug variant). For a new [FG2 stage](VELA_TODO.md), use the FG2-only builder from BananaNative `98e436f7` with Vela `v0.28.0` (`52c97e3`). Run BananaNative's `scripts/build_vela_android.py` with `--ndk`, `--qnn-sdk`, `--vulkan-headers`, `--vela-provider` (Vela's `provider/` beside `npu-layer/`), `--runtime`, `--mlfi-graph` (Package 40 v81 `mlfi_fg2_192_s160_3lvl_u8.bin`) and a fresh `--out` directory. No RIFE checkout or graph is needed.
 
-Keep the six QNN libraries, `libbanana_vela.so`, both shared shaders (`activity.spv`, `edge_snap480.spv`) and the entire `fg/mlfi/` directory from the same build. The builder checks the dispatch entry point, stage markers, graph digest, SPIR-V headers and the activity shader digest. The activity buffer now includes an MLFI difference counter ahead of the horizontal motion samples. Replace older stages before building, or use `--no-vela-stage`. Rebuild the APK with the updated Compose menu and assets. A host-only update leaves the previous APK payload in place and falls back to real frames if the FG2 assets are missing.
+Keep the six QNN libraries, `libbanana_vela.so`, both shared shaders (`activity.spv`, `edge_snap480.spv`) and `fg/mlfi/` together. The newer bridge and activity pass dropped the model selector. The builder checks their pairing, dispatch entry point, graph digest and SPIR-V headers. A complete `966fb4c1` stage remains supported. Only FG2 assets are packaged from that stage. An FG2-only stage containing stale files under `fg/` fails validation. Rebuild in a clean directory if validation fails. A host-only update keeps the old bridge, shaders and menu in the APK. To upgrade them, regenerate the release APK with the matching menu and assets.
 
 The Vulkan host build looks for Qualcomm headers in `tools/qairt/2.47.0.260601/include/QNN`. Set `QNN_SDK_ROOT` to override the SDK root with another matching directory containing `include/QNN/HTP/QnnHtpDevice.h`. The host uses the SDK headers to request an adaptive HTP performance level while NPU interpolation is active. Pause, window loss or leaving NPU mode releases the request. Builds without the headers use the device default.
 
@@ -644,6 +644,23 @@ alongside display feedback. A virtual display's advertised rate can differ
 from the Vulkan clock. Missing feedback, pending GPU results at shutdown and
 unavailable clock calibration are counted separately. A GPU completion time
 of zero means unknown. Tracing adds logging overhead.
+
+For a long pan, start with `four_or_more_midpoint` and `four_or_more_followup`.
+Each counts gaps of at least four rounded refresh intervals that also exceed
+the current pair budget. The first is original → generated, the second
+generated → original. Only the first crosses a ticket boundary. Compare
+`four_game_long` against `four_or_more_traced` (both NVN ready times) and
+`four_handoff_grew` against `four_handoff_traced` (also both fill times).
+The thresholds are half a refresh beyond two output periods for the game,
+and half a refresh of additional ready-to-fill time for the handoff.
+
+`pre_limit_wall` and `pre_cpu` run from the previous push to FPS tick entry
+on the same producer. `guest` includes condition waits, sleep and yield.
+`sync` measures blocking NVN sync calls. `pending` includes the job in flight
+at enqueue. Compare the first and last job wait and work times with the
+Vulkan `submit_span` and recorder wait. These intervals overlap. A counter
+ending in `_over_refresh` flags an observation, not a cause. Older traces
+still load and leave the additional CSV fields blank.
 
 ### Runtime checkpoints
 

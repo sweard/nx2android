@@ -3,11 +3,36 @@
 ## Current · MLFI FG2 · SM8850 / HTP v81
 
 - [x] Offer Off, LSFG 2× and MLFI FG2 in both menus. Load saved NPU modes
-  2 and 3 as FG2 and send model ID 1 to BananaNative `966fb4c1`.
+  2 and 3 as FG2 and send model ID 1 to the BananaNative bridge.
 - [x] Package one 192×112 graph, its five shaders, activity detection and
   Edge Snap. Keep serial four-thread dispatch and GPU SR unchanged.
 - [x] Exercise packaging and missing assets, both legacy selections, menu
   layout, idle and wake, crop changes and swapchain rebuilds on the host.
+
+### BananaNative refresh · 2026-12-16
+
+- [x] **P0 · FG2-only stage.** Use the `98e436f7` bridge and activity shader.
+  The new builder only needs the MLFI graph. Retain the six QNN libraries,
+  five MLFI shaders, shared edge pass and dispatch plan. The local stage is
+  outside Git. See [build instructions](DEVELOPMENT_GUIDE.md#x9u-npu-frame-generation-local-prototype).
+- [x] **P0 · Pair validation.** Accept the complete `966fb4c1` pair for
+  existing builds. Reject mismatched bridges and activity shaders, partial
+  legacy exports and stale assets in FG2-only stages. Test both directory
+  layouts and package only the eight FG2 assets.
+- [x] **P1 · Long frames.** Extend the `8e6d2b13` measurements for Phase 5C.
+  Track pre-limiter wall and CPU time, producer waits, queue depth, first
+  and last replay jobs, Vulkan submission span and recorder waits. Analyze
+  gaps of four or more refreshes in both directions with the live budget.
+  Keep the old trace reader compatible, tracing off by default and the
+  existing frame schedule. No new image copy, queue submission or wait.
+- [x] Build both Android host variants and check the eight release log
+  formats against the offline reader. Exercise older logs, missing fields,
+  overlapping timings and low target rates with synthetic timestamps.
+  On macOS, 996 of 999 host tests passed. Three require Linux process
+  maps or CPU affinity. The new bridge has no device results here yet.
+- [ ] Validate the new pair on hardware. Compare direction reversals
+  (250–350 ms later) against longer holds and vary the sampling offset.
+  Check the same scene without logging before drawing performance conclusions.
 
 ### P0 · FG2 scheduling and diagnostics · 2026-12-16
 
@@ -33,8 +58,15 @@
   the offline reader. Across the macOS suite and targeted reruns, 995 of
   998 host tests passed. Three require Linux process maps or CPU affinity.
   GPU timestamps and display feedback used simulated data.
-- [ ] Check the FG2 release on X9 Ultra after device testing resumes. Include
-  true cuts, fast pans, still scenes, wake and resizing on the virtual display.
+- [x] Quick **previous build** check on X9 Ultra PMA110, Android 17,
+  Turnip `c5ef4bdfab`, Digimon 1.2.2 release `2ae49712`, FG2 at a 60 FPS
+  target, docked, SR off. On the 1080p virtual display (60 Hz advertised,
+  120.54 Hz measured), a 24 s subway camera pan gave 22.025 original and
+  44.425 total displayed FPS across four complete 5 s windows, nine late
+  presents and 3.67 ms mean inference across three 120-frame reports.
+  USB power, no power comparison or per-frame trace.
+- [ ] Check true cuts, fast pans, still scenes, wake and resizing on the
+  virtual display with the FG2-only release.
 - [ ] Compare the release APK with [the previous release runs](#x9-ultra--digimon-story-time-stranger--2026-12-16)
   on the same virtual display. Measure the parked view separately from the
   46-second camera pan. Report original and displayed FPS, late presents,
@@ -56,16 +88,18 @@ plan B. These errors measure reconstruction from alternating original frames
 (15 → 30 FPS). On the rewind timeline FG2 edge error was 14.22 versus 14.16
 for Quality. The revised pre-inference cut pass cleared all 24 earlier MLFI
 failures. The results support evaluating moving edges in Digimon, where
-neither sustained FPS nor power has been measured for FG2.
+sustained A/B and battery measurements remain open.
 
 BananaNative's Phase 5 **device** results for Fire Emblem report a drop
 in long original → generated intervals from 11.12% to 2.19% on the 120 Hz
 layer with the midpoint allowance. Original submission-to-display latency
 rose from 44.35 to 47.39 ms at p50 and from 49.76 to 53.78 ms at p99.
 The virtual display advertised 60 Hz. Its actual 120 Hz clock, plan B and
-stable 30 → 60 FPS input matter when interpreting those results. Our local
-Phase 5B tracing adapts the upstream work in progress to this host's replay
-and presentation queues. Digimon FG2 device measurements remain pending.
+stable 30 → 60 FPS input matter when interpreting those results. In Phase 5B, all eleven original → generated
+gaps of at least four refreshes showed longer handoffs. The direct SR
+fence and later reporting together gave 39.672 FPS untraced 1% low versus
+40.182 in the control. Keep the present path unchanged while measuring
+game and replay work separately. This project uses GPU SR.
 
 ## Historical · Phase 1 · RIFE · SM8850 / HTP v81
 

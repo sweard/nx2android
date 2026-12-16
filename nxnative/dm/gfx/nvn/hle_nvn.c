@@ -895,11 +895,26 @@ NVN(nvnQueueWaitSync, NVNboolean, NVNqueue *q, const NVNsync *s) { (void)q; stat
 // ZCull data: the host does no ZCull, so there is nothing to save / restore
 NVN(nvnCommandBufferRestoreZCullData, void, NVNcommandBuffer *c, NVNbufferAddress a, size_t n) { (void)c; (void)a; (void)n; }
 NVN(nvnCommandBufferSaveZCullData, void, NVNcommandBuffer *c, NVNbufferAddress a, size_t n) { (void)c; (void)a; (void)n; }
+#ifdef DM_ANDROID
+// Keep timing on the producer, outside the jobs copied through the queue.
+static _Thread_local struct {
+    uint64_t previous, cpu, entry_cpu, guest, sync;
+    unsigned pending;
+} fg_game;
+#endif
 NVN(nvnSyncWait, NVNsyncWaitResult, const NVNsync *s, uint64_t timeout) {
     const sync_t *o = (const sync_t *)s;
     // Under asynchronous replay a sync is fenced while the replay thread records the command buffer the game just submitted, so an immediate
     // TIMEOUT for the not-yet-fenced object made Final Fantasy Resonance abort through nn::diag at start-up: wait for the queued jobs first.
-    if (!o->fenced && nvn_async()) nvn_jobs_wait_queued(timeout);
+    if (!o->fenced && nvn_async()) {
+#ifdef DM_ANDROID
+        uint64_t start = fg_game.previous && timeout ? now_ns() : 0;
+#endif
+        nvn_jobs_wait_queued(timeout);
+#ifdef DM_ANDROID
+        if (start) fg_game.sync += now_ns() - start;
+#endif
+    }
     if (!o->fenced) {
         // KTGL (ROTK XIV) parks its queue waiting on a sync nobody fences (issue #756): a profile may count a never-fenced
         // sync as already signaled instead of timing out (the treatment PR #436 documented for KTGL, kept out of the global build)
@@ -911,6 +926,9 @@ NVN(nvnSyncWait, NVNsyncWaitResult, const NVNsync *s, uint64_t timeout) {
     }
     if (nvn_fence_wait(o->fence, 0)) { SEQ("syncwait %p kind %u already", (void *)s, o->fenced); return NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED; }
     uint64_t t0 = now_ns(); int r = nvn_fence_wait(o->fence, timeout);
+#ifdef DM_ANDROID
+    if (fg_game.previous && timeout) fg_game.sync += now_ns() - t0;
+#endif
     SEQ("syncwait %p kind %u timeout %llu waited %.2f ms -> %d", (void *)s, o->fenced, (unsigned long long)timeout, (now_ns() - t0) / 1e6, r);
     return r ? NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED : NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED;
 }
@@ -1529,32 +1547,55 @@ static int nvn_fg_trace(void) {
     return enabled;
 }
 static void fg_source(uint64_t job, uint64_t game, uint64_t entry, uint64_t capped, uint64_t ready, uint64_t pushed, uint64_t pq_wait) {
-    static _Thread_local uint64_t prev_cpu;
     uint64_t cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
-    LOG("fgtrace source job=%llu game=%llu entry=%llu capped=%llu ready=%llu pushed=%llu cpu=%llu pq_wait=%llu",
+    LOG("fgtrace source job=%llu game=%llu entry=%llu capped=%llu ready=%llu pushed=%llu cpu=%llu pq_wait=%llu "
+        "previous=%llu pre_cpu=%llu guest=%llu sync=%llu pending=%u",
         (unsigned long long)job, (unsigned long long)game, (unsigned long long)entry, (unsigned long long)capped,
-        (unsigned long long)ready, (unsigned long long)pushed, (unsigned long long)(prev_cpu ? cpu - prev_cpu : 0), (unsigned long long)pq_wait);
-    prev_cpu = cpu;
+        (unsigned long long)ready, (unsigned long long)pushed, (unsigned long long)(fg_game.cpu ? cpu - fg_game.cpu : 0),
+        (unsigned long long)pq_wait, (unsigned long long)fg_game.previous,
+        (unsigned long long)(fg_game.cpu ? fg_game.entry_cpu - fg_game.cpu : 0),
+        (unsigned long long)fg_game.guest, (unsigned long long)fg_game.sync, fg_game.pending);
+    fg_game.cpu = cpu;
+    fg_game.previous = pushed;
+    fg_game.sync = 0;
+    dm_fg_guest_wait(1);
 }
 #endif
 static void *replay_main(void *arg) {
     (void)arg; pthread_setname_np("nvn replay"); dm_perf_replay_thread();   // Darwin's form (one argument); dm/android/compat/include/darwin_compat.h maps it to the caller for the Android build
     uint64_t fs_racc = 0;
+#ifdef DM_ANDROID
+    const int trace = nvn_fg_trace();
+    uint64_t first_q = 0, first_start = 0, first_end = 0, prev_cpu = 0;
+    unsigned jobs = 0;
+#endif
     for (;;) {
         pthread_mutex_lock(&g_job_mu); while (!g_njob) pthread_cond_wait(&g_job_cv, &g_job_mu);
         nvn_job j = g_jobs[0]; pthread_mutex_unlock(&g_job_mu);
         if (j.kind == JOB_SUBMIT) { uint64_t ts = now_ns(); __atomic_store_n(&g_replaying, g_job_done + 1, __ATOMIC_RELAXED); submit_now(j.q, j.n, (const NVNcommandHandle *)j.h); __atomic_store_n(&g_replaying, 0, __ATOMIC_RELAXED);
             static nvn_job prev; if (prev.h) { for (int i = 0; i < prev.n; i++) free((void *)(uintptr_t)prev.h[i]); free(prev.h); }   // the copies (rec_copy) go one submission later
-            prev = j; uint64_t te = now_ns(); fs_racc += te - ts; g_tl_enq = j.t_enq; g_tl_start = ts; g_tl_end = te; }
+            prev = j; uint64_t te = now_ns(); fs_racc += te - ts; g_tl_enq = j.t_enq; g_tl_start = ts; g_tl_end = te;
+#ifdef DM_ANDROID
+            if (trace) {
+                if (!jobs) { first_q = j.t_enq; first_start = ts; first_end = te; }
+                jobs++;
+            }
+#endif
+        }
         else { dm_perf_replay_thread();   // (again while its cores were refused: perf_android.c)
             gfx_enter(); uint64_t t0 = now_ns(); uint64_t tk = mtl_present(j.tex, j.period, j.crop); __atomic_store_n(j.ticket, tk, __ATOMIC_RELEASE); gfx_leave(); uint64_t dt = now_ns() - t0; atomic_fetch_add(&g_nvn_ns, dt); atomic_store(&g_fs_replay_ns, fs_racc + dt);
 #ifdef DM_ANDROID
-            if (nvn_fg_trace()) {
-                static uint64_t prev_cpu;
+            if (trace) {
                 uint64_t cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
-                LOG("fgtrace replay job=%llu game=%llu queued=%llu taken=%llu work=%llu replaycpu=%llu",
+                LOG("fgtrace replay job=%llu game=%llu queued=%llu taken=%llu work=%llu replaycpu=%llu "
+                    "jobs=%u first_q=%llu first_start=%llu first_end=%llu last_q=%llu last_start=%llu last_end=%llu",
                     (unsigned long long)(g_job_done + 1), (unsigned long long)tk, (unsigned long long)j.t_enq,
-                    (unsigned long long)t0, (unsigned long long)fs_racc, (unsigned long long)(prev_cpu ? cpu - prev_cpu : 0));
+                    (unsigned long long)t0, (unsigned long long)fs_racc, (unsigned long long)(prev_cpu ? cpu - prev_cpu : 0),
+                    jobs, (unsigned long long)first_q, (unsigned long long)first_start, (unsigned long long)first_end,
+                    (unsigned long long)(jobs ? g_tl_enq : 0), (unsigned long long)(jobs ? g_tl_start : 0),
+                    (unsigned long long)(jobs ? g_tl_end : 0));
+                jobs = 0;
+                first_q = first_start = first_end = 0;
                 prev_cpu = cpu;
             }
 #endif
@@ -1572,6 +1613,9 @@ static uint64_t job_push(nvn_job j) {   // → the job's number
     static pthread_once_t once = PTHREAD_ONCE_INIT; void replay_start(void); pthread_once(&once, replay_start);
     pthread_mutex_lock(&g_job_mu);
     if (g_njob == g_capjob) { g_capjob = g_capjob ? 2 * g_capjob : 64; g_jobs = realloc(g_jobs, sizeof *g_jobs * (size_t)g_capjob); }
+#ifdef DM_ANDROID
+    if (j.kind == JOB_PRESENT && nvn_fg_trace()) fg_game.pending = g_njob;
+#endif
     j.t_enq = now_ns(); g_jobs[g_njob++] = j; uint64_t id = ++g_job_enq;
     pthread_cond_signal(&g_job_cv); pthread_mutex_unlock(&g_job_mu);
     return id;
@@ -2316,6 +2360,11 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     }
 #ifdef DM_ANDROID
     uint64_t entry = nvn_fg_trace() ? now_ns() : 0, trace_job = 0, trace_game = 0;
+    if (entry) {
+        fg_game.entry_cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+        fg_game.guest = dm_fg_guest_wait(0);
+        fg_game.pending = 0;
+    }
 #endif
     dm_fps_lock_tick();
 #ifdef DM_ANDROID
@@ -2374,7 +2423,10 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     uint64_t pushed = now_ns();
     atomic_fetch_add(&g_nvn_ns, pushed - t0);
 #ifdef DM_ANDROID
-    if (entry && (trace_job || trace_game)) fg_source(trace_job, trace_game, entry, capped, t0, pushed, g_pq_wait_ns);
+    if (entry) {
+        if (trace_job || trace_game) fg_source(trace_job, trace_game, entry, capped, t0, pushed, g_pq_wait_ns);
+        else memset(&fg_game, 0, sizeof fg_game);
+    }
 #endif
     uint64_t f = g_frame, ps, dr; mtl_stats(&ps, &dr);
     if (g_nvn_prof) {   // DM_NVN_PROF (whether the first functions are implemented says nothing about it: Tears of the Kingdom's are not): record phase = time of all implemented functions except submit; submit phase = QueueSubmitCommands

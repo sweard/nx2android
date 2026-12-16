@@ -227,7 +227,7 @@ int vk_dq_async_parts;
 int vk_dq_record_tid;   // published during vk_init, recorder_main never exits
 void vk_dq_before_queue(void) { if (vk_dq_async_parts) drain_at(DQ_SUBMIT); }
 typedef struct { VkQueue q; VkCommandBuffer up, next; } dq_part;
-static struct { uint64_t n, lock, peak, submit; int drop; } parts;
+static struct { uint64_t n, lock, peak, submit, first, last; int drop; } parts;
 void vk_dq_part(VkQueue q, VkCommandBuffer main, VkCommandBuffer upload, VkCommandBuffer next) {
     dq_part *p = rec_begin(OP_PART, main, sizeof *p);
     *p = (dq_part){q, upload, next};
@@ -249,7 +249,12 @@ static void run_part(VkCommandBuffer main, const dq_part *p) {
         // As for a synchronous early submit, no final fence has been issued.
         if (r) die("[vk] recorder vkQueueSubmit (part): %d", r);
         if (vk_perf_detail || V.fg_trace) {
-            parts.n++; parts.lock += t1 - t0; parts.submit += dq_ns() - t1;
+            uint64_t end = dq_ns();
+            if (V.fg_trace) {
+                if (!parts.n) parts.first = t1;
+                parts.last = end;
+            }
+            parts.n++; parts.lock += t1 - t0; parts.submit += end - t1;
             if (t1 - t0 > parts.peak) parts.peak = t1 - t0;
         }
     }
@@ -260,6 +265,8 @@ static void run_part(VkCommandBuffer main, const dq_part *p) {
 int vk_dq_finish_parts(void) {
     int drop = parts.drop;
     if (vk_perf_detail || V.fg_trace) {
+        if (parts.first && (!vk_rperf.first_submit || parts.first < vk_rperf.first_submit)) vk_rperf.first_submit = parts.first;
+        if (parts.last > vk_rperf.last_submit) vk_rperf.last_submit = parts.last;
         vk_rperf.submits += parts.n; vk_rperf.parts += parts.n;
         vk_rperf.lock_ns += parts.lock; vk_rperf.submit_ns += parts.submit;
         if (parts.peak > vk_rperf.lock_max) vk_rperf.lock_max = parts.peak;

@@ -33,6 +33,7 @@ uint64_t vk_dq_cpu_ns(void);   // recorder thread CPU time, 0 if unavailable
 uint64_t vk_dq_wait_ns(void);   // recorder waits on the calling thread only
 typedef struct {
     uint64_t submits, parts, lock_ns, lock_max, submit_ns, drain_ns;
+    uint64_t first_submit, last_submit;   // per traced game ticket, including recorder parts
     uint64_t memo_ns, fills, bindings, cbuffers;
     uint64_t bind_calls, bound_sets, bound_offsets, bind_ns;
     uint64_t read_ns, reads[3], requested, copied;

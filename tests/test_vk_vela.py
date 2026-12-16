@@ -22,7 +22,9 @@ class VelaFrame(unittest.TestCase):
         shaders = ('activity.spv', 'edge_snap480.spv', 'mlfi/pack_mlfi_qrgb.spv', 'mlfi/pack_mlfi_fused.spv',
                    'mlfi/decode_mlfi_s1.spv', 'mlfi/decode_mlfi_s3.spv', 'mlfi/warp_mlfi.spv')
         shader = b'\x03\x02\x23\x07' + bytes(16)
-        digests = {b'graph': 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f',
+        current = shader + bytes(8)
+        digests = {current: 'b132ef57571554e01d598b64636595936409b7798e05b6f19a78ce9461350e86',
+                   b'graph': 'c5ef16bf1719abbc97d68aed1193d1693992a159cc9e95f722e98bd30a1d3b3f',
                    shader: '10e9ed8ea0cf9a3ff8730039a9f50d65f0995a5565dfb481a2f487a7a9e2a90a'}
         for gradle in (False, True):
             with self.subTest(gradle=gradle), tempfile.TemporaryDirectory() as temp:
@@ -41,7 +43,8 @@ class VelaFrame(unittest.TestCase):
                     (fg / extra / 'other.bin').write_bytes(b'not bundled')
                 bridge = libs / 'libbanana_vela.so'
                 binary = b'vela_init\0vela_interpolate_dispatch\0mlfi_fg2_192_s160_3lvl_u8\0activity.spv\0edge_snap480.spv\0'
-                bridge.write_bytes(binary)
+                multi = binary + b'vela_interpolate_rife\0vela_interpolate_model\0vela_interpolate_format\0'
+                bridge.write_bytes(multi)
 
                 def assets():
                     argv = ['mkapk.py', 'host.so', 'unused.apk', '--vela-stage', temp]
@@ -57,7 +60,20 @@ class VelaFrame(unittest.TestCase):
                         assets()
                     self.assertIn(reason, err.getvalue())
 
-                self.assertEqual(assets(), {f'vela/fg/{n}': str(fg / n) for n in (graph, *shaders)})
+                expected = {f'vela/fg/{n}': str(fg / n) for n in (graph, *shaders)}
+                self.assertEqual(assets(), expected)  # earlier multi-model stage, only FG2 packaged
+                (fg / 'activity.spv').write_bytes(current)
+                rejected('does not match')
+                bridge.write_bytes(binary + b'vela_interpolate_model\0')
+                rejected('inconsistent')
+                bridge.write_bytes(binary)
+                rejected('unexpected asset')
+                for extra in ('rife', 'mlfi_fused'):
+                    (fg / extra / 'other.bin').unlink()
+                self.assertEqual(assets(), expected)
+                (fg / 'activity.spv').write_bytes(shader)
+                rejected('does not match')
+                (fg / 'activity.spv').write_bytes(current)
                 for name in (graph, *shaders):
                     path = fg / name
                     contents = path.read_bytes()
@@ -67,7 +83,7 @@ class VelaFrame(unittest.TestCase):
                 for contents in (b'', shader[:4], shader + b'!', bytes(20), shader + bytes(4)):
                     (fg / 'activity.spv').write_bytes(contents)
                     rejected('activity.spv')
-                (fg / 'activity.spv').write_bytes(shader)
+                (fg / 'activity.spv').write_bytes(current)
                 (fg / graph).write_bytes(b'wrong graph')
                 rejected(graph)
                 (fg / graph).write_bytes(b'graph')

@@ -34,7 +34,7 @@ typedef struct {
     uint64_t htp_overlaps;
     int busy;
 } vela_fg_output;
-// BananaNative 966fb4c1 dispatch.h. The bridge writes the entire stats window on each call.
+// BananaNative 966fb4c1 and 98e436f7 share this dispatch ABI and stats layout.
 typedef struct {
     int active;
     unsigned inputs, pairs, generated, busy, cuts, errors, rejected, fg_calls, sr_calls;

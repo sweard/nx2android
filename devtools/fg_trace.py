@@ -19,6 +19,14 @@ FIELDS = {
     'show': 'seq actual earliest margin',
 }
 
+# Accept complete records from both generations. Partial extensions indicate a
+# truncated log line and would otherwise look like zero wait time.
+EXTRA = {
+    'source': 'previous pre_cpu guest sync pending',
+    'replay': 'jobs first_q first_start first_end last_q last_start last_end',
+    'host': 'first_submit last_submit recorder',
+}
+
 
 def read_trace(lines):
     """Async NVN jobs acquire a game ticket on replay. Each image then has its own Vulkan ID."""
@@ -29,7 +37,8 @@ def read_trace(lines):
             continue
         kind, text = match.groups()
         data = {k: int(v) for k, v in re.findall(r'(\w+)=(-?\d+)', text)}
-        if not all(k in data for k in FIELDS[kind].split()):
+        extra = set(EXTRA.get(kind, '').split())
+        if not all(k in data for k in FIELDS[kind].split()) or (extra & data.keys() and not extra <= data.keys()):
             raise ValueError(f'incomplete {kind} on line {number}')
         key = data.get('seq', data.get('game'))
         if kind == 'source' and data['job']:
@@ -103,16 +112,23 @@ def summarize(rows):
                 samples[name].append(r[end] - r[start])
         if not r['gen']:  # once per game ticket, including an idle pair
             for name, start, end in (
+                    ('first_job_wait', 'first_q', 'first_start'), ('last_job_wait', 'last_q', 'last_start'),
+                    ('first_job_work', 'first_start', 'first_end'), ('last_job_work', 'last_start', 'last_end'),
+                    ('job_span', 'first_start', 'last_end'), ('submit_span', 'first_submit', 'last_submit'),
                     ('fps_tick', 'entry', 'capped'), ('after_tick', 'capped', 'ready'),
                     ('enqueue', 'ready', 'pushed'), ('worker_wait', 'queued', 'taken'),
                     ('ready_to_replay', 'ready', 'taken'), ('replay_to_fill', 'taken', 'filled'),
                     ('ready_to_fill', 'ready', 'filled'), ('present_queue_wait', 'queue', 'filled')):
                 if 0 < r.get(start, 0) <= r.get(end, 0):
                     samples[name].append(r[end] - r[start])
-            for name in ('cpu', 'pq_wait', 'work', 'replaycpu', 'perf', 'qlock', 'qcall', 'drain', 'pack', 'fence', 'htp_wait', 'inference'):
+            for name in ('cpu', 'pq_wait', 'work', 'replaycpu', 'perf', 'qlock', 'qcall', 'drain', 'recorder', 'pack', 'fence', 'htp_wait', 'inference'):
                 if name in r and (r[name] or name not in ('cpu', 'replaycpu', 'inference')):
                     samples[name].append(r[name])
             counts['submits'] += r.get('submits', 0)
+            if 'jobs' in r:
+                counts['jobs'] += r['jobs']
+            if 'pending' in r:
+                counts['pending_peak'] = max(counts['pending_peak'], r['pending'])
             counts['idle'] += r.get('idle', 0)
         if shown and r['want']:
             samples['display_minus_request'].append(shown - r['want'])
@@ -125,6 +141,10 @@ def summarize(rows):
             counts['discontinuities'] += 1
             continue
         if not p['gen']:
+            if same_producer(p, r):
+                samples['pre_limit_wall'].append(r['entry'] - r['previous'])
+                for name in ('pre_cpu', 'guest', 'sync'):
+                    samples[name].append(r[name])
             for name in ('entry', 'ready', 'filled'):
                 if 0 < p.get(name, 0) < r.get(name, 0):
                     samples[name + '_interval'].append(r[name] - p[name])
@@ -143,6 +163,11 @@ def summarize(rows):
     return samples, counts
 
 
+def same_producer(a, b):
+    previous = b.get('previous', 0)
+    return previous == a.get('pushed') and 0 < previous <= b['entry']
+
+
 def classify(a, b, gap, counts):
     # Allow the longer half of a fractional pattern (e.g. 1/2 slots on 90 Hz).
     # At 120.57 Hz a nominal 60 FPS pair still has a two-refresh budget.
@@ -150,6 +175,10 @@ def classify(a, b, gap, counts):
     slots = max(1, math.ceil(b['period'] / refresh - .02))
     if gap <= (slots + .5) * refresh:
         return
+    # Round to the nearest refresh only after checking the actual pair budget.
+    four = gap >= 3.5 * refresh
+    if four:
+        counts['four_or_more_followup' if a['gen'] else 'four_or_more_midpoint'] += 1
     if a['gen']:
         counts['long_followup'] += 1
         return
@@ -168,12 +197,27 @@ def classify(a, b, gap, counts):
             counts['gpu_by_request'] += 1
         elif b['done'] - b['deviation'] > want:
             counts['gpu_after_request'] += 1
-    if all(0 < a.get(k, 0) < b.get(k, 0) for k in ('ready', 'filled')):
+    if 0 < a.get('ready', 0) < b.get('ready', 0):
         ready = b['ready'] - a['ready']
-        if ready > 2*b['period'] + refresh/2:
-            counts['game_long'] += 1
-        if b['filled'] - a['filled'] - ready > refresh/2:
-            counts['handoff_grew'] += 1
+        long_game = ready > 2*b['period'] + refresh/2
+        counts['game_long'] += long_game
+        if four:
+            counts['four_or_more_traced'] += 1
+            counts['four_game_long'] += long_game
+            if same_producer(a, b):
+                for key in ('pre_cpu', 'guest', 'sync'):
+                    counts[f'four_{key}_over_refresh'] += b[key] > refresh
+            for key in ('recorder', 'qlock', 'qcall'):
+                if key in b:
+                    counts[f'four_{key}_over_refresh'] += b[key] > refresh
+            if 'taken' in b:
+                counts['four_worker_over_refresh'] += b['taken'] - b['queued'] > refresh
+        if 0 < a.get('filled', 0) < b.get('filled', 0):
+            grew = b['filled'] - a['filled'] - ready > refresh/2
+            counts['handoff_grew'] += grew
+            if four:
+                counts['four_handoff_traced'] += 1
+                counts['four_handoff_grew'] += grew
 
 
 def distribution(values, rates=False):
@@ -198,7 +242,8 @@ def main():
             if args.csv.exists() and args.csv.samefile(args.log):
                 parser.error('select a separate CSV output')
             with args.csv.open('w', newline='', encoding='utf-8') as f:
-                writer = csv.DictWriter(f, list(dict.fromkeys(' '.join(FIELDS.values()).split())))
+                columns = ' '.join([*FIELDS.values(), *EXTRA.values()]).split()
+                writer = csv.DictWriter(f, list(dict.fromkeys(columns)))
                 writer.writeheader()
                 writer.writerows(rows)
         for (swap, hz), batch in groupby(rows, lambda r: (r['swap'], panel(r))):

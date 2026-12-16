@@ -32,7 +32,7 @@ class ReplayQueue(unittest.TestCase):
 #define VK_NO_PROTOTYPES
 extern int vk_secondary;
 static int vk_perf_detail = 1;
-static struct { unsigned long long submits, parts, lock_ns, lock_max, submit_ns; } vk_rperf;
+static struct { unsigned long long submits, parts, lock_ns, lock_max, submit_ns, first_submit, last_submit; } vk_rperf;
 #include <vulkan/vulkan_core.h>
 #include <pthread.h>
 #ifdef __APPLE__
@@ -151,6 +151,7 @@ static void *concurrent_present(void *unused) {
 static int async_test(void) {
     setenv("DM_VK_DQ_PARTS", "1", 1);
     vkBeginCommandBuffer = part_begin; vkEndCommandBuffer = part_end; vkQueueSubmit = part_submit;
+    V.fg_trace = 1;
     vk_dq_init(); assert(vk_dq_async_parts);
     for (int i=0; i<128; i++) {
         order = 0;
@@ -171,6 +172,8 @@ static int async_test(void) {
         assert(order == (drop ? 6 : 9));
     }
     assert(vk_rperf.parts == (mode == 1 ? 0 : 256));
+    assert((vk_rperf.first_submit != 0) == (mode != 1));
+    assert(vk_rperf.last_submit >= vk_rperf.first_submit);
     return 0;
 }
 #include "vk_dq_experiments.c"

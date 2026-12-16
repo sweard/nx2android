@@ -287,6 +287,17 @@ static void wake(thr_t *t, int64_t res) {
     thr_t *self = pthread_getspecific(g_keythr);   // the woken thread is pinned to this core with a higher priority: on Horizon it preempts at once (see dm_yield_to_core_peers)
     if (self && self != t && !t->host_owned && t->prio < self->prio && t->mask == 1ull << (self->core & 63)) self->yield_pending = 1;
 }
+#ifdef DM_ANDROID
+// Only the thread that submitted the last traced present arms its own sampler.
+static _Thread_local int fg_active;
+static _Thread_local uint64_t fg_wait;
+uint64_t dm_fg_guest_wait(int enable) {
+    uint64_t elapsed = fg_wait;
+    fg_wait = 0;
+    fg_active = enable;
+    return elapsed;
+}
+#endif
 // Suspend until woken or timed out (ns<0 infinite, 0 immediate timeout); returns wres or R_TIMEOUT
 static int64_t block(thr_t *t, int kind, int64_t ns) {
     t->wkind = kind; t->woke = 0; t->next = g_wait; g_wait = t; t->wseq = ++g_wseq;
@@ -322,7 +333,13 @@ static int64_t block(thr_t *t, int kind, int64_t ns) {
 #if defined(__ANDROID__) && defined(DM_MANUAL_CHECKPOINT)
         t->checkpoint_stop = CP_KERNEL_WAIT;
 #endif
+#ifdef DM_ANDROID
+        uint64_t wait_start = fg_active ? now_ns() : 0;
+#endif
         int rc = ns > 0 && !det_wait ? pthread_cond_timedwait(&t->cv, &G, &dl) : pthread_cond_wait(&t->cv, &G);
+#ifdef DM_ANDROID
+        if (wait_start) fg_wait += now_ns() - wait_start;
+#endif
 #if defined(__ANDROID__) && defined(DM_MANUAL_CHECKPOINT)
         checkpoint_leave_stop(t);
 #endif
@@ -937,11 +954,17 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x0B: {  // SleepThread(x0 ns); 0/-1/-2 = the various kinds of yield
         int64_t ns = (int64_t)regs[0];
         wait_bt("SleepThread", ns, regs[29]);
+#ifdef DM_ANDROID
+        uint64_t wait_start = fg_active ? now_ns() : 0;
+#endif
         if ((ns > 0 && dm_detclock_enabled()) || ns >= 20000) dm_guest_sleep_ns(ns);
         // Yield (0 / -1 / -2), and sleeps shorter than 20 µs, which sleep_precise would return from at once: Super Mario Galaxy's Hagi polls with SleepThread(100 ns) (main+0x517c),
         // which kept a core at 100% (1.4 billion calls in 200 s); as yields they get the back-off below.
         // Count and time of the main thread's yields are recorded: a render task graph's "wait for everything to finish" is often pure polling + yield; measure how much of a frame it takes
         else thr_yield(pthread_getspecific(g_keythr), regs);
+#ifdef DM_ANDROID
+        if (wait_start) fg_wait += now_ns() - wait_start;
+#endif
         return 1;
     }
     case 0x0C: { thr_t *t = h_get((uint32_t)regs[1], O_THREAD); regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? (uint64_t)t->prio : 0; return 1; }
