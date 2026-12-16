@@ -193,6 +193,8 @@ int main(int argc, char **argv) {
     if (argc == 3) { mode = atoi(argv[2]); return async_test(); }
     vk_dq_init();
     check_spin_budget();
+    const char *batch = getenv("DM_VK_DQ_BATCH");
+    assert(dq_batch == (batch ? (unsigned)atoi(batch) : 8u));
     const char *adaptive = getenv("DM_VK_DQ_ADAPTIVE_SPIN");
     assert(adaptive_spin == (!g_spin && (!adaptive || !strcmp(adaptive, "1"))));
     vk_dq_replay_scope(1,1);
@@ -239,7 +241,7 @@ int main(int argc, char **argv) {
 
     def run_mode(self, env):
         e = dict(os.environ)
-        for key in ('DM_VK_DQ_SPIN', 'DM_VK_DQ_ADAPTIVE_SPIN'): e.pop(key, None)
+        for key in ('DM_VK_DQ_BATCH', 'DM_VK_DQ_SPIN', 'DM_VK_DQ_ADAPTIVE_SPIN'): e.pop(key, None)
         e.update(env)
         r = subprocess.run([str(self.exe), '3000000'], capture_output=True, text=True, timeout=120, env=e)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-4000:])
@@ -265,6 +267,9 @@ int main(int argc, char **argv) {
 
     def test_every_call_made_in_order_sleeping(self):
         self.run_mode({})
+
+    def test_unbatched_publication(self):
+        self.run_mode({'DM_VK_DQ_BATCH': '0'})
 
     def test_unaligned_batch_and_partial_drains(self):
         self.run_mode({'DM_VK_DQ_BATCH': '17', 'DM_VK_DQ_ADAPTIVE_SPIN': '0'})

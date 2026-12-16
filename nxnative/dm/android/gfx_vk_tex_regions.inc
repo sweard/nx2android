@@ -246,7 +246,7 @@ static int wt_upload(VkCommandBuffer cb, vkimg_t *im, const tex_t *t, uint64_t s
     }
     if (b->ncopy > 1) {
         const char *e = getenv("DM_VK_WT_COMPACT");
-        if (e && atoi(e) == 1) wt_compact(b);
+        if (!e || atoi(e) == 1) wt_compact(b);
     }
     size_t total = 0;
     for (unsigned i = 0; i < b->ncopy; i++) total += (b->lengths[i] + 15) & ~(size_t)15;

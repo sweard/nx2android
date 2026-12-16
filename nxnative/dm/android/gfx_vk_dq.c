@@ -553,7 +553,7 @@ void vk_dq_init(void) {   // vk_init, after the device's entry points are loaded
     adaptive_spin = !g_spin && (!adapt || atoi(adapt) == 1);
     if (adaptive_spin) VKLOG("adaptive replay queue spin enabled (3.125-50 us)");
     const char *batch = getenv("DM_VK_DQ_BATCH");
-    int n = batch ? atoi(batch) : 0;
+    int n = batch ? atoi(batch) : 8;
     if (n >= 2 && n <= 64) dq_batch = (unsigned)n;
     const char *parts_env = getenv("DM_VK_DQ_PARTS");
     vk_dq_async_parts = parts_env && atoi(parts_env) && r_vkQueueSubmit && r_vkBeginCommandBuffer && r_vkEndCommandBuffer;

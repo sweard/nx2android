@@ -38,6 +38,22 @@ class SettingsRegistry(unittest.TestCase):
         self.assertEqual(names, sorted(names), 'settings.tsv rows are kept in name order (fewer merge conflicts)')
         self.assertGreater(len(self.reg), 300)
 
+    def test_android_performance_defaults(self):
+        enabled = (
+            'DM_VK_RECYCLE_USED', 'DM_VK_MEMO_RANGES', 'DM_VK_AUTO_SPLIT', 'DM_VK_PRUNE_MRT',
+            'DM_ADPF_ADAPT', 'DM_VK_WARM_RANK', 'DM_VK_SPV_DCE', 'DM_VK_PACK_STATE',
+            'DM_VK_WT_COMPACT', 'DM_HLE_WAIT_BATCH',
+            'DM_VK_DQ_ADAPTIVE_SPIN', 'DM_VK_LETTERBOX_CLEAR', 'DM_VK_SR_ROTATE',
+        )
+        p2 = (
+            'DM_VK_ACCESS_TRACK', 'DM_VK_FINE_BARRIERS', 'DM_VK_SECONDARY', 'DM_VK_SECONDARY_WORKERS',
+            'DM_VK_SECONDARY_AUTO', 'DM_VK_DESCRIPTOR_CAPS', 'DM_VK_DESCRIPTOR_BUFFER', 'DM_VK_BINDLESS',
+        )
+        expected = {'DM_VK_DQ_BATCH': '8', 'DM_VK_COMPUTE_BUDGET_MS': '250', 'DM_VK_COMPUTE_WARM_TOP': '8',
+                    **dict.fromkeys(enabled, '1'), **dict.fromkeys(p2, '0')}
+        for name, value in expected.items():
+            self.assertEqual(self.reg[name].default, value, name)
+
     def test_every_switch_the_core_reads_or_sets_has_a_row(self):
         missing = {}
         for rel, s in self.src.items():

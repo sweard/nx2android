@@ -569,7 +569,7 @@ static vkshader_t *vk_shader_q(uint64_t key, int stage, int quiet) {
     spv_io_locs(w, nw, &s->in_locs, &s->out_locs);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, (size_t)nw * 4, w};
     static int trim = -1;
-    if (trim < 0) { const char *e = getenv("DM_VK_SPV_DCE"); trim = e && atoi(e) == 1; }
+    if (trim < 0) { const char *e = getenv("DM_VK_SPV_DCE"); trim = !e || atoi(e) == 1; }
     uint32_t ntrim = nw, *shorter = trim ? spv_trim_dead(w, nw, &ntrim) : NULL;
     if (shorter) { ci.pCode = shorter; ci.codeSize = (size_t)ntrim * 4; }
     VkResult vr = vkCreateShaderModule(V.dev, &ci, NULL, &s->mod);

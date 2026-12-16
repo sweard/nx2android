@@ -148,7 +148,8 @@ static void run_case(nvn_texdesc desc, unsigned lv, unsigned ly, NVNcopyRegion r
     hash_calls = hash_bytes = 0;
     assert(wt_upload(0, &im, &t, im.pkg_stamp, &uploaded));
     assert(hash_calls && hash_bytes < t.L.size);
-    int count = getenv("DM_VK_WT_COMPACT") ? 1 : 2;
+    const char *compact = getenv("DM_VK_WT_COMPACT");
+    int count = compact && !strcmp(compact, "0") ? 2 : 1;
     assert(vk_wt_bytes_saved == (2-count)*w*h*r.depth);
     vk_wt_bytes_saved = 0;
     assert(uploaded == count * w * h * r.depth && regions == count * r.depth && calls >= count && barriers >= 2);

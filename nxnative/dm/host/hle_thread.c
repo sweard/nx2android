@@ -251,7 +251,7 @@ static int wait_batch_on(void) {
     static int enabled = -1;   // protected by G
     if (enabled < 0) {
         const char *e = getenv("DM_HLE_WAIT_BATCH"), *stats = getenv("DM_LOG_FPS");
-        enabled = e && atoi(e) == 1;
+        enabled = !e || atoi(e) == 1;
         batch_stats = stats && atoi(stats);
     }
     return enabled;

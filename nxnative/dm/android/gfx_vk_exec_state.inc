@@ -61,7 +61,7 @@ static int split_sample(split_window *w, int current, uint64_t replay, uint64_t 
 void vk_split_sample(uint64_t replay, uint64_t gpu) {
     static split_window w;
     static int enabled = -1;
-    if (enabled < 0) { const char *e = getenv("DM_VK_AUTO_SPLIT"); enabled = e && atoi(e) == 1; }
+    if (enabled < 0) { const char *e = getenv("DM_VK_AUTO_SPLIT"); enabled = !e || atoi(e) == 1; }
     if (!enabled) return;
     int prev = __atomic_load_n(&split_direction, __ATOMIC_RELAXED);
     int next = split_sample(&w, prev, replay, gpu);
@@ -264,8 +264,8 @@ static void x_read(void) { cpu_ready_config(); prune_color_config(); { const cha
     g_lrz_touch = (e = getenv("DM_VK_LRZ_TOUCH")) ? atoi(e) : vk_quirk(VQ_LRZ_TOUCH); if (g_lrz_touch == 1) g_lrz_touch = LRZ_ALL;   /* 0 none, 1 all, else LRZ_* bits */ g_fdz = !((e = getenv("DM_VK_FDZ")) && !atoi(e)); g_xfb_on = !((e = getenv("DM_VK_XFB")) && !atoi(e));
     g_psplit = split_limit((e = getenv("DM_VK_PASS_SPLIT")) ? atoi(e) : 0,
                            __atomic_load_n(&split_direction, __ATOMIC_RELAXED));
-    g_partial_mrt = (e = getenv("DM_VK_PRUNE_MRT")) && atoi(e) == 1;
-    g_pack_state = (e = getenv("DM_VK_PACK_STATE")) && atoi(e) == 1;
+    g_partial_mrt = !(e = getenv("DM_VK_PRUNE_MRT")) || atoi(e) == 1;
+    g_pack_state = !(e = getenv("DM_VK_PACK_STATE")) || atoi(e) == 1;
     g_setsplit = (e = getenv("DM_VK_SETSPLIT")) && atoi(e); g_x_inflkeep = (e = getenv("DM_VK_UBD_KEEP")) && atoi(e); g_ubd_heap = !((e = getenv("DM_VK_UBD_HEAP")) && !atoi(e)); g_pool_slots = !((e = getenv("DM_VK_POOL_SLOTS")) && !atoi(e)); g_psplit_depth = (e = getenv("DM_VK_PASS_SPLIT_DEPTH")) && atoi(e);
     g_x_rdkeep = (e = getenv("DM_VK_X_RDKEEP")) && atoi(e); g_vbound = !((e = getenv("DM_VK_VBOUND")) && !atoi(e)); g_x_logfs = (e = getenv("DM_VK_LOG_FS")) ? strtoull(e, NULL, 16) : 0; g_x_nflat = 0; if ((e = getenv("DM_VK_X_FLAT_VS"))) for (char *q = (char *)e; *q && g_x_nflat < 8; ) { char *nx; uint64_t v = strtoull(q, &nx, 16); if (nx == q) break; int m = 7; if (*nx == ':') m = (int)strtol(nx + 1, &nx, 10); g_x_flat_mode[g_x_nflat] = m; g_x_flat[g_x_nflat++] = v; q = *nx ? nx + 1 : nx; } g_samp_snap = !((e = getenv("DM_NVN_SAMP_SNAP")) && !atoi(e)); g_lin_back = !((e = getenv("DM_VK_LIN_BACK")) && !atoi(e)); g_async_pipe = !((e = getenv("DM_VK_ASYNC_PIPE")) && !atoi(e)); g_sync_pipe_ns = (e = getenv("DM_VK_SYNC_PIPE_MS")) && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000000ull : 0; g_sync_pipe_span_ns = (e = getenv("DM_VK_SYNC_PIPE_SPAN_MS")) && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000000ull : 0; g_prof_on = (e = getenv("DM_VK_PROF_SLOW")) && atoi(e); { extern volatile int g_vk_samp_log, g_vk_samp_log_boot; static int first = 1;   // the first read sees the start-up value, which mtl_reg_samp (game threads, no setenv there) may have taken already: not armed twice
       if ((e = getenv("DM_VK_SAMP_LOG")) && atoi(e) > 0) { if (!(first && atoi(e) == g_vk_samp_log_boot)) g_vk_samp_log = atoi(e); setenv("DM_VK_SAMP_LOG", "0", 1); } first = 0; } g_x_nosetmemo = (e = getenv("DM_VK_X_NOSETMEMO")) && atoi(e); g_x_setverify = (e = getenv("DM_VK_X_SETVERIFY")) && atoi(e); g_gs_split = (e = getenv("DM_VK_GS_SPLIT")) && atoi(e); g_gs_split_batch = !((e = getenv("DM_VK_GS_SPLIT_BATCH")) && !atoi(e)); g_cross_bridge = (e = getenv("DM_VK_CROSS_BRIDGE")) && atoi(e);

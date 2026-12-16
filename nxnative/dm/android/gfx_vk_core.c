@@ -1761,7 +1761,7 @@ static void slots_init(void) {
     _Static_assert(NSLOT < NFRING, "a fence must outlive the slot");
     active_slots = slot_depth(getenv("DM_VK_SLOTS"));
     const char *reuse = getenv("DM_VK_RECYCLE_USED");
-    recycle_used = reuse && atoi(reuse) == 1;
+    recycle_used = !reuse || atoi(reuse) == 1;
     if (vk_perf_detail) VKLOG("submission slots=%d recycle_used=%d", active_slots, recycle_used);
     VkSemaphoreTypeCreateInfo ti = {VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, NULL, VK_SEMAPHORE_TYPE_TIMELINE, 0};
     VkSemaphoreCreateInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, &ti};
@@ -2206,7 +2206,7 @@ static ubd_t g_ubd[UBD_MAX]; static int g_nubd; extern int g_ubd_heap; uint64_t 
 static struct { uint64_t gen, lo, hi; } ubd_writes[8];
 static int range_memo = -1;
 static void ubd_note(uint64_t lo, uint64_t n) {
-    if (range_memo < 0) { const char *e = getenv("DM_VK_MEMO_RANGES"); range_memo = e && atoi(e) == 1; }
+    if (range_memo < 0) { const char *e = getenv("DM_VK_MEMO_RANGES"); range_memo = !e || atoi(e) == 1; }
     if (range_memo && n && n <= UINT64_MAX - lo)
         ubd_writes[g_ubd_gen % 8] = (typeof(ubd_writes[0])){g_ubd_gen, lo, lo+n};
 }

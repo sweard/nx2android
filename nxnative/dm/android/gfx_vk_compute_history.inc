@@ -1,4 +1,4 @@
-// A bundle above the normal cap gets no compute prewarm. One such bundle
+// A bundle above the normal cap skips full compute prewarm. One such bundle
 // repeatedly blocked replay for 146-147 ms on a single shader, while warming
 // all 257 delayed graphics prewarm by seconds. Learn only slow first uses.
 // This is a ranking of lookup keys, never executable code or driver data.
@@ -76,8 +76,8 @@ static void ch_init(void) {
     if (!root || !*root || getenv("DM_VK_NOPREWARM")) return;
     char *end;
     const char *ms = getenv("DM_VK_COMPUTE_BUDGET_MS");
-    long budget = ms ? strtol(ms,&end,10) : 0;
-    ch_budget = ms && !*end && budget > 0 && budget <= 5000 ? (uint64_t)budget * 1000000 : 0;
+    long budget = strtol(ms ? ms : "250", &end, 10);
+    ch_budget = !*end && budget > 0 && budget <= 5000 ? (uint64_t)budget * 1000000 : 0;
     if (!e && ch_budget) e = "8";
     if (!e || !*e) return;
     long limit = strtol(e, &end, 10);

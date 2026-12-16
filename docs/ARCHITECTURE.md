@@ -93,7 +93,7 @@ skip identical content by digest; incomplete snapshots and publication failures
 remain retryable. The legacy path cannot provide integrity guarantees absent from
 the old format.
 
-Opt-in compute prewarming keeps a separate ranking of up to 16 slow
+Selective compute prewarming keeps a separate ranking of up to 16 slow
 replay-thread builds under `DM_ROOT/vk_compute_<identity>.bin`. The identity
 covers the title, main build and display version, GPU, Vulkan and driver
 versions, pipeline-cache UUID and driver UUID. The record stores shader keys,
@@ -322,11 +322,11 @@ acquire checks, condition variables, queue ordering and fence ownership are
 unchanged. `DM_VK_DQ_ADAPTIVE_SPIN=0` restores the fixed budget. The legacy
 yield mode takes precedence.
 
-## Android runtime performance experiments
+## Android runtime performance defaults
 
-The [developer controls](DEVELOPMENT_GUIDE.md#runtime-performance-experiments) are opt-in runtime environment entries. They leave title profiles, shader bundles, checkpoint layouts and frame-rate targets unchanged.
+The [P0 and P1 optimizations](DEVELOPMENT_GUIDE.md#runtime-performance-defaults) default on when their prerequisites are met. The Android runtime applies these defaults when the corresponding environment entries are absent. Explicit overrides in `env.txt` take precedence. Title profiles, shader bundles, checkpoint layouts and frame-rate targets stay unchanged.
 
-- Two-stage Vulkan replay can publish commands in batches. Producers still serialize record copies. The completed cursor covers short batches and a monotonic publication cursor lets either producer drain without acquiring the other producer's lock. A split submission and ring pressure force publication. The consumer advances the read cursor only after executing each call.
+- Two-stage Vulkan replay publishes batches of eight commands by default when enabled. Producers still serialize record copies. The completed cursor covers short batches and a monotonic publication cursor lets either producer drain without acquiring the other producer's lock. A split submission and ring pressure force publication. The consumer advances the read cursor only after executing each call.
 - The submission ring has six active slots by default and at most eight, below the fence ring size. Reuse observes the completion thread's release, including query reads and CPU-visible effects. Resetting just the touched command buffers and descriptor pools preserves the fallback after failed recordings.
 - A per-replay history of eight deferred uniform writes can avoid a constant-buffer recheck for disjoint ranges. A missing generation, rollover outside history, changed binding, pool, epoch or unknown range takes the original path. The existing descriptor verification remains available.
 - The presenter derives a split direction from replay and GPU spans. Replay reads this hint atomically and applies the existing depth and command-buffer limits. Mixed colour passes can omit masked load-only targets, retaining slot zero, aliases, clear and resolve targets. A later write, clear or alpha-to-coverage transition restores the pass. Optional state packing combines adjacent vertex binds and emits only changed stencil faces.
@@ -336,7 +336,7 @@ The [developer controls](DEVELOPMENT_GUIDE.md#runtime-performance-experiments) a
 
 ### P2 Vulkan experiments
 
-The [P2 controls](DEVELOPMENT_GUIDE.md#p2-vulkan-experiments) are also disabled by default. They belong to Android replay. They preserve the single graphics queue, guest fences, pool synchronization, profile settings and the shared shader translator.
+The [P2 controls](DEVELOPMENT_GUIDE.md#p2-vulkan-experiments) remain disabled by default. They belong to Android replay. They preserve the single graphics queue, guest fences, pool synchronization, profile settings and the shared shader translator.
 
 - `gfx_vk_access.inc` visits only the available prefix of the recorder ring. It tracks byte ranges of buffer accesses, whole images and possible aliasing within a bounded group of transfers. Only identical, global memory barriers with no transitions can be removed or narrowed. The leading and trailing dependency cover everything outside the group. The image-only pass diagnostics remain observational.
 - `gfx_vk_capture.inc` copies an ordinary render pass into a bounded packet. The producer marks safe cut points and invalidates the bind cache at pass and chunk boundaries. A partial packet is replayed inline before an incompatible operation or a producer drain. The recorder holds the packet until all workers finish. Each lane in `gfx_vk_secondary.inc` owns a command pool per submission slot. The primary executes the finished secondaries in order, or replays the packet inline if any lane fails. The pools are recycled only after the slot fence. No worker sees mutable NVN replay state.

@@ -32,4 +32,5 @@ class WriteTexels(unittest.TestCase):
             env = os.environ.copy()
             env.pop('DM_VK_WT_COMPACT', None)
             subprocess.run([str(exe)], check=True, env=env)
+            subprocess.run([str(exe)], check=True, env=dict(env, DM_VK_WT_COMPACT='0'))
             subprocess.run([str(exe)], check=True, env=dict(env, DM_VK_WT_COMPACT='1'))

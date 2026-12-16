@@ -68,7 +68,7 @@ static int gh_order(const void *a, const void *b) {
 static void gh_init(const char *root, pkey *keys, size_t n) {
     const char *e = getenv("DM_VK_WARM_RANK");
     uint64_t id;
-    if (!e || atoi(e) != 1 || !*root || getenv("DM_VK_NOPREWARM") || !warm_identity(&id)) return;
+    if ((e && atoi(e) != 1) || !*root || getenv("DM_VK_NOPREWARM") || !warm_identity(&id)) return;
     int len = snprintf(gh_path, sizeof gh_path, "%s/vk_graphics_%016llx.bin", root, (unsigned long long)id);
     if (len < 0 || (size_t)len >= sizeof gh_path) return;
     gh_on = 1;

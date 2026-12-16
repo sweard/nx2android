@@ -70,8 +70,10 @@ static VkPipeline compute_build(vkshader_t *s, uint64_t um, uint64_t im) {
 #undef usleep
 static void reload(void) { ch_limit = 0; ch_init(); }
 int main(void) {
-    setenv("DM_VK_WARM_RANK","1",1);
     int keys[]={2,3,5,1,4};
+    setenv("DM_VK_WARM_RANK","0",1);
+    gh_init(getenv("DM_ROOT"),keys,5); assert(!gh_on);
+    unsetenv("DM_VK_WARM_RANK");
     gh_init(getenv("DM_ROOT"),keys,5);
     assert(gh_on && !gh_live.n);
     uint64_t slow = nvn_hm_hash(&keys[3],sizeof(int)), hot = nvn_hm_hash(&keys[2],sizeof(int));
@@ -93,7 +95,10 @@ int main(void) {
     k[0]=5; assert(ch_insert(&r,k,CH_MIN_NS+21));
     assert(r.n == 16 && r.entry[0].key[0] == 5 && r.entry[15].key[0] == 6);
     k[1]=k[2]=1; assert(!ch_insert(&r,k,CH_MIN_NS+22));
-    unsetenv("DM_VK_COMPUTE_WARM_TOP"); reload(); assert(!ch_limit);
+    reload(); assert(ch_limit==8 && ch_budget==250000000);
+    setenv("DM_VK_COMPUTE_WARM_TOP","0",1); reload(); assert(!ch_limit);
+    unsetenv("DM_VK_COMPUTE_WARM_TOP");
+    setenv("DM_VK_COMPUTE_BUDGET_MS","0",1); reload(); assert(!ch_limit && !ch_budget);
     setenv("DM_VK_COMPUTE_WARM_TOP","32",1);
     setenv("DM_VK_NOPREWARM","1",1); reload(); assert(!ch_limit);
     unsetenv("DM_VK_NOPREWARM");

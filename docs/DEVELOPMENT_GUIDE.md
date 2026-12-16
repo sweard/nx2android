@@ -325,15 +325,19 @@ builds in a separate section of the history. Compute pipelines are outside
 PPE4. Check the logged shader count against `DM_VK_COMPUTE_WARM_MAX` before
 attributing a first-use stall to the order of the graphics record.
 
-To test a large bundle, set `DM_VK_COMPUTE_WARM_TOP=8` at startup. First
-exercise the target scene to record successful synchronous builds over 20 ms.
-On subsequent starts above the normal bundle cap, the existing low-priority
-worker attempts up to that many expensive variants (maximum 16). It waits
-for graphics prewarming and queued or active asynchronous draws before each
-attempt and stops starting work after 60 seconds. A small bundle keeps its
-existing full prewarm. TOP defaults to 0, disabling history and selection.
-A zero MAX or `DM_VK_NOPREWARM` disables both compute prewarm paths. Compare
-TOP 0 and 8 using the same graphics record, compute history, save and driver.
+Compute prewarming defaults to a 250 ms soft budget across bundle sizes.
+First exercise the target scene to record successful synchronous builds over
+20 ms. On later starts the low-priority worker attempts up to 8 expensive
+variants by default (`DM_VK_COMPUTE_WARM_TOP`, maximum 16). It waits for
+graphics prewarming and queued or active asynchronous draws before each
+attempt and stops starting work after 60 seconds.
+
+`DM_VK_COMPUTE_WARM_TOP=0` disables history and selection.
+`DM_VK_COMPUTE_BUDGET_MS=0` restores full prewarming for bundles within the
+normal cap. Above that cap, a zero budget requires an explicit positive TOP
+to select historical keys. A zero `DM_VK_COMPUTE_WARM_MAX` or the presence
+of `DM_VK_NOPREWARM` disables both compute prewarm paths. Compare TOP 0
+and 8 using the same graphics record, compute history, save and driver.
 Check prewarm duration, loading skips, first-use stalls and memory separately.
 
 `DM_VK_DQ_PARTS=1` is an experimental startup option requiring
@@ -442,13 +446,13 @@ The `sync-scan`, `sync-protect`, `sync-upload` and `sync-baseline` phases report
 
 Eligible transfer-only completion also reuses NVN CPU_UNCACHED baselines. Native cases cover coherent and simulated non-coherent memory, empty/disjoint writes, independent CPU changes, incremental and clean snapshot volume, and fallback-to-eligible transitions. The old exclusion fails these tests. This does not change CPU_UNCACHED merge coverage for uncertain submissions; their baselines are reused too (no full snapshot of the pool at the next sync).
 
-## Runtime performance experiments
+## Runtime performance defaults
 
-These twelve experiments default off. For a normal Android port, put **one** setting from the table in the data pack's `env.txt` and restart the game. Remove it and restart to restore the original path. Use the same APK and game data on both sides. No profile, rendering resolution, game clock or interpolation changes are required.
+The twelve P0 and P1 optimizations are enabled by default in the Android runtime, including when an existing data pack omits these settings. To disable an optimization, set its value to `0` in the data pack's `env.txt` and restart the game. Remove the override and restart to restore the default. Existing explicit values take precedence. For an A/B comparison change one setting at a time and use the same APK and game data on both sides.
 
-| Priority | Example setting | Behavior and limits |
+| Priority | Default setting | Behavior and limits |
 | --- | --- | --- |
-| P0-1 | `DM_VK_DQ_BATCH=8` | With multithread replay enabled, publish groups of 2–64 recorded commands. Drains include partially filled groups. Check the publication count and waits by call site. |
+| P0-1 | `DM_VK_DQ_BATCH=8` | Publish groups of 2–64 recorded commands when the separate `DM_VK_MT_REPLAY=1` option is active. Drains include partially filled groups. Check the publication count and waits by call site. |
 | P0-2 | `DM_VK_RECYCLE_USED=1` | Recycle completed slots without blocking and reset only touched pools and command buffers. Independently test `DM_VK_SLOTS=7` or `8` against the usual 6. Measure slot waits, input latency and memory separately. |
 | P0-3 | `DM_VK_MEMO_RANGES=1` | Keep a stage's cached constant buffers across disjoint deferred writes. Check disjoint hits and run `DM_VK_X_SETVERIFY=1` in a separate correctness run. |
 | P0-4 | `DM_VK_AUTO_SPLIT=1` | Two consecutive 24-frame windows with a 25% cost difference change the draw threshold. Replay-heavy frames halve a large threshold or start at 128 if unset. GPU-heavy frames double an existing threshold. Missing timings or a 100 ms spike restore the baseline. The existing depth gate still applies. |

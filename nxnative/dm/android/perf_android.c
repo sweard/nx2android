@@ -592,7 +592,7 @@ void dm_perf_frame(double period) {
     // and the work then never shows the room to step back up (NEO stayed at 30 fps with frames of 31 to 48 ms)
     if (g_game_period && (int64_t)g_game_period < p) p = (int64_t)g_game_period;
     static int checked_hints;
-    if (!checked_hints) { const char *e = getenv("DM_ADPF_ADAPT"); adaptive_hints = e && atoi(e) == 1; checked_hints = 1; }
+    if (!checked_hints) { const char *e = getenv("DM_ADPF_ADAPT"); adaptive_hints = !e || atoi(e) == 1; checked_hints = 1; }
     hint_init(p);
     { static unsigned n; if (++n % 60 == 0) gpu_turbo(); }
     if (g_work_start) {   // (a longer span: the game was held, by the pause menu or the background)

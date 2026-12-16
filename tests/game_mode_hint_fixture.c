@@ -44,6 +44,7 @@ int main(void) {
         uint64_t period = dm_present_period_adapt(16666667);
         assert(period == (PROFILE_CEILING == 30 ? 33333333 : 16666667));
         g_pq = PROFILE_CEILING == 30 ? 25000000 : 0;
+        expected_report = 33333333 - g_pq;
         now = g_prev_present + 33333333;
         g_work_start = g_prev_present + g_pq;
         dm_perf_frame((double)period / 1e9);
@@ -52,11 +53,12 @@ int main(void) {
     assert(reports == 60);
     // A cap's present-thread wait is pacing. Real uncapped work must still signal load.
     assert(PROFILE_CEILING == 30 ? increases == 0 : increases > 0);
-    adaptive_hints = 1;
-    expected_report = 33333333 - g_pq;
+    assert(adaptive_hints);
+    adaptive_hints = 0;
+    expected_report = 33333333;
     now = g_prev_present + 33333333;
     g_work_start = g_prev_present + g_pq;
     dm_perf_frame(PROFILE_CEILING == 30 ? 0.033333333 : 0.016666667);
-    assert(reports == 61 && observed_work == expected_report);
+    assert(reports == 61 && observed_work == 33333333 - g_pq);
     return 0;
 }

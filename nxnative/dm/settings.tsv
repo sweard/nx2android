@@ -7,7 +7,7 @@
 DM_ADAPTIVE_FPS	bool	1	profile	start	perf_android.c	the adaptive frame-rate governor (perf_android.c); 0 = off, the game runs at its own rate
 DM_ADAPT_OPMODE_RESET	bool	0	profile	start	perf_android.c	an operation mode change (handheld / docked) starts the governor again from the top step, as at launch
 DM_ADAPT_UP_PCT	int	90	profile	?	perf_android.c	the governor steps up a rate when frames fit in this percent of the faster rate's budget (1..99)
-DM_ADPF_ADAPT	bool	0	debug	start	perf_android.c	discount deliberate pacing in work reports and target overload hints to the busy unit
+DM_ADPF_ADAPT	bool	1	debug	start	perf_android.c	discount deliberate pacing in work reports and target overload hints to the busy unit
 DM_ADPF_BUSY	float	15	debug	start	perf_android.c	the share of a core (percent) that puts a thread in the ADPF session at the scan every 300 frames
 DM_ALIAS_WINDOWS	bool		debug	?	hle_svc.c	
 DM_AOC_DIR	str		porter	?	hle_fs.c hle_misc.c	the folder of the add-on content (DLC) the porter installed
@@ -68,7 +68,7 @@ DM_GL_ZERO_TEX	bool	0	profile	start	gl_android.c	a 2D texture made with no data 
 DM_GPU_TURBO	str		profile	live	perf_android.c	"auto" or 1: ask the GPU for its high clocks while the game is GPU-bound; "need": only while the game is held below its target; unset or 0 = no
 DM_GUEST_SPAWN_TEST	int		debug	?	hle_guestthread.c	
 DM_HLECOUNT	str		debug	start	hle_count.c	count every HLE call and write a TSV (category, name, count) at exit; the `ctl.txt` line `hlecount <file>` writes the counts so far, so two dumps around one action show the calls it made
-DM_HLE_WAIT_BATCH	bool	0	debug	start	hle_thread.c	collect the first 16 priority-ordered waiters per address or condition signal while holding the scheduler lock
+DM_HLE_WAIT_BATCH	bool	1	debug	start	hle_thread.c	collect the first 16 priority-ordered waiters per address or condition signal while holding the scheduler lock
 DM_IMMERSIVE	bool	1	debug	start	front_android.c	0 = the system bars stay as before (AWINDOW_FLAG_FULLSCREEN hides the status bar only); default hides both, immersive-sticky (an edge swipe shows them until they slide away)
 DM_IMPORTS	str		debug	?	main.c	
 DM_INPUT_LAT	bool	0	debug	live	front_android.c	logs per 240 controller events (keys and motion apart) the time from each event's kernel time stamp to the input thread (`[perf] input delivery`): batched motion events show up to a vsync
@@ -290,7 +290,7 @@ DM_UNBUFFERED	bool	1	debug	start	front_android.c	0 = motion events (sticks, the 
 DM_VK_ACCESS_TRACK	bool	0	debug	start	gfx_vk_dq.c	track transfer dependencies with multithread replay and enable render pass image diagnostics
 DM_VK_ALPHA_TEST	bool	0	profile	start	gfx_vk_exec_draws.inc	1 = apply NVN's alpha test (SetAlphaTest / SetAlphaRef): fragments whose colour-0 alpha fails the comparison are discarded
 DM_VK_ASYNC_PIPE	bool	1	profile	live	gfx_vk_exec.c	0 = new pipelines are built on the replay thread, not in the background
-DM_VK_AUTO_SPLIT	bool	0	debug	start	gfx_vk_exec_state.inc	adapt the long-pass split threshold after two consistent timing windows
+DM_VK_AUTO_SPLIT	bool	1	debug	start	gfx_vk_exec_state.inc	adapt the long-pass split threshold after two consistent timing windows
 DM_VK_BARRIER_STATS	bool	0	debug	live	gfx_vk_exec_state.inc	count potential independent pairs of adjacent render passes and exclusions. Diagnostic only, keeps all barriers. Use DM_LOG_FPS for 600-present totals
 DM_VK_BC_DRAW	int	0	profile	start	gfx_vk_tex.c	a BC texture the game draws blocks into through an uncompressed view (one texel a block, as a GPU encoder writes) gets a stand-in image in that view's format, sized in blocks, that its passes draw into: 0 = off (draws go into the image itself), 1 = 3D textures only, 2 = every BC texture. Blocks go back into the image after each pass; on a device without BC textures (PowerVR) BC1-BC5 are decoded into its CPU-decoded image on the GPU (shaders/bcdec.comp), with the stand-in seeded once from guest memory, so a GPU copy into the image (at any time) or a CPU upload after its first pass is undone where a pass leaves blocks uncovered. BC6H and BC7 there keep the direct path. Breath of the Wild's teleport noise needs it
 DM_VK_BINDLESS	bool	0	debug	start	gfx_vk_descriptor_device.inc	reuse shader-indexed image and sampler arrays and use a slot-local 64-pair table for drawn texture blits
@@ -299,10 +299,10 @@ DM_VK_BLIT_DRAW	bool		debug	live	gfx_vk_exec_copies.inc	0: a texture blit betwee
 DM_VK_C2_FAST	bool	1	debug	live	gfx_vk_exec.c	c2 driver segments found by the hash of their slots instead of built and hashed for every draw whose bindings changed (drv_shared; docs/ARCHITECTURE.md, Descriptor cache hashing); 0 = built every time (A/B)
 DM_VK_CAPTURE	str		debug,ios	?	hle_vk.m	
 DM_VK_CB_DRAWS	int	128	profile	live	gfx_vk_exec.c	split the frame into command buffers every N draws (128), only before passes with a new depth image; `0` = never
-DM_VK_COMPUTE_BUDGET_MS	int	0	debug	start	gfx_vk_compute_history.inc	1-5000 ms soft budget for selective slow compute prewarm across bundle sizes
+DM_VK_COMPUTE_BUDGET_MS	int	250	debug	start	gfx_vk_compute_history.inc	1-5000 ms soft budget for selective slow compute prewarm across bundle sizes
 DM_VK_COMPUTE_CRASH_SKIP	bool		debug	start	gfx_vk_exec.c	`0`: the list of compute shaders whose pipeline compile crashed the driver in an earlier run (DM_ROOT/vk_compute_crashed.txt, written by the crash handler; GitHub issue #64) is not read, so each is compiled again; default: a listed shader is not made ahead and its dispatches are left out
 DM_VK_COMPUTE_WARM_MAX	int	256	profile	start	gfx_vk_exec.c	the most compute shaders a bundle may have for their pipelines (without integer-texel variants) to be made ahead on a background thread at the first submission; larger bundles skip full prewarm (Monster Hunter Rise's 4096 held ~550 MB more and ran a Retroid Pocket 5 out of GPU memory)
-DM_VK_COMPUTE_WARM_TOP	int	0	profile	start	gfx_vk_compute_history.inc	learn slow (>20 ms) compute pipeline keys across starts, prewarm up to this many (max 16) on bundles above a positive DM_VK_COMPUTE_WARM_MAX. 0 disables both recording and selective prewarm
+DM_VK_COMPUTE_WARM_TOP	int	8	profile	start	gfx_vk_compute_history.inc	learn slow (>20 ms) compute keys and prewarm up to this many (max 16). Defaults to 8 with a budget, otherwise 0. Explicit 0 disables recording and selection
 DM_VK_CPU_READY	bool		debug	?	gfx_vk_exec.c	
 DM_VK_CROSS_BRIDGE	bool	0	profile	live	gfx_vk_exec.c	1 = bridge cross-chunk vertex, index and indirect buffers across pool chunks (gfx_vk_core.c vk_cross_buf); 0 = off
 DM_VK_CRUMBS	bool		debug	start	gfx_vk_exec.c	for a device lost (GPU hang): each pass end and dispatch writes its number into host-visible memory after a full barrier; when the device is lost the log names the last work the GPU finished and the passes after it, with their shaders. Slows the GPU
@@ -314,7 +314,7 @@ DM_VK_DESCRIPTOR_BUFFER	bool	0	debug	start	gfx_vk_descriptor_device.inc	use desc
 DM_VK_DESCRIPTOR_CAPS	bool	0	debug	start	gfx_vk_descriptor_device.inc	log descriptor indexing and descriptor buffer capabilities without enabling either path
 DM_VK_DISPLAY_STORAGE	bool	0	profile	start	gfx_vk_tex.c	1 = a display texture may also be bound as a storage image without the NVN IMAGE flag (gfx_vk_tex.c)
 DM_VK_DQ_ADAPTIVE_SPIN	bool	1	debug	start	gfx_vk_dq.c	shorten recorder and drain spins after repeated long waits with DM_VK_MT_REPLAY=1. DM_VK_DQ_SPIN takes precedence.
-DM_VK_DQ_BATCH	int	0	debug	start	gfx_vk_dq.c	batch 2-64 Vulkan commands per recorder publication with multithread replay
+DM_VK_DQ_BATCH	int	8	debug	start	gfx_vk_dq.c	batch 2-64 Vulkan commands per recorder publication with multithread replay
 DM_VK_DQ_PARTS	bool	0	debug	start	gfx_vk_dq.c	experimental recorder-thread early submits with DM_VK_MT_REPLAY=1 and preallocated buffers. Final submit stays synchronous.
 DM_VK_DQ_SPIN	bool		debug	start	gfx_vk_dq.c	the two-stage replay's threads wait for each other in sched_yield loops, as before they spun briefly and then slept (A/B)
 DM_VK_DRIVER	str		porter	start	gfx_vk_core.c	the Vulkan driver library in the APK (porter --vulkan-driver, e.g. Turnip)
@@ -342,7 +342,7 @@ DM_VK_LRZ_TOUCH	bool		profile	live	gfx_vk_exec.c	drop the LRZ touches: the one-t
 DM_VK_MDI	int	1	profile	start	gfx_vk_exec.c	indirect multi-draws with a GPU count (nvnCommandBufferMultiDrawElementsIndirectCount): 1 = only the records below the count the game's GPU culling wrote are drawn (one vkCmdDraw*IndirectCount); 0 = every record is drawn, whatever the count (an A/B for missing GPU-culled geometry: Monster Hunter Rise's village ground is filled, but stale records put stray polygons over its fields); 2 / 3 = A/B, the count honoured only in copied pools / only outside them
 DM_VK_MDI_LOG	int		debug	start	gfx_vk_exec.c	two frames from that present: each multi-draw's count (GPU copy, CPU), its records below and past it, the dispatches, copies and clears
 DM_VK_MEMLOG	int		debug	start	gfx_vk_core.c	every s seconds a `[mem]` line: the process's memory (anonymous, file, shared, swapped), the system's (available, free, swap, pressure) and the pools (zero-copy, of it backed when first used, not used yet, copied, used). Sampling from outside stalls under memory pressure; this does not
-DM_VK_MEMO_RANGES	bool	0	debug	start	gfx_vk_core.c	reuse constant buffer memo entries across disjoint deferred uniform writes
+DM_VK_MEMO_RANGES	bool	1	debug	start	gfx_vk_core.c	reuse constant buffer memo entries across disjoint deferred uniform writes
 DM_VK_MEM_DIAG	bool		debug	start	gfx_vk_core.c	enabled storage-image features (extended formats, formatless reads/writes), each copied buffer's size, allowed memory-type mask, selected type/cache flags and compatible host-visible cached candidate (-1 if none; diagnostic only), and zero-copy failures once per stage, with the API return or errno; 
 DM_VK_MIP_MAX	int		debug	start	gfx_vk_tex.c	caps every sampler's `maxLod` at that level (0: always the base level; a sampler that already stops lower keeps its own, and `minLod` is lowered to it too): tells whether a flat material is the mip choice or the texture / UVs
 DM_VK_MT_REPLAY	bool	0	profile	start	gfx_vk_dq.c	two-stage replay: the vkCmd* calls (40 of them) are copied into a 32 MB ring and a "vk record" thread makes the real calls in order; the calls that end, submit or present a command buffer (and pool resets, waits) wait for the ring to empty first; a call with a pNext the copy does not know runs direc
@@ -357,7 +357,7 @@ DM_VK_ORDER_KEEP	int		debug	?	gfx_vk_exec.c
 DM_VK_PACE	bool		debug	live	gfx_vk_present.c	present without desired times (`VK_GOOGLE_display_timing`): frames go out at the first vsync after they are latched, as before. On, each frame is timed at the last one's plus the game's period on the display's vsync grid; the log's `[perf] display timing` line counts resyncs (a longer frame where th
 DM_VK_PACE_LOG	bool		debug	live	gfx_vk_present.c	logs the display pacing every 600 frames (`pace log:` the measured lead from a present call to the frame's earliest possible present, the driver's present margin) and each resync with its predicted shortfall
 DM_VK_PACE_PULL	bool	1	debug	live	gfx_vk_present.c	0 = the display cadence only ever moves later, as before; default moves it a vsync earlier (or, with a frame every vsync, leaves one frame out) when a window of frames all had 1.5 vsyncs more lead than they need, so a hitch's lead does not stay (`[perf] display timing` counts both)
-DM_VK_PACK_STATE	bool	0	debug	live	gfx_vk_exec_state.inc	combine stencil faces and adjacent changed vertex bindings
+DM_VK_PACK_STATE	bool	1	debug	live	gfx_vk_exec_state.inc	combine stencil faces and adjacent changed vertex bindings
 DM_VK_PART_TIMES	bool	0	debug	start	gfx_vk_part_times.inc	log completed frames with per-submission main command buffer spans, coverage, gaps and longest part. DM_LOG_FPS adds CPU waits. Intrusive, does not drive pacing
 DM_VK_PASSDUMP	bool		debug	live	gfx_vk_exec.c	dump each pass's first colour target and its depth (PPM, NaN counts, depth stretched) for one frame; `=N` waits N−1 presents first. **The dump adds barriers and depth reads, which can hide bugs**
 DM_VK_PASSDUMP_CROP	str		debug	live	gfx_vk_exec.c	Copy only this bounded rectangle of the selected colour image, reducing memory and disk use for temporal numeric probes. Origin is logged; an empty value restores full images.
@@ -391,7 +391,7 @@ DM_VK_PROF	bool		debug	live	gfx_vk_exec.c	sampling profiler of the replay thread
 DM_VK_PROF_OUT	str		debug	start	gfx_vk_exec.c	sample that thread of the process instead of the replay thread, and append the raw samples (leaf pc, lr, six frame-chain returns) to the file. **Host threads only: sampling Xenoblade Chronicles 3's render thread crashed the game in its own code** (use `DM_NVN_ASYNC=1` to profile the replay on a host
 DM_VK_PROF_SLOW	bool		debug	live	gfx_vk_exec.c	a submission whose replay took over 40 ms logs `slow replay`: pipelines built on the replay thread, textures, pools sync, shader modules, binds, descriptor sets, cuts, compute pipelines; plus `pipeline built here: attachment …` for each pipeline a young target kept off the background threads (first 
 DM_VK_PROF_TID	bool		debug	start	gfx_vk_exec.c	sample that thread of the process instead of the replay thread, and append the raw samples (leaf pc, lr, six frame-chain returns) to the file. **Host threads only: sampling Xenoblade Chronicles 3's render thread crashed the game in its own code** (use `DM_NVN_ASYNC=1` to profile the replay on a host
-DM_VK_PRUNE_MRT	bool	0	debug	live	gfx_vk_exec_state.inc	omit unused load-only slots from mixed colour passes with masked colour pruning
+DM_VK_PRUNE_MRT	bool	1	debug	live	gfx_vk_exec_state.inc	omit unused load-only slots from mixed colour passes with masked colour pruning
 DM_VK_QUIRK_FEEDBACK_COPY	bool		debug	start	gfx_vk_quirks.c	force the feedback_copy quirk row (gfx_vk_quirks.c): the default of DM_VK_FEEDBACK_COPY (on for PowerVR)
 DM_VK_QUIRK_GS_SPLIT	bool		debug	start	gfx_vk_quirks.c	force the gs_split quirk row (gfx_vk_quirks.c): 1 lets profiles' geometry-shader splits run on a GPU other than Adreno, 0 stops them
 DM_VK_QUIRK_LRZ_TOUCH	bool		debug	start	gfx_vk_quirks.c	force the lrz_touch quirk row (gfx_vk_quirks.c): the default of DM_VK_LRZ_TOUCH (on for Adreno)
@@ -402,7 +402,7 @@ DM_VK_QUIRK_ZC_FLUSH	bool		debug	start	gfx_vk_quirks.c	force the zc_flush quirk 
 DM_VK_QUIRK_ZC_UNCACHED	bool		debug	start	gfx_vk_quirks.c	force the zc_uncached quirk row (gfx_vk_quirks.c): zero-copy hardware buffers allocated for rare CPU access, which the gralloc maps uncached (on for PowerVR)
 DM_VK_RD_SYNC_VS	str		profile	start	gfx_vk_exec.c	vertex shader keys whose raster-discard storage writes need transfer reads before the writer and after its ordering barrier
 DM_VK_RD_TOUCH	bool		debug	live	gfx_vk_exec.c	no transfer read of the memory a run of rasterizer-discard draws wrote, where the run ends: Xenoblade Chronicles 3's grass then flickers (whole blades black in some frames: the G-buffer's grass cards, depth EQUAL against the pre-pass, meet sway records not yet written)
-DM_VK_RECYCLE_USED	bool	0	debug	start	gfx_vk_core.c	check the completed fence before waiting and reset only used pools and command buffers
+DM_VK_RECYCLE_USED	bool	1	debug	start	gfx_vk_core.c	check the completed fence before waiting and reset only used pools and command buffers
 DM_VK_ROBUST	bool		debug	start	gfx_vk_core.c	robust buffer access on (A/B for a device lost): a buffer, texel buffer or vertex read past its range reads 0 and a write past it is dropped, instead of faulting the GPU
 DM_VK_RP	bool		debug	start	gfx_vk_exec.c	dynamic rendering instead of cached `VkRenderPass` objects with imageless framebuffers (Adreno's `vkCmdBeginRendering` cost about 40 µs a pass)
 DM_VK_SAMP_LOG	bool		debug	live	gfx_vk_exec.c gfx_vk_tex.c	log the next n sampler registrations (ID, LOD range, wrap, aniso, compare, border, present, thread) and each submission's start, in time order with the replay's lines
@@ -422,7 +422,7 @@ DM_VK_SLOTS	int	6	debug	start	gfx_vk_core.c	optional submission ring depths of 7
 DM_VK_SPARSE_CHUNK_MB	int		debug	start	gfx_vk_core.c	the size in MB of each hardware buffer that backs a big sparse pool's window (default: the zero-copy chunk, 256 MB). Set a bigger one only on a device known to take it: the Legion Y700's allocator service aborts on a 1 GB buffer and the Android UI restarts
 DM_VK_SPARSE_HOME_MB	int	2048	profile	start	gfx_vk_core.c	the most GPU memory in MB given to chunks (256 MB each, made where the game maps memory) of a sparse pool bigger than the game's application pool: the physical pools mapped into a chunk are moved onto it (homed), so a buffer across them is one range (MH Rise's 64 GB heap); 0 = off: those mappings stay in the page table only
 DM_VK_SPV_ALT	bool		debug	?	gfx_vk_exec.c	pipelines made while `ALT` is on use `<dir>/<key>.spv` in place of the bundle's code where the file exists (same bindings), so two compilations of a shader compare in one run (e.g. the translator's GLSL through `glslc`, or a patched module)
-DM_VK_SPV_DCE	bool	0	debug	start	gfx_vk_shader.c	remove unreferenced pure operations from final Android SPIR-V before module creation
+DM_VK_SPV_DCE	bool	1	debug	start	gfx_vk_shader.c	remove unreferenced pure operations from final Android SPIR-V before module creation
 DM_VK_SPV_DIR	str		debug	?	gfx_vk_shader.c	pipelines made while `ALT` is on use `<dir>/<key>.spv` in place of the bundle's code where the file exists (same bindings), so two compilations of a shader compare in one run (e.g. the translator's GLSL through `glslc`, or a patched module)
 DM_VK_SR	bool		debug	start	gfx_vk_present.c	the present pass's super resolution (settings.txt `sr=`, the pause menu's Game tab); 0/1 overrides it for a device run
 DM_VK_SR_ROTATE	bool	1	debug	start	gfx_vk_present.c	rotate eligible SGSR and overlay quads directly into a pre-rotated swapchain, skipping the separate full-screen copy
@@ -454,10 +454,10 @@ DM_VK_UBWC	int	3	profile	start	gfx_vk_tex.c	framebuffer compression mode bits (A
 DM_VK_VALIDATE	str		debug	start	gfx_vk_core.c	Khronos validation layer; its messages go to the log. The APK must carry it (`mkapk.py --extra-so <libVkLayer_khronos_validation.so>`; built copy in `tools/vvl`)
 DM_VK_VATTR_LOG	hex		debug	start	gfx_vk_exec.c	once, the vertex inputs that shader's first draw really has: location, NVN format, stream, offset, stride, divisor, buffer address
 DM_VK_VBOUND	hex		debug	live	gfx_vk_exec.c	a direct draw whose last vertex reads past its vertex stream's bound size reads on into the pool, as before (default: the stream is bound as a copy padded with zeros, as Maxwell reads zeros there; Super Mario Odyssey's agl full-screen passes draw 9 vertices from a 36-byte stream)
-DM_VK_WARM_RANK	bool	0	debug	start	gfx_vk_graphics_history.inc	rank validated graphics prewarm keys by recorded creation time and sampled use
+DM_VK_WARM_RANK	bool	1	debug	start	gfx_vk_graphics_history.inc	rank validated graphics prewarm keys by recorded creation time and sampled use
 DM_VK_WATCH	str		debug	live	gfx_vk_exec.c	log the next n uses of images at that pool offset (attachment, sampled, copy) with present and pass numbers: who writes what a pass reads
 DM_VK_WINDOW_GAME_RATE	bool	0	profile	live	gfx_vk_present.c	1 = the display rate vote follows the game's rate
-DM_VK_WT_COMPACT	bool	0	debug	live	gfx_vk_tex_regions.inc	omit completely overwritten regions in a validated WriteTexels upload batch
+DM_VK_WT_COMPACT	bool	1	debug	live	gfx_vk_tex_regions.inc	omit completely overwritten regions in a validated WriteTexels upload batch
 DM_VK_XFB	bool		debug	?	gfx_vk_exec.c	
 DM_VK_XFER_KEEP	bool		debug	start	gfx_vk_exec_copies.inc	0: a texture copy's temporary image (an sRGB blit or resolve between family images) is made and retired per copy, as before (default: up to 16 are kept by format and size for the next copy; Link's Awakening's per-frame blits made them in Qualcomm's driver at 42% of the replay thread)
 DM_VK_X_BC_CPU	bool		debug	start	gfx_vk_core.c	BC textures decoded on the CPU into uncompressed images (`gfx_vk_tex.c` `bc_decode`), as on a driver without `textureCompressionBC`. With `DM_VK_X_FENCES=1` the Y700 stands in for those phones; Wonder's level 1: about 1 more dropped frame in 300, ~100 MiB more memory
