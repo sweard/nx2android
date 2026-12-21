@@ -73,6 +73,12 @@ After the [2026-12-21 Digimon tests](VULKAN_REVIEW_TODO.md), new
 configuration. Older receipts for this preset remain valid for host updates,
 which leave the installed data pack unchanged.
 
+The [Digimon 1.2.2 X9U env.txt](../probes/digimon_x9u_sdk_cuts/env.txt)
+records the six settings alongside the existing FPSLocker, font and DLC paths
+for `org.nx2a.t010062e01fe0c000`. For an older `x9u-sdk-cuts` installation,
+merge the six rows above into its own `env.txt` and relaunch the game.
+Keep the package paths and other overrides from that installation.
+
 All nine materialized profiles build as Android debug and release libraries.
 Synthetic rewrite tests check the SDK omission, cache invalidation, wrong-module
 refusal, patch-receipt refusal and preset/header identity. These checks do not
