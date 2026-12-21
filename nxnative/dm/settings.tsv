@@ -287,6 +287,11 @@ DM_TOUCH_STATES	int		profile	start	hle_hid.c	GetTouchScreenStates hands back thi
 DM_UDC_SELFTEST	str		debug,ios	?	nvn_mtl.m	
 DM_UI_LANG	str		app	start	front_android.c	overlay UI language: unset follows the device locale (persist.sys.locale / ro.product.locale); any value starting with "z" ("zh", "zh-CN", "zh-TW") gives Chinese, anything else English. The Chinese strings are Simplified, so every zh* locale gets Simplified Chinese
 DM_UNBUFFERED	bool	1	debug	start	front_android.c	0 = motion events (sticks, the d-pad hat, touch moves) come batched to the view's frames as before; default asks for unbuffered dispatch (View.requestUnbufferedDispatch, Android 11+) for joystick and pointer sources
+DM_VELA_DISPATCH	int	0	debug	start	gfx_vk_vela.c	FG2 HTP plan: 0 serial 4 HVX threads, 1 concurrent 4, 2 concurrent 2 (also -1 Auto), 3 serial 2
+DM_VELA_FLOW	bool	1	debug	start	gfx_vk_vela.c	FG2 Edge Snap, 0 uses the 480x270 decoder alone
+DM_VELA_LOW_MOTION	int	0	debug	start	gfx_vk_vela.c	Vela 0.32.1: 0 filtered grid, 1 observe native RGB, 2 pause on repeated or sustained low-noise frames
+DM_VELA_PAN	bool	1	debug	start	gfx_vk_vela.c	Vela 0.32.1: estimate camera motion for Edge Snap on supported devices
+DM_VELA_POWER	bool	0	debug	start	gfx_vk_vela.c	Vela 0.32.1: request thermal-aware QNN core and HMX timing, 0 uses device policy
 DM_VK_ACCESS_TRACK	bool	0	debug	start	gfx_vk_dq.c	track transfer dependencies with multithread replay and enable render pass image diagnostics
 DM_VK_ALPHA_TEST	bool	0	profile	start	gfx_vk_exec_draws.inc	1 = apply NVN's alpha test (SetAlphaTest / SetAlphaRef): fragments whose colour-0 alpha fails the comparison are discarded
 DM_VK_ASYNC_PIPE	bool	1	profile	live	gfx_vk_exec.c	0 = new pipelines are built on the replay thread, not in the background

@@ -4,12 +4,33 @@
 
 - [x] Offer Off, LSFG 2× and MLFI FG2 in both menus. Load saved NPU modes
   2 and 3 as FG2 and send model ID 1 to the BananaNative bridge.
-- [x] Package one 192×112 graph, its five shaders, activity detection and
-  Edge Snap. Keep serial four-thread dispatch and GPU SR unchanged.
+- [x] Package one 192×112 graph with the matching Vela shaders. Keep
+  serial four-thread dispatch as the default and retain GPU SR.
 - [x] Exercise packaging and missing assets, both legacy selections, menu
   layout, idle and wake, crop changes and swapchain rebuilds on the host.
 
-### BananaNative refresh · 2026-12-16
+### Vela 0.32.1 · BananaNative b13ff793
+
+- [x] Rebuild the Android bridge with Vela `e724952` and NDK r27c.
+  The 17 shaders used by Balanced and the Package 40 FG2 graph matched
+  the BananaNative stage byte for byte. Validate the numbered pan modules,
+  two Edge Snap passes, both activity passes and the midpoint warp shader.
+- [x] Adopt the optional low-motion probe from `5c1feb68`. Keep the
+  filtered grid as the default and leave bridge power requests off by
+  default. The SR contention policy in `936b98da` requires a second HTP
+  producer. This host runs SR on the GPU.
+- [x] Keep Balanced as the only response mode. Test midpoint order, idle
+  pairs, cuts, recovery, stale assets and display timing with synthetic
+  inputs. BananaNative's activity, flow, dispatch and power policy host
+  tests also passed.
+- [x] Build Vulkan debug and release hosts with checkpoints. Check APK v2
+  signatures, 16 KiB alignment and exact payloads for automatic discovery,
+  an explicit BananaNative stage, an older `98e436f7` stage and Vela disabled.
+  On macOS, 997 tests passed and three Linux-only tests were skipped.
+- [ ] Device image quality, driver timing, power and thermal behavior remain
+  unverified for this integration. Earlier measurements below use older builds.
+
+### Vela 0.28.0 · BananaNative refresh · 2026-12-16
 
 - [x] **P0 · FG2-only stage.** Use the `98e436f7` bridge and activity shader.
   The new builder only needs the MLFI graph. Retain the six QNN libraries,

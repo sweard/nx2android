@@ -91,6 +91,98 @@ class VelaFrame(unittest.TestCase):
                     bridge.write_bytes(binary.replace(symbol, b''))
                     rejected(symbol.decode())
 
+                # The current bridge builds the numbered paths from prefixes.
+                markers = (b'pan_est_', b'edge_snap480_', b'activity_detail.spv', b'DM_VELA_PAN', b'DM_VELA_POWER')
+                new_bridge = binary.replace(b'edge_snap480.spv\0', b'') + b''.join(m + b'\0' for m in markers)
+                bridge.write_bytes(new_bridge)
+                rejected('unexpected asset')
+                (fg / 'edge_snap480.spv').unlink()
+                manifest = (apk / 'vela_fg2_0321.sha256').read_text().splitlines()
+                names = {n for n in shaders if n != 'edge_snap480.spv'}
+                names.add('activity_detail.spv')
+                names.update(f'mlfi/pan_est_{i}.spv' for i in range(8))
+                names.update(f'mlfi/edge_snap480_{i}.spv' for i in (1, 2))
+                self.assertEqual({line.split()[1] for line in manifest}, names)
+                for i, line in enumerate(manifest):
+                    digest, name = line.split()
+                    module = shader + (i + 1).to_bytes(4, 'little')
+                    digests[module] = digest
+                    (fg / name).write_bytes(module)
+                balanced = {f'vela/fg/{n}': str(fg / n) for n in (graph, *names)}
+                self.assertEqual(assets(), balanced)
+                # Stock BananaNative output must produce the same midpoint-only APK.
+                bridge.write_bytes(new_bridge + b'warp_predict.spv\0vela_extrapolate\0')
+                prediction = fg / 'mlfi/warp_predict.spv'
+                prediction.write_bytes(shader)
+                self.assertEqual(assets(), balanced)
+                prediction.unlink()
+                bridge.write_bytes(new_bridge)
+                for name in names:
+                    path = fg / name
+                    contents = path.read_bytes()
+                    path.unlink()
+                    rejected(name)
+                    path.write_bytes(shader)
+                    rejected('does not match')
+                    path.write_bytes(contents)
+                for marker in markers:
+                    bridge.write_bytes(new_bridge.replace(marker + b'\0', b''))
+                    rejected(marker.decode())
+                bridge.write_bytes(new_bridge + b'edge_snap480.spv\0')
+                rejected('inconsistent')
+                bridge.write_bytes(binary)
+                for name in names.difference(shaders):
+                    (fg / name).unlink()
+                (fg / 'edge_snap480.spv').write_bytes(shader)
+                rejected('older bridge')
+
+    def test_runtime_probes_the_packaged_layout(self):
+        src = (ANDROID / 'gfx_vk_vela.c').read_text()
+        code = r'''
+#include <assert.h>
+#include <string.h>
+#include <strings.h>
+#define PROP_VALUE_MAX 96
+static int pan_stage, count;
+static char **names;
+typedef int AAssetManager;
+static AAssetManager manager;
+static AAssetManager *dm_front_assets(void) { return &manager; }
+static void __system_property_get(const char *key, char *soc) { strcpy(soc,"SM8850"); }
+static int has_asset(AAssetManager *m, const char *name) {
+    for (int i=0; i<count; ++i) if (!strcmp(name,names[i])) return 1;
+    return 0;
+}
+''' + csrc.between(src, 'static const char *const files[]', 'static int has_asset(') + csrc.function(
+            src, 'int vk_vela_packaged(') + r'''
+int main(int argc, char **argv) {
+    names=argv+1; count=argc-1;
+    assert(vk_vela_packaged() && pan_stage==(count==18));
+    for (int i=0; i<count; ++i) {
+        char *save=names[i];
+        names[i]="missing";
+        assert(!vk_vela_packaged());
+        names[i]=save;
+    }
+    names[count]=count==18 ? "edge_snap480.spv" : "mlfi/pan_est_7.spv";
+    count++;
+    assert(!vk_vela_packaged());
+    return 0;
+}
+'''
+        cc = shutil.which('cc') or shutil.which('clang')
+        if not cc: self.skipTest('a C compiler is required')
+        with tempfile.TemporaryDirectory() as directory:
+            c = Path(directory) / 'assets.c'
+            c.write_text(code)
+            exe = str(c.with_suffix(''))
+            subprocess.run([cc, '-std=gnu11', str(c), '-o', exe], check=True)
+            graph = 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin'
+            names = [line.split()[1] for line in (ANDROID / 'apk/vela_fg2_0321.sha256').read_text().splitlines()]
+            subprocess.run([exe, graph, *names], check=True)
+            old = [n for n in names if not any(s in n for s in ('detail', 'edge_snap', 'pan_est'))]
+            subprocess.run([exe, graph, 'edge_snap480.spv', *old], check=True)
+
     def test_midpoint_can_precede_acquire_and_is_discarded_on_resize(self):
         src = (ANDROID / 'gfx_vk_present.c').read_text()
         code = r'''
@@ -158,6 +250,7 @@ enum { VK_FORMAT_UNDEFINED, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SRGB, V
 enum { VK_IMAGE_LAYOUT_GENERAL=1, VK_IMAGE_ASPECT_COLOR_BIT=1, VK_IMAGE_USAGE_TRANSFER_SRC_BIT=1 };
 typedef struct { VkImage img; VkFormat fmt; int layout,samples,layers,d,aspect,usage; unsigned w,h; } vkimg_t;
 #define VKLOG(...) ((void)0)
+static int pan_stage, dispatch_plan;
 ''' + csrc.between(src, 'enum { VELA_FG_MLFI_FG2', 'static _Atomic int available;') + r'''
 static struct { int fg_trace; } V;
 static _Atomic int available=1<<FG_MLFI_FG2;
@@ -242,6 +335,10 @@ int main(void) {
     fail=1;
     assert(!vk_vela_frame(&im,im.fmt,crop,24,1,&image,&view) && !history_ticket);
     assert(available==0);
+    pan_stage=1; fail=power_on_calls=0;
+    assert(vk_vela_frame(&im,im.fmt,crop,25,1,&image,&view) && !pair && !image);
+    assert(vk_vela_frame(&im,im.fmt,crop,26,1,&image,&view) && pair && image==7);
+    assert(!power_on_calls);  // 0.32.1 leaves DCVS and HMX to the bridge.
 }
 '''
         with tempfile.TemporaryDirectory() as directory:

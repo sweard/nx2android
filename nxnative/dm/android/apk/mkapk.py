@@ -42,27 +42,38 @@ if ARGS.vela_stage:
     libraries = [libs / ('lib' + name + '.so') for name in
                  ('banana_vela', 'QnnHtp', 'QnnSystem', 'QnnHtpV81', 'QnnHtpV81Stub', 'QnnHtpV81Skel', 'QairtHtpV81Skel')]
     graph = assets / 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin'
-    shaders = [assets / 'activity.spv', assets / 'edge_snap480.spv']
-    shaders.extend(assets / 'mlfi' / name for name in ('pack_mlfi_qrgb.spv', 'pack_mlfi_fused.spv',
-                   'decode_mlfi_s1.spv', 'decode_mlfi_s3.spv', 'warp_mlfi.spv'))
     for p in libraries:
         if not p.is_file() or not p.stat().st_size: _p.error(f'incomplete Vela stage: {p}')
     bridge = libraries[0].read_bytes()
-    # Earlier dispatch bridges also accepted model ID 1 but used a different
-    # activity buffer. The FG2 stage needs the pre-inference cut and edge passes.
-    for symbol in (b'vela_init', b'vela_interpolate_dispatch', graph.stem.encode(), b'activity.spv', b'edge_snap480.spv'):
+    # b13ff793 constructs numbered shader paths at runtime. Check the
+    # midpoint interface even on a stripped Gradle build.
+    pan = b'pan_est_\0' in bridge or b'edge_snap480_\0' in bridge
+    edge = (b'pan_est_', b'edge_snap480_', b'activity_detail.spv',
+            b'DM_VELA_PAN', b'DM_VELA_POWER') if pan else (b'edge_snap480.spv',)
+    for symbol in (b'vela_init', b'vela_interpolate_dispatch', graph.stem.encode(), b'activity.spv', *edge):
         if symbol + b'\0' not in bridge:
             _p.error(f'incompatible MLFI FG2 bridge: missing {symbol.decode()}')
     # 98e436f7 removed the multi-model entry points and the activity
     # shader's 4-byte push constant together. Never mix the two layouts.
     retired = (b'vela_interpolate_rife\0', b'vela_interpolate_model\0', b'vela_interpolate_format\0')
     legacy = sum(symbol in bridge for symbol in retired)
-    if legacy not in (0, len(retired)):
+    if legacy not in (0, len(retired)) or (pan and (legacy or b'edge_snap480.spv\0' in bridge)):
         _p.error(f'inconsistent Vela bridge entry points: {libraries[0]}')
-    activity_sha = ('10e9ed8ea0cf9a3ff8730039a9f50d65f0995a5565dfb481a2f487a7a9e2a90a' if legacy else
-                    'b132ef57571554e01d598b64636595936409b7798e05b6f19a78ce9461350e86')
+    # The 0.32.1 pack, decode and warp modules retain their old names but
+    # changed interfaces. Numbered pan modules cannot be interchanged either.
+    manifest = Path(__file__).with_name('vela_fg2_0321.sha256')
+    current = {assets / name: digest for digest, name in
+               (line.split() for line in manifest.read_text(encoding='ascii').splitlines())}
+    if pan:
+        shaders = list(current)
+    else:
+        shaders = [assets / 'activity.spv', assets / 'edge_snap480.spv']
+        shaders.extend(assets / 'mlfi' / name for name in ('pack_mlfi_qrgb.spv', 'pack_mlfi_fused.spv',
+                       'decode_mlfi_s1.spv', 'decode_mlfi_s3.spv', 'warp_mlfi.spv'))
     if not legacy:
         expected = {graph, *shaders}
+        # BananaNative also builds a prediction shader. Leave it out of Balanced APKs.
+        if pan: expected.add(assets / 'mlfi/warp_predict.spv')
         for asset in assets.rglob('*'):
             if asset.is_file() and asset not in expected:
                 _p.error(f'unexpected asset in FG2-only stage: {asset}')
@@ -73,8 +84,13 @@ if ARGS.vela_stage:
         shader = p.read_bytes()
         if len(shader) < 20 or len(shader) % 4 or shader[:4] != b'\x03\x02\x23\x07':
             _p.error(f'invalid Vela SPIR-V: {p}')
-        if p.name == 'activity.spv' and hashlib.sha256(shader).hexdigest() != activity_sha:
-            _p.error(f'activity.spv does not match the Vela bridge. Rebuild both in a fresh stage: {p}')
+        digest = hashlib.sha256(shader).hexdigest()
+        if pan or p.name == 'activity.spv':
+            expected_sha = '10e9ed8ea0cf9a3ff8730039a9f50d65f0995a5565dfb481a2f487a7a9e2a90a' if legacy else current[p]
+            if digest != expected_sha:
+                _p.error(f'{p.name} does not match the Vela bridge. Rebuild both in a fresh stage: {p}')
+        elif p.stem in ('pack_mlfi_qrgb', 'decode_mlfi_s1', 'warp_mlfi') and digest == current[p]:
+            _p.error(f'Vela 0.32.1 shader with an older bridge: {p}')
     ARGS.extra_so.extend(map(str, libraries))
     ARGS.asset.extend(f'vela/fg/{p.relative_to(assets).as_posix()}={p}' for p in (graph, *shaders))
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label

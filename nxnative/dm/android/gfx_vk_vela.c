@@ -1,4 +1,4 @@
-// Vela v0.28.0 SDR 2x with the Package 40 MLFI FG2 graph. The optional Android bridge owns the graph and its buffers.
+// Vela v0.32.1 SDR 2x with the Package 40 MLFI FG2 graph. The optional Android bridge owns the graph and its buffers.
 #include "gfx_vk_vela.h"
 #include "gfx_vk_lsfg.h"
 #include <android/asset_manager.h>
@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/system_properties.h>
@@ -34,7 +35,7 @@ typedef struct {
     uint64_t htp_overlaps;
     int busy;
 } vela_fg_output;
-// BananaNative 966fb4c1 and 98e436f7 share this dispatch ABI and stats layout.
+// BananaNative 966fb4c1 through b13ff793 share this dispatch ABI and stats layout.
 typedef struct {
     int active;
     unsigned inputs, pairs, generated, busy, cuts, errors, rejected, fg_calls, sr_calls;
@@ -46,14 +47,20 @@ typedef VkResult (*vela_submit)(VkCommandBuffer, VkFence);
 static _Atomic int available;
 static PFN_vkGetInstanceProcAddr get_instance;
 static int (*interpolate_dispatch)(int, const vela_fg_input *, VkFormat, vela_submit, vela_fg_output *, vela_dispatch_stats *);
+static int pan_stage, dispatch_plan;
 static frame_image midpoint;
 static VkExtent2D size;
 static uint64_t history_ticket;
 static VkOffset3D history_crop[2];
 static VkFormat history_fmt;
-static const char *const files[] = {"activity.spv", "edge_snap480.spv", "mlfi/mlfi_fg2_192_s160_3lvl_u8.bin",
-                                    "mlfi/pack_mlfi_qrgb.spv", "mlfi/pack_mlfi_fused.spv", "mlfi/decode_mlfi_s1.spv",
-                                    "mlfi/decode_mlfi_s3.spv", "mlfi/warp_mlfi.spv"};
+static const char *const files[] = {"activity.spv", "mlfi/mlfi_fg2_192_s160_3lvl_u8.bin",
+    "mlfi/pack_mlfi_qrgb.spv", "mlfi/pack_mlfi_fused.spv", "mlfi/decode_mlfi_s1.spv",
+    "mlfi/decode_mlfi_s3.spv", "mlfi/warp_mlfi.spv", NULL};
+static const char *const old_files[] = {"edge_snap480.spv", NULL};
+static const char *const pan_files[] = {"activity_detail.spv",
+    "mlfi/edge_snap480_1.spv", "mlfi/edge_snap480_2.spv",
+    "mlfi/pan_est_0.spv", "mlfi/pan_est_1.spv", "mlfi/pan_est_2.spv", "mlfi/pan_est_3.spv",
+    "mlfi/pan_est_4.spv", "mlfi/pan_est_5.spv", "mlfi/pan_est_6.spv", "mlfi/pan_est_7.spv", NULL};
 
 static int has_asset(AAssetManager *manager, const char *name) {
     char key[96];
@@ -70,7 +77,11 @@ int vk_vela_packaged(void) {
     if (strcasecmp(soc, "SM8850")) return 0;
     AAssetManager *manager = dm_front_assets();
     if (!manager) return 0;
-    for (unsigned i = 0; i < sizeof files / sizeof *files; i++) if (!has_asset(manager, files[i])) return 0;
+    for (unsigned i = 0; files[i]; i++) if (!has_asset(manager, files[i])) return 0;
+    // Probe the APK, never the private directory left by a previous install.
+    pan_stage = !has_asset(manager, old_files[0]);
+    for (unsigned i = 0; pan_files[i]; i++)
+        if (has_asset(manager, pan_files[i]) != pan_stage) return 0;
     return 1;
 }
 void vk_vela_configure(PFN_vkGetInstanceProcAddr loader) {
@@ -143,7 +154,9 @@ static int open_bridge(void) {
         snprintf(mlfi, sizeof mlfi, "%s/mlfi", fg) >= (int)sizeof mlfi) return 0;
     if ((mkdir(root, 0700) && errno != EEXIST) || (mkdir(fg, 0700) && errno != EEXIST) ||
         (mkdir(mlfi, 0700) && errno != EEXIST)) return 0;
-    for (unsigned i = 0; i < sizeof files / sizeof *files; i++) if (!unpack(fg, files[i])) return 0;
+    const char *const *extra = pan_stage ? pan_files : old_files;
+    for (unsigned i = 0; files[i]; i++) if (!unpack(fg, files[i])) return 0;
+    for (unsigned i = 0; extra[i]; i++) if (!unpack(fg, extra[i])) return 0;
     void *lib = dlopen("libbanana_vela.so", RTLD_NOW | RTLD_LOCAL);
     if (!lib) { VKLOG("[RED] Vela bridge: %s", dlerror()); return 0; }
     init_fn init = (init_fn)dlsym(lib, "vela_init");
@@ -153,7 +166,15 @@ static int open_bridge(void) {
         return 0;
     }
     interpolate_dispatch = dispatch;
-    VKLOG("[fg] Vela MLFI FG2 bridge: activity and pre-inference cut detection");
+    const char *plan = getenv("DM_VELA_DISPATCH");
+    if (plan && !strcmp(plan, "-1")) dispatch_plan = 2;   // BananaNative Auto for FG2
+    else if (plan && plan[0] >= '0' && plan[0] <= '3' && !plan[1]) dispatch_plan = plan[0] - '0';
+    if (pan_stage) {
+        const char *flow = getenv("DM_VELA_FLOW"), *pan = getenv("DM_VELA_PAN");
+        const char *motion = getenv("DM_VELA_LOW_MOTION"), *power = getenv("DM_VELA_POWER");
+        VKLOG("[fg] Vela 0.32.1 FG2 requested: dispatch=%d flow=%s pan=%s low_motion=%s power=%s",
+              dispatch_plan, flow ? flow : "1", pan ? pan : "1", motion ? motion : "0", power ? power : "0");
+    } else VKLOG("[fg] Vela 0.28 FG2 bridge: dispatch=%d", dispatch_plan);
     return 1;
 }
 
@@ -209,10 +230,12 @@ int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t 
     VkExtent2D extent = {(uint32_t)(x1 - x), (uint32_t)(y1 - y)};
     if (!output_size(extent)) goto fail;
     vela_fg_input input = {.source = im->img, .crop = {{x, y, 0}, {x1, y1, 1}}, .ticket = ticket,
-        .interpolate = interpolate && vk_vela_has_history(ticket, fmt, crop), .target = extent,
+        .interpolate = interpolate && vk_vela_has_history(ticket, fmt, crop), .dispatch = dispatch_plan, .target = extent,
         .midpoint = midpoint.image, .midpoint_view = midpoint.view};
     vela_fg_output out = {0};
-    if (input.interpolate) vk_vela_power(1);
+    // b13ff793 owns optional thermal-aware DCVS/HMX votes. A host TURBO vote
+    // would override both its thermal limits and the default OEM policy.
+    if (input.interpolate && !pan_stage) vk_vela_power(1);
     double begin = clock_ms();
     fence_ms = 0;
     VkFormat copy = fmt != im->fmt ? fmt : VK_FORMAT_UNDEFINED;
