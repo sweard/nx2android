@@ -1,4 +1,7 @@
 # DRAGON QUEST VII Reimagined, Asian release (0100505021440000) on Android (keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-21 PMA110, Android 17, Adreno 840, Turnip c5ef4bdfab, 1.2.0, x9u release 15b13ee7-dirty.
+# Docked village steps, right-stick pans, FG and SR off, four 18 s runs (off/auto/auto/off). Native fps 32.81 off and 32.28 auto.
+# Both auto runs logged GPU turbo auto at startup. Neither logged a turbo activation.
 # 2026-12-21 PMA110, Android 17, Adreno 840, Turnip c5ef4bdfab, Asian 1.2.0, x9u release.
 # At the village steps, switched between Handheld, Docked and Vela 1080p. Checked SGSR to 1440p and FG2. See docs/VELA_TODO.md.
 # 2026-12-21 PMA110, Android 17, Adreno 840, Turnip c5ef4bdfab, 1.2.0, release 61d45b29 vs 15b13ee7.

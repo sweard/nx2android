@@ -43,10 +43,11 @@ A normal port with `--fps60` adds experimental 30 and 60 FPS choices under **Gam
 | Device | GPU | Vulkan driver | Game version | nx2android | Result |
 |---|---|---|---|---|---|
 | Lenovo Legion Y700 (2025, TB322FC) | Adreno 830 | system | 1.2.0 (v327680) | `v0.5.0` | playable: title, movies, class demo, new game, character creation, prologue, first battle won with its combat scenes, Chapter 1 story and the monastery hall, save and load, pause menu, 30-minute battle soak; sound checked with a recording of the output (no repeats, gaps or frame-edge clicks in 54 minutes) |
+| OPPO Find X9 Ultra PMA110 (Android 17) | Adreno 840 | Qualcomm 512.842.56 and Turnip c5ef4bdfab | 1.2.0 (v327680) | `61d45b29` | Both drivers held 60 native fps during the opening dialogue on the prologue battle map. Two 20-second samples per driver, docked, frame generation and upscaling off. |
 
 ## Options
 
-- None: the default options work. Use the device's own Vulkan driver: Turnip draws the game too but takes about three times the GPU time.
+- Use the system Vulkan driver on the Legion Y700. Turnip took about three times as much GPU time there. On the Find X9 Ultra, both drivers took about 10 ms per frame in the short prologue test.
 - The port boots the game once on the device to capture the 9 shaders the game compiles when it starts, so connect the device (USB debugging on) even when you port without installing.
 
 ## Quirks and known issues
