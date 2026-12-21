@@ -1,12 +1,13 @@
 # porter driver without a device: another Vulkan driver library in an installed port's APK (nxnative/dm/android/apk/apkdriver.py) and env.txt's DM_VK_DRIVER row
 # (porter/driver.py). The device is made up: pull hands over an APK built by mkapk.py, install and push keep what they were given (python -m unittest discover tests).
-import json, os, shutil, subprocess, sys, tempfile, unittest, zipfile
+import hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 os.environ.setdefault('NX2A_HOME', tempfile.mkdtemp(prefix='nx2a_test_home_'))
-from porter import datapack, driver, paths   # noqa: E402
+from porter import datapack, driver, fetch, paths, pipeline, toolchain   # noqa: E402
 from porter.adb import Adb                     # noqa: E402
 from porter.upstream import BuildError         # noqa: E402
 
@@ -48,6 +49,58 @@ class DriverTest(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp(prefix='nx2a_driver_test_'))
         self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
+
+    def test_default_download_cache_and_integrity(self):
+        archive = io.BytesIO()
+        data = b'V41'
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr(toolchain.TURNIP_LIB, data)
+            z.writestr('meta.json', '{"name":"Turnip Gen8 V41"}')
+        def download(item, dest):
+            self.assertEqual(item.url, 'https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v27-r4/Turnip_Gen8_V41.zip')
+            self.assertEqual(item.hash, '7de273e2f306beaa3134d64e922f15ddd0a4a841a062e81b1d8a4877b4ae6906')
+            dest.write_bytes(archive.getvalue())
+        old = self.t / 'turnip/Turnip_Gen8_V39' / toolchain.TURNIP_LIB
+        old.parent.mkdir(parents=True)
+        old.write_bytes(b'V39')
+        with (patch.object(toolchain, 'LOCAL_TOOLS', self.t), patch.object(toolchain, 'player_tools', return_value=self.t / 'cache'),
+              patch.object(fetch, 'player_tools', return_value=self.t / 'cache'), patch.object(fetch, '_download', side_effect=download) as get,
+              patch.object(toolchain, 'TURNIP_SHA256', hashlib.sha256(data).hexdigest())):
+            lib = fetch.turnip_v41()
+            self.assertEqual(lib.read_bytes(), data)
+            self.assertEqual(json.loads(lib.with_name('meta.json').read_text())['name'], 'Turnip Gen8 V41')
+            self.assertEqual(fetch.turnip_v41(), lib)
+            self.assertEqual(get.call_count, 1)
+            lib.write_bytes(b'wrong')
+            with self.assertRaisesRegex(BuildError, 'SHA-256 mismatch'): fetch.turnip_v41()
+            self.assertEqual(old.read_bytes(), b'V39')
+
+    def test_port_driver_selection(self):
+        lib = self.t.resolve() / 'libvulkan_freedreno.so'
+        lib.write_bytes(b'V41')
+        other = self.t.resolve() / 'custom.so'
+        other.write_bytes(b'custom')
+        def select(*, recipe=None, system=False, gl=False, explicit=None, configured=''):
+            port = pipeline.Port(pipeline.Options(self.t, vulkan_driver=explicit))
+            port.gl, port.driver_system, port.export_recipe = gl, system, recipe
+            port.cfg = {'turnip': configured}
+            port.select_driver()
+            return port.o.vulkan_driver
+        with (patch.object(fetch, 'turnip_v41', return_value=lib) as get,
+              patch.object(toolchain, 'TURNIP_SHA256', hashlib.sha256(lib.read_bytes()).hexdigest())):
+            self.assertEqual(select(), lib)
+            self.assertEqual(select(recipe={'evidence': {'libraries': {}}}), lib)
+            recipe = {'evidence': {'libraries': {lib.name: hashlib.sha256(other.read_bytes()).hexdigest()}}}
+            self.assertEqual(select(recipe=recipe), lib)
+            self.assertEqual(select(recipe=recipe, explicit=other), other)
+            self.assertEqual(select(configured=str(other)), other)
+            self.assertEqual(select(explicit=other, configured='missing.so'), other)
+            self.assertIsNone(select(system=True, configured=str(other)))
+            self.assertIsNone(select(gl=True))
+            self.assertEqual(get.call_count, 3)
+            with self.assertRaisesRegex(BuildError, 'config turnip'): select(configured='missing.so')
+            other.write_bytes(b'unknown')
+            with self.assertRaisesRegex(BuildError, 'export preset'): select(recipe=recipe, explicit=other)
 
     def apk(self, with_driver=True, extra_libs=(), library=None):   # a port's APK as porter makes it: the host, the old driver (Mr Purple's T30) and adrenotools' libraries
         extra = ['--driver', str(library)] if library else []
@@ -101,6 +154,8 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(labels(host), labels(src))
 
         for name, metadata, label in [
+            ('libvulkan_freedreno.so', '{"libraryName":"libvulkan_freedreno.so","name":"Turnip Gen8 V41","driverVersion":"Vulkan 1.4.370"}', b'TURNIP GEN8 V41'),
+            ('vulkan.freedreno.so', '{"libraryName":"another.so","name":"Turnip Gen8 V41"}', b'TURNIP 27.0.0'),
             ('vulkan.freedreno.so', '{', b'TURNIP 27.0.0'),
             ('vulkan.freedreno.so', '{"libraryName":"another.so","name":"27.0.0-R4"}', b'TURNIP 27.0.0'),
             ('vulkan.freedreno.so', '{"libraryName":"vulkan.freedreno.so","name":"26.2.0-R5"}', b'TURNIP 27.0.0'),

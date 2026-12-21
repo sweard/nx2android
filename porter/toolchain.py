@@ -11,6 +11,9 @@ from porter.paths import LOCAL_TOOLS, player_tools
 NDK_REVISION = '27.2.12479018'   # r27c: the NDK the Android host is built and tested with
 NDK_RELEASE = 'r27c'
 DOTNET_MAJOR = 10
+TURNIP_DIR = Path('turnip') / 'Turnip_Gen8_V41'
+TURNIP_LIB = 'libvulkan_freedreno.so'
+TURNIP_SHA256 = '064c2488d9f994a2f6d0299e15f556d959e59e6330677156d5e78e2c4a82cbf0'
 PY_MODULES = {'lz4.block': 'lz4', 'capstone': 'capstone'}   # the rewriter (capstone) and the NSO reader (lz4)
 EXE = '.exe' if os.name == 'nt' else ''
 DISK_GB = 20   # the setup check's free space: a NEO-sized port (7 GB of build folder) with room to spare
@@ -85,14 +88,13 @@ def dotnet_root(dotnet):
 
 
 def find_turnip(cfg=None):
-    """Mesa's Turnip Vulkan driver for a profile with `vulkan_driver turnip`: the `turnip` setting (porter config turnip <libvulkan_freedreno.so>), else a build
-    under tools/turnip (the developer's) or the player's tools folder. None when there is none"""
+    """An explicit driver or the pinned distribution. An older build may be first alphabetically under tools/turnip."""
     if cfg and cfg.get('turnip'):
         p = Path(cfg['turnip']).expanduser()
         return p if p.is_file() else None
     for t in (LOCAL_TOOLS, player_tools()):
-        hits = sorted(glob.glob(str(t / 'turnip' / '**' / 'libvulkan_freedreno.so'), recursive=True))
-        if hits: return Path(hits[0])
+        p = t / TURNIP_DIR / TURNIP_LIB
+        if p.is_file(): return p
     return None
 
 

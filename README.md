@@ -111,6 +111,8 @@ A game whose profile lists the shared font titles (`0100000000000811` and `01000
 
 A game slowed by its draw calls in busy scenes: tick **Multithread replay** on the Port tab (`--mt-replay`). The game's Vulkan commands are then recorded on a thread of their own. It stays on until you port the game again without it.
 
+New Vulkan ports default to [Turnip Gen8 V41](https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/tag/v27-r4) for Adreno 8xx. The first port downloads and verifies the driver if needed. For the device's own driver, type `system` in **Vulkan driver** on the Port tab or use `--vulkan-driver system`. You can also select a local arm64 `.so` file. See [driver setup](docs/DEVELOPMENT_GUIDE.md#vulkan-driver) for offline builds and overrides.
+
 To try another Android Vulkan driver, open **Game → Vulkan driver → Import .so / ZIP** and select a trusted arm64 driver file or driver ZIP for your GPU. Confirm a version or name for a `.so` file. A ZIP supplies its name and library through its metadata. The menu lists all drivers imported for this game in version order. Select one, then fully close and reopen the game to apply it. **Package default** shows the configured driver's short version when known, such as **TURNIP 27.0.0-R3**. **System driver** selects the phone's driver. Each game keeps its own selection. Use **Delete** beside an imported driver to remove it. The last imported driver stays in the list. Deleting the driver selected for the next launch switches that launch to the system driver. If a launch with an imported driver stops before the first game frame, the next launch uses the system driver. The game data pack can be reused.
 
 ### Setting up frame generation

@@ -110,10 +110,10 @@ class PortTab(QWidget):
         self.fps60 = QCheckBox('60 fps / per-build FPS options (may fetch FPSLocker-Warehouse from GitHub)')
         self.touch = QCheckBox('Touch game: start with the on-screen gamepad hidden, so every touch but the menu button\'s goes to the game (the pause menu shows it again)')   # porter port --touch
         self.no_menu_button = QCheckBox('No menu button: hide the on-screen menu button; the Back gesture or key, or a controller\'s Home/Menu key, opens the menu (port again to show it)')   # porter port --no-menu-button
-        self.driver = QLineEdit(); self.driver.setPlaceholderText('the device\'s own')   # porter port --vulkan-driver
-        self.driver.setToolTip('A Vulkan driver library (.so) to pack in the APK and use instead of the device\'s own,\n'
-                               'such as Mesa\'s Turnip for Adreno GPUs. Empty: the device\'s driver.\n'
-                               'If the library does not load on the device, the app uses the device\'s driver.')
+        self.driver = QLineEdit(); self.driver.setPlaceholderText('Turnip Gen8 V41 or configured driver')   # porter port --vulkan-driver
+        self.driver.setToolTip('Leave empty to use the configured driver or Turnip Gen8 V41 for Adreno 8xx.\n'
+                               'The first Vulkan port downloads V41 from GitHub if needed.\n'
+                               'Type system to use the device driver, or select an arm64 .so file.')
         self.shared_font = QLineEdit(); self.shared_font.setPlaceholderText('the device\'s Roboto')   # porter port --shared-font
         self.shared_font.setToolTip('A TrueType font (.ttf) to pack as the system font the game asks for.\n'
                                     'One with CJK characters shows the Chinese and Korean text of a game that draws it with the system font.')

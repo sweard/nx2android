@@ -9,6 +9,13 @@ package and export overrides. For the archived single-screen configuration, use
 The inherited base profile and host-table source hashes are pinned; a changed
 source requires an explicit archive review before the recipe can be used again.
 
+New `x9u` and `x9u-sdk-cuts` Vulkan exports default to the standard
+[Turnip Gen8 V41](https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/tag/v27-r4),
+including Fire Emblem: Three Houses. The hashes in `evidence.libraries` describe
+the original APKs. To reproduce their driver selection, use `--vulkan-driver system`
+for Three Houses and the recorded V39 library for the other eight titles.
+The [driver options](DEVELOPMENT_GUIDE.md#vulkan-driver) apply to new APKs.
+
 | Game | Title ID | Version | Installed cuts |
 | --- | --- | --- | ---: |
 | Octopath Traveler 0, Chinese release | `01001300232F4000` | 1.0.4 | 3 |

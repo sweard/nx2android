@@ -33,6 +33,10 @@ def driver_label(path, data):
         with path.with_name('meta.json').open('rb') as f:
             meta = json.loads(f.read(65536))
         if isinstance(meta, dict) and meta.get('libraryName') == path.name:
+            # Gen8 releases share Mesa's version string. Keep the distributor's build number in the package menu.
+            name = meta.get('name')
+            if isinstance(name, str) and re.fullmatch(r'Turnip Gen[0-9]+ V[0-9]+', name, re.I | re.ASCII):
+                return name.upper()
             sources[:0] = [s for s in (meta.get('name'), meta.get('driverVersion')) if isinstance(s, str)]
     except (OSError, ValueError, RecursionError):
         pass

@@ -9,6 +9,7 @@ import re
 import shutil
 from pathlib import Path
 
+from porter import toolchain
 from porter.upstream import BuildError, android_profile, game
 
 
@@ -115,10 +116,11 @@ def verify_modules(recipe, directory):
 
 
 def verify_driver(recipe, path):
-    expected = recipe['evidence']['libraries'].get('libvulkan_freedreno.so')
+    # Keep the original APK's evidence and receipt intact when packing the new default.
+    expected = recipe['evidence']['libraries'].get(toolchain.TURNIP_LIB)
     actual = hashlib.sha256(Path(path).read_bytes()).hexdigest() if path else None
-    if actual != expected:
-        raise BuildError('export preset: Vulkan driver differs; supply the recorded driver with --vulkan-driver')
+    if actual not in (expected, toolchain.TURNIP_SHA256):
+        raise BuildError('export preset: use Turnip Gen8 V41 or supply the recorded driver with --vulkan-driver')
 
 
 def verify_patches(recipe, directory):

@@ -75,6 +75,19 @@ How the export folders are laid out: [ARCHITECTURE.md](ARCHITECTURE.md#saves).
 
 ### Vulkan driver
 
+New Vulkan ports, including all X9U presets, default to [Turnip Gen8 V41](https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/tag/v27-r4)
+for Adreno 8xx. Porter looks for the standard `Turnip_Gen8_V41.zip` extracted under
+`tools/turnip/Turnip_Gen8_V41/` in the checkout or `toolchains/turnip/Turnip_Gen8_V41/`
+in the player's settings folder. Keep `meta.json` beside `libvulkan_freedreno.so` for the package label.
+If absent, porter downloads the standard ZIP from that release, checks its SHA-256 and caches
+both files in the player's folder. It verifies the library on each use. A failed download
+or invalid library stops the port. OpenGL ES ports keep the device's GL driver.
+
+Use `--vulkan-driver system` for the device driver or `--vulkan-driver <library.so>` for a local
+arm64 library. Both take precedence over `porter config turnip <library.so>`, which sets a
+persistent override. Clear it with `python -m porter config turnip ""`. An existing installation
+keeps its packaged driver on `porter host` updates.
+
 `porter driver` changes the Vulkan driver of a port already on the device, without the game's files: the app's APK is rebuilt with the library and installed over it (the saves stay), and its `env.txt` names it. The app needs the adrenotools libraries. Current Java-activity ports include them, even with the system driver as default. On a port with an in-game selection, choose **Game → Vulkan driver → Package default** to follow `env.txt`. The menu shows a short version such as **TURNIP 27.0.0-R3** when available. To preserve a distributor revision, keep the matching `meta.json` beside the library or keep the version and revision in its file or folder name. A bare Mesa development build may only identify the base version. Existing apps need a rebuilt APK for this menu change.
 
 In **Game → Vulkan driver → Import .so / ZIP**, a driver ZIP supplies the list label from the root `meta.json` field `name` and the arm64 library from the root entry named by `libraryName`. A standalone `.so` prompts for a label. The selected driver takes effect on the next cold start. The list offers **Delete** alongside each imported driver and keeps at least one imported entry. Confirming deletion removes the entry immediately. If it was selected for the next launch, that launch uses the system driver. Files for the running driver are reclaimed at the next cold start.
@@ -103,8 +116,10 @@ that game's `export_presets.json`. The normal external-display default applies. 
 `--no-external-display` to reproduce the archived single-screen checkpoint configuration. The nine PMA110 exports archived on 2026-12-04
 pin their game version, every module Build ID, package, language, guest memory
 layout, Android environment and rewrite receipts. Supply the player's matching
-dumps and keys as usual. A Turnip preset also requires the recorded driver's
-SHA-256 (`--vulkan-driver <library>` or the configured Turnip library). Drivers,
+dumps and keys as usual. These presets use V41 even if the archived APK used the
+system driver. To reproduce an older driver, pass `--vulkan-driver system` or
+the recorded library. Supplied libraries must match the SHA-256 of V41 or of
+the preset's recorded driver. Drivers,
 models, game assets and keys are not stored in the recipe.
 Inherited profile source hashes are pinned too: changing a base profile requires
 reviewing its archived preset before exporting again, rather than silently

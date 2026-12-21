@@ -47,6 +47,8 @@ The default APK supports an external display and the Android system keyboard. Bu
 
 ## 3. Port tab
 
+Vulkan games default to [Turnip Gen8 V41](https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/tag/v27-r4) for Adreno 8xx. The tool downloads and caches it on first use. Type `system` in **Vulkan driver** to use the device's driver, for example on Xclipse, or select a local arm64 `.so` file.
+
 1. Choose the game's folder. The card under it says which game it found and whether it can be ported: the **Games** tab lists the supported ones.
 2. Click **Port**. The first port of a game takes a while: extraction, rewriting the game's code, translating its shaders (2 to 6 minutes on a fast 20-thread PC with an SSD, much longer on a slow one or a hard disk). Later ports reuse what has not changed.
 3. The APK and the game's data folder (`<Game>-data`) appear in the game's folder. **Open output folder** shows them.

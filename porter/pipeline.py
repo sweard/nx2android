@@ -7,7 +7,7 @@ import hashlib, importlib.util, json, os, re, shlex, shutil, sys, time, tracebac
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from porter import config, datapack, dumps, export_presets, fpslocker, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
+from porter import config, datapack, dumps, export_presets, fetch, fpslocker, install, mods, paths, profiles, product_cache, romfs_pack, toolchain
 from porter.adb import NO_ADB, Adb, AdbError
 from porter.paths import DM, NXNATIVE
 from porter.upstream import BuildError, PROG, android_profile, game, nacp, nsp, profile_guess, say, trinity, uepak
@@ -355,6 +355,7 @@ class Port:
             self.extract()
         finally: self.drop_unpacked()   # a failed run leaves no decompressed dumps behind either
         self.check_graphics()
+        self.select_driver()
         self.fps_unlock()
         self.user_mods()
         self.rewrite()
@@ -412,13 +413,6 @@ class Port:
         say(f'game profile: {g.id} {g.get("name", "")} (Android: {ap.status}' + (f', tested on {ap.tested}' if ap.tested else '') + ')')
         if FONT_STANDARD in ap.sysdata and not o.firmware and not o.shared_font:   # fails now, not after the extraction: the port would not start
             raise BuildError(sysdata_needs_firmware(g.get('name', g.id), ap.sysdata))
-        if ap.vulkan_driver == 'turnip' and not o.vulkan_driver and not self.driver_system:   # android.tsv vulkan_driver turnip: the driver the profile was tested with
-            lib = toolchain.find_turnip(self.cfg)
-            if lib: o.vulkan_driver = lib.resolve(); say(f"the profile asks for Mesa's Turnip driver (vulkan_driver turnip): {lib} is packed (--vulkan-driver system: the device's driver)")
-            else: say("[RED] the profile asks for Mesa's Turnip driver (vulkan_driver turnip), and none was found: the device's own driver is used. "
-                      "Give one with --vulkan-driver <libvulkan_freedreno.so>, or porter config turnip <path>")
-        if self.export_recipe:
-            export_presets.verify_driver(self.export_recipe, o.vulkan_driver)
         builds, need = g.builds(), g.words('shader_versions')
         have = nsp.nsp_versions(self.fam, builds)
         self.derived, self.derived_mem, self.lost = '', '', []
@@ -609,6 +603,21 @@ class Port:
             nsp.run([nx, self.o.keys, '--sysdata', self.o.firmware, f'{t:016x}', out / f'{t:016x}'], self.logs / 'sysdata.log', env=self.env)
         PROG.end(f'{need} from {self.o.firmware}')
         return out
+
+    def select_driver(self):
+        """Use the same library for the host hooks, APK and DM_VK_DRIVER. GL needs no default Vulkan driver."""
+        if self.driver_system or self.gl: return
+        if not self.o.vulkan_driver:
+            if self.cfg.get('turnip'):
+                lib = toolchain.find_turnip(self.cfg)
+                if not lib or lib.suffix != '.so':
+                    raise BuildError(f"porter config turnip: not a .so library: {self.cfg['turnip']}")
+            else:
+                lib = fetch.turnip_v41()
+            self.o.vulkan_driver = lib.resolve()
+        if self.export_recipe:
+            export_presets.verify_driver(self.export_recipe, self.o.vulkan_driver)
+        say(f'Vulkan driver: {self.o.vulkan_driver} (--vulkan-driver system uses the device driver)')
 
     def check_graphics(self):
         """Check graphics support and device requirements for shader preparation before rewriting or compiling."""

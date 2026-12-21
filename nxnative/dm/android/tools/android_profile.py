@@ -188,7 +188,7 @@ class AndroidProfile:
     @property
     def requires(self): return self.get('requires').split()
     @property
-    def vulkan_driver(self): return self.get('vulkan_driver', 'system')   # 'turnip': the port packs Mesa's Turnip when the porter finds it (porter.toolchain.find_turnip)
+    def vulkan_driver(self): return self.get('vulkan_driver', 'system')   # tested driver. Port.select_driver chooses the library for a new APK.
     @property
     def sysdata(self): return [int(t, 16) for t in self.get('sysdata').split()]   # title IDs
     @property

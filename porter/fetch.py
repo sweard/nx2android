@@ -2,13 +2,13 @@
 # platform-tools from Google's SDK repository, the newest .NET SDK 10 from Microsoft's release list. Each archive is checked against the checksum its list gives,
 # then unpacked into the player's nx2android folder (paths.player_tools()), where toolchain.find_* look, and the settings point at it. The tool ships none of them:
 # they come from their makers, under their licenses (LICENSES).
-import hashlib, json, os, platform, shutil, stat, sys, tarfile, urllib.request, xml.etree.ElementTree as ET, zipfile
+import hashlib, json, os, platform, shutil, stat, sys, tarfile, tempfile, urllib.request, xml.etree.ElementTree as ET, zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from porter import config, toolchain
 from porter.paths import player_tools
-from porter.upstream import BuildError, PROG
+from porter.upstream import BuildError, PROG, say
 
 GOOGLE = 'https://dl.google.com/android/repository/'
 GOOGLE_INDEX = GOOGLE + 'repository2-3.xml'   # what sdkmanager reads: every package's archives, sizes and SHA-1 per host OS
@@ -100,6 +100,31 @@ def _download(it, dest):   # to dest, counting bytes and hashing as it goes; a w
     if h.hexdigest().lower() != it.hash.lower():
         part.unlink(missing_ok=True); raise BuildError(f'{it.url}: the download\'s {it.algo} is not the one its list gives (try again)')
     part.replace(dest)
+
+
+def turnip_v41():
+    """Cache StevenMXZ's standard Gen8 release with its package label, outside the game and bundle."""
+    lib = toolchain.find_turnip()
+    if not lib:
+        item = Item('Turnip Gen8', 'V41', 'https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v27-r4/Turnip_Gen8_V41.zip',
+                    2589370, '7de273e2f306beaa3134d64e922f15ddd0a4a841a062e81b1d8a4877b4ae6906', 'sha256',
+                    str(toolchain.TURNIP_DIR), 'https://docs.mesa3d.org/license.html')
+        root = player_tools() / item.folder
+        lib = root / toolchain.TURNIP_LIB
+        say(f'Downloading Turnip Gen8 V41 from {item.url}')
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=root) as tmp:
+                arc = Path(tmp) / 'driver.zip'
+                _download(item, arc)
+                with zipfile.ZipFile(arc) as z:
+                    for name in ('meta.json', lib.name):
+                        Path(z.extract(name, tmp)).replace(root / name)
+        except (OSError, zipfile.BadZipFile, KeyError) as e:
+            raise BuildError(f'Cannot install Turnip Gen8 V41: {e}. Use --vulkan-driver system or supply a local .so.') from e
+    if hashlib.sha256(lib.read_bytes()).hexdigest() != toolchain.TURNIP_SHA256:
+        raise BuildError(f'{lib}: SHA-256 mismatch for Turnip Gen8 V41. Replace it with the standard release.')
+    return lib
 
 
 def _unzip(arc, into):   # zipfile drops Unix modes and symlinks; the NDK and platform-tools need both outside Windows
