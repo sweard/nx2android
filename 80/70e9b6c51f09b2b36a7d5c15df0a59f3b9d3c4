@@ -1,0 +1,35 @@
+nxnative/dm/games/0100505021440000/android.tsv
+  s_632eca3848ed24::t_254724e1cf8d99 2-4
+nxnative/dm/games/010055D009F78000/android.tsv
+  s_632eca3848ed24::t_254724e1cf8d99 2-4,11
+nxnative/dm/games/010055D009F78000/README.md
+  s_632eca3848ed24::t_254724e1cf8d99 46,50
+nxnative/dm/games/010055D009F78000/export_presets.json
+  s_04f89f64384d87::t_665c2a4665b9ae 110,116-118
+nxnative/dm/games/0100505021440000/export_presets.json
+  s_632eca3848ed24::t_d66515403bb814 79,88-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8070e9b6c51f09b2b36a7d5c15df0a59f3b9d3c4",
+  "prompts": {},
+  "sessions": {
+    "s_04f89f64384d87": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_632eca3848ed24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
