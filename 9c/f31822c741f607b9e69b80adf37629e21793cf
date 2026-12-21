@@ -1,0 +1,62 @@
+tests/test_driver.py
+  s_632eca3848ed24::t_90e7ffab6c3a8a 3,5,10,53-78,80,82-103
+  s_632eca3848ed24::t_fb3f34405eb425 79,81
+  s_632eca3848ed24::t_562104870be63a 157-158
+  s_632eca3848ed24::t_9bf323170d9ab7 104
+porter/export_presets.py
+  s_632eca3848ed24::t_704fd9ab7ab5e3 12,119-120,122-123
+porter/pipeline.py
+  s_632eca3848ed24::t_704fd9ab7ab5e3 10,358,607-620
+  s_33a7cc136c323a::t_8f2da1b2d8ee0a 621
+docs/X9U_EXPORT_ARCHIVE.md
+  s_632eca3848ed24::t_3a804692147ab8 12-18
+porter/fetch.py
+  s_632eca3848ed24::t_3f8db154fd00a3 5,11,105-127
+  s_33a7cc136c323a::t_36a4522089e95d 128-129
+packaging/INSTALL.md
+  s_632eca3848ed24::t_3a804692147ab8 50-51
+porter/cli.py
+  s_632eca3848ed24::t_907119ed69b1dd 53-56
+nxnative/dm/android/tools/android_profile.py
+  s_632eca3848ed24::t_000ccfcbfdade2 191
+nxnative/dm/android/apk/apkdriver.py
+  s_632eca3848ed24::t_562104870be63a 36-39
+tests/test_porter.py
+  s_632eca3848ed24::t_000ccfcbfdade2 41
+porter/toolchain.py
+  s_632eca3848ed24::t_3f8db154fd00a3 14-16,91,96-97
+porter/config.py
+  s_632eca3848ed24::t_704fd9ab7ab5e3 16
+gui/app.py
+  s_632eca3848ed24::t_907119ed69b1dd 113-116
+docs/DEVELOPMENT_GUIDE.md
+  s_632eca3848ed24::t_3a804692147ab8 78-90,119-122
+docs/ARCHITECTURE.md
+  s_632eca3848ed24::t_3a804692147ab8 280,373
+README.md
+  s_632eca3848ed24::t_3a804692147ab8 114-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9cf31822c741f607b9e69b80adf37629e21793cf",
+  "prompts": {},
+  "sessions": {
+    "s_33a7cc136c323a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2972e-90a8-7951-a6f9-a3c9f373d901",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_632eca3848ed24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
