@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from porter import export_presets as exports, host
+from porter import datapack, export_presets as exports, host
 from porter.pipeline import Options
 from porter.upstream import BuildError, android_profile, game, nsp
 from test_provisional_patch_warning import fixture_nso
@@ -51,6 +51,24 @@ class ExportPresets(unittest.TestCase):
                     manifest['export_preset']['sha256'] = '0' * 64
                     with self.assertRaisesRegex(BuildError, 'preset changed'):
                         host.check_profile('org.example.test', manifest, g.id)
+
+    def test_digimon_replay_settings_reach_the_exported_data_pack(self):
+        g = game.load('010062E01FE0C000')
+        replay = ['DM_NVN_ASYNC=1', 'DM_VK_MT_REPLAY=1', 'DM_NVN_ACQ_REPLAYED=0',
+                  'DM_PIN_REPLAY=prime', 'DM_VK_PASS_SPLIT=128', 'DM_VK_PASS_SPLIT_DEPTH=1']
+        keys = {row.split('=')[0] for row in replay}
+        for name in ('', 'x9u-sdk-cuts', 'x9u'):
+            with self.subTest(preset=name), tempfile.TemporaryDirectory() as tmp:
+                selected = exports.materialize(g, exports.load(g, name), tmp, name) if name else g
+                profile = android_profile.AndroidProfile(selected)
+                dst = Path(tmp) / 'data'
+                datapack.build(dst, profile=profile, version='v262144', display='1.2.2',
+                               patched=None, romfs=None, shaders=None)
+                rows = (dst / 'env.txt').read_text().splitlines()
+                self.assertCountEqual([row for row in rows if row.split('=')[0] in keys],
+                                      [] if name == 'x9u' else replay)
+                if name == 'x9u-sdk-cuts':
+                    self.assertCountEqual(profile.env, replay)
 
     def test_digimon_receipts_before_android_notes_still_select_their_own_recipe(self):
         g = game.load('010062E01FE0C000')

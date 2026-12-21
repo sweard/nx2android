@@ -1,4 +1,6 @@
 # Digimon Story: Time Stranger on Android (Unreal Engine 4 on SDK 20.5.21, update 1.2.2 with its 14 DLC; keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-21 PMA110, Android 17, Adreno 840, Turnip da3f9ea9b1, 1.2.2, x9u-sdk-cuts release c545773d143a.
+# Underground tracks, Handheld, no upscaling or frame generation. Camera pans with replay and pass splitting settings varied. See docs/VULKAN_REVIEW_TODO.md.
 # 2026-12-21 PMA110, Android 17, Adreno 840, Turnip da3f9ea9b1, 1.2.2, x9u-sdk-cuts release.
 # At the underground tracks, switched between Handheld, Docked and Vela 1080p. Checked SGSR to 1440p and FG2. See docs/VELA_TODO.md.
 # 2026-12-21 PMA110, Android 17, Adreno 840, Turnip da3f9ea9b1, 1.2.2, release 61d45b29 vs 15b13ee7.

@@ -115,8 +115,12 @@ and distinguishes the installed state from later repository defaults.
 
 Presets materialize ordinary profile files inside the game's build folder and
 run the regular pipeline. A mismatched build or rewritten cut/observation table
-stops the export. The Digimon recipe explicitly retains its unpatched SDK; this
-does not remove that SDK's patches from the default registry. A preset's shader
+stops the export. For Digimon Story Time Stranger 1.2.2, `x9u` retains the
+original unpatched SDK and empty profile environment. New `x9u-sdk-cuts`
+data packs keep the SDK cuts and include the standard profile's replay and
+pass splitting settings. The preset leaves the FPS cap and aspect ratio
+unchanged. Install the new data pack to apply the settings to an existing
+port. An APK-only update leaves its `env.txt` in place. A preset's shader
 tables can request regeneration from its pinned update. This is distinct from
 verifying the shader bundle currently installed on a phone.
 

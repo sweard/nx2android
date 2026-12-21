@@ -48,7 +48,7 @@ receipts; it did not install, launch, stop, remove or modify any application.
 APK updates alone do not apply rewritten SDK cuts.
 
 The subsequent Digimon SDK-only deployment is archived separately as
-`x9u-sdk-cuts`; the original `x9u` recipe still represents the pre-patch state.
+`x9u-sdk-cuts`. The original `x9u` recipe still represents the pre-patch state.
 The formal APK read the original save and captured/restored a new checkpoint,
 but rejected a checkpoint captured before the SDK change. No historical
 checkpoint existed on that device at the start. Those SDK tests used the selected
@@ -58,6 +58,13 @@ and menu ghosting in the tested field scene. See the
 [SDK verification record](../probes/digimon_sdk_x9u.md) and
 [driver comparison](../probes/digimon_render_x9u.md) for evidence and limits.
 The archive records packaged drivers, not private player driver preferences.
+
+After the [2026-12-21 Digimon tests](VULKAN_REVIEW_TODO.md), new
+`x9u-sdk-cuts` packs explicitly set `DM_NVN_ASYNC=1`, `DM_VK_MT_REPLAY=1`,
+`DM_NVN_ACQ_REPLAYED=0`, `DM_PIN_REPLAY=prime`, `DM_VK_PASS_SPLIT=128` and
+`DM_VK_PASS_SPLIT_DEPTH=1`. These rows are the only change to the exported
+configuration. Older receipts for this preset remain valid for host updates,
+which leave the installed data pack unchanged.
 
 All nine materialized profiles build as Android debug and release libraries.
 Synthetic rewrite tests check the SDK omission, cache invalidation, wrong-module
