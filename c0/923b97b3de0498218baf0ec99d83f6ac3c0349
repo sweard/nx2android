@@ -1,0 +1,97 @@
+docs/VELA_TODO.md
+  s_632eca3848ed24::t_e7afede4e7ff79 66-90
+  s_04f89f64384d87::t_454f5d47802699 21
+  s_632eca3848ed24::t_c9331ee645b3f2 117-143
+  s_632eca3848ed24::t_06fd22f51d91ba 30-31,91-115
+  s_632eca3848ed24::t_213e4abd34e4ec 32-65
+  s_632eca3848ed24::t_f8cb8ab74d818d 116
+devtools/build_vela_sr.py
+  s_632eca3848ed24::t_cbf5b3a627638d 1-54,59-64,66-71
+  s_04f89f64384d87::t_3f943d7f95f8bc 55-58,65
+tests/test_vk_present_timing.py
+  s_04f89f64384d87::t_5b4d04e1f64567 78,96,121-123
+docs/ARCHITECTURE.md
+  s_632eca3848ed24::t_c07d70aad77935 599
+  s_04f89f64384d87::t_454f5d47802699 597-598
+nxnative/dm/android/gfx_vk_core.c
+  s_632eca3848ed24::t_f8700ec108a4ef 12,527
+tests/test_render_1080.py
+  s_632eca3848ed24::t_126f54b0df6fef 1,7,9,12-22,24-56,58-76,80-88,90-91,93-111,113-117,119
+  s_04f89f64384d87::t_5b4d04e1f64567 77-79,112
+nxnative/dm/games/010062E01FE0C000/android.tsv
+  s_632eca3848ed24::t_e7afede4e7ff79 2-3
+  s_632eca3848ed24::t_147eed405063f5 4-5
+nxnative/dm/android/vela/npusr.cpp
+  s_632eca3848ed24::t_7679a4ec0cdafc 6-29,33,49-203
+  s_632eca3848ed24::t_7aa60e9719b918 30-32,34-48
+  s_632eca3848ed24::t_cbf5b3a627638d 1-5,204
+nxnative/dm/android/apk/vela_sr_0321.sha256
+  s_632eca3848ed24::t_3920cd2b59a276 1-2
+  s_04f89f64384d87::t_5e618cb6beda38 3-10
+tests/test_overlay_visibility.py
+  s_632eca3848ed24::t_f8700ec108a4ef 78,761
+nxnative/dm/android/apk/mkapk.py
+  s_632eca3848ed24::t_f8700ec108a4ef 94-104
+  s_04f89f64384d87::t_a3a0cd9fb71adf 13
+nxnative/dm/android/gfx_vk_present.c
+  s_632eca3848ed24::t_f8700ec108a4ef 563
+  s_04f89f64384d87::t_5b4d04e1f64567 2495,2497-2501,2535
+  s_04f89f64384d87::t_f75bc962f0b558 214,2492-2494,2496,2502-2506,2550-2552,2569-2570
+nxnative/dm/games/010062E01FE0C000/export_presets.json
+  s_632eca3848ed24::t_e7afede4e7ff79 60,138,147-158
+nxnative/dm/android/render_1080.c
+  s_632eca3848ed24::t_f8700ec108a4ef 5-11,14-20,23-25
+docs/DEVELOPMENT_GUIDE.md
+  s_632eca3848ed24::t_c07d70aad77935 623,628,631
+  s_04f89f64384d87::t_454f5d47802699 588,590,608,621-622,624-627,629-630
+nxnative/dm/android/gfx_vk_vela.h
+  s_04f89f64384d87::t_5b4d04e1f64567 10
+  s_632eca3848ed24::t_f8700ec108a4ef 7-9
+nxnative/dm/games/0100505021440000/android.tsv
+  s_632eca3848ed24::t_213e4abd34e4ec 2-3
+  s_632eca3848ed24::t_147eed405063f5 4
+  s_04f89f64384d87::t_c572fe0e6de06d 5
+nxnative/dm/android/render_1080.h
+  s_632eca3848ed24::t_f8700ec108a4ef 3,8-9
+nxnative/dm/android/front_android.c
+  s_632eca3848ed24::t_f8700ec108a4ef 216,240-242,261-265,280,962,975,977
+nxnative/dm/games/0100505021440000/export_presets.json
+  s_632eca3848ed24::t_213e4abd34e4ec 79,88-90
+nxnative/dm/android/gfx_vk_vela.c
+  s_04f89f64384d87::t_f75bc962f0b558 50,66,69-72,75,95-100,113,183,227-235,247-274,279-291,293-303
+  s_04f89f64384d87::t_3f943d7f95f8bc 67-68
+  s_04f89f64384d87::t_5b4d04e1f64567 190,236-246,275-278,292
+  s_632eca3848ed24::t_144d3aa82b9fa5 304
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_632eca3848ed24::t_f8700ec108a4ef 370
+tests/test_vk_vela.py
+  s_04f89f64384d87::t_3f943d7f95f8bc 125-130
+  s_632eca3848ed24::t_126f54b0df6fef 113-124
+  s_632eca3848ed24::t_09d0192683eb38 159-163
+porter/cli.py
+  s_04f89f64384d87::t_9432cd88638ffd 30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0923b97b3de0498218baf0ec99d83f6ac3c0349",
+  "prompts": {},
+  "sessions": {
+    "s_04f89f64384d87": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_632eca3848ed24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
