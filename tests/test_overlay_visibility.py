@@ -75,7 +75,7 @@ static void dm_haptics_android_tap(void) {}
 static int docked, full_hd, modes = 2;
 static void dm_set_opmode(int mode) { assert(mode == 0 || mode == 1); docked = mode; }
 static void dm_render_1080_select(int selected) { full_hd = selected; }
-static int dm_render_mode(void) { return docked + full_hd; }
+static int dm_render_mode(void) { return full_hd ? 2 : docked; }
 static int dm_render_modes(void) { return modes; }
 static int pad_labels(void) { return 0; }
 static void menu_tab(int tab) { (void)tab; }
@@ -758,7 +758,7 @@ int main(int argc, char **argv) {
             menu_mode(2); assert(!docked && !full_hd);
             modes = 3;
             menu_do(OVM_MODE); assert(docked && !full_hd);
-            menu_do(OVM_MODE); assert(docked && full_hd);
+            menu_do(OVM_MODE); assert(!docked && full_hd);
             menu_do(OVM_MODE); assert(!docked && !full_hd);
             modes = 2;
         }

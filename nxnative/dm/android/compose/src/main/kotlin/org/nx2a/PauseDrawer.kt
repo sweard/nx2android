@@ -367,7 +367,7 @@ private fun choiceLabels(item: MenuItem, supports1080p: Boolean): List<String> {
     fun localized(english: List<String>, chinese: List<String>) = english.zip(chinese, GameUi::tr)
     return when (item) {
         MenuItem.MODE -> if (supports1080p)
-            localized(listOf("Handheld", "Docked", "1080p scene"), listOf("掌机", "底座", "场景 1080p"))
+            localized(listOf("Handheld", "Docked", "Vela 1080p"), listOf("掌机", "底座", "Vela 1080p"))
         else localized(listOf("Handheld", "Docked"), listOf("掌机", "底座"))
         MenuItem.PAD -> localized(listOf("Position", "Label"), listOf("位置", "标签"))
         MenuItem.ZONE -> localized(listOf("Circle", "Half screen"), listOf("圆圈", "半屏"))

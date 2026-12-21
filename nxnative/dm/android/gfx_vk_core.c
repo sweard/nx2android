@@ -9,6 +9,7 @@
 #define _GNU_SOURCE
 #include "gfx_vk.h"
 #include "gfx_vk_vela.h"
+#include "render_1080.h"
 #include "nvn_hmap.h"
 #include "nvn_dirty.h"
 #include <android/asset_manager.h>
@@ -523,6 +524,7 @@ void vk_init(void) {
         en.shaderStorageImageExtendedFormats && en.shaderStorageImageWriteWithoutFormat &&
         (V.sg_stages & VK_SHADER_STAGE_COMPUTE_BIT) && (V.sg_ops & vela_ops) == vela_ops)
         vk_vela_configure(p_vkGetInstanceProcAddr);
+    dm_render_1080_support(vk_vela_modes() && vk_vela_sr_packaged());
     size_t dn = pcache_load(); free(ex);
     VKLOG("%s, Vulkan %u.%u, driver %#x; timeline semaphores %s, BC %s, ASTC %s, geometry shaders %s, nullDescriptor %s, custom border colours %s, depth clip control %s, transform feedback %s; pipeline cache %zu bytes",
           V.props.deviceName, VK_API_VERSION_MAJOR(V.props.apiVersion), VK_API_VERSION_MINOR(V.props.apiVersion), V.props.driverVersion, V.has_timeline ? "yes" : "no (fences)",

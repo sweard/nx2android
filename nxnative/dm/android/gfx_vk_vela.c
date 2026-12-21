@@ -47,6 +47,7 @@ typedef VkResult (*vela_submit)(VkCommandBuffer, VkFence);
 static _Atomic int available;
 static PFN_vkGetInstanceProcAddr get_instance;
 static int (*interpolate_dispatch)(int, const vela_fg_input *, VkFormat, vela_submit, vela_fg_output *, vela_dispatch_stats *);
+static int (*universal)(const vela_fg_input *, VkFormat, vela_submit, int, int, double *);
 static int pan_stage, dispatch_plan;
 static frame_image midpoint;
 static VkExtent2D size;
@@ -62,9 +63,16 @@ static const char *const pan_files[] = {"activity_detail.spv",
     "mlfi/pan_est_0.spv", "mlfi/pan_est_1.spv", "mlfi/pan_est_2.spv", "mlfi/pan_est_3.spv",
     "mlfi/pan_est_4.spv", "mlfi/pan_est_5.spv", "mlfi/pan_est_6.spv", "mlfi/pan_est_7.spv", NULL};
 
+static const char *const sr_files[] = {
+    "sr/cunny4x32_m15x_720_d2s3.bin", "sr/cunny_4x32_540_d2s2.bin",
+    "sr/pack_s2d4_fast.spv", "sr/pyr_down.spv", "sr/flow_coarse.spv",
+    "sr/flow_cand.spv", "sr/flow_cand_fast.spv", "sr/flow_lk_iter.spv",
+    "sr/unpack_temporal_d2s2.spv", "sr/unpack_temporal_d2s3.spv", NULL
+};
+
 static int has_asset(AAssetManager *manager, const char *name) {
     char key[96];
-    snprintf(key, sizeof key, "vela/fg/%s", name);
+    snprintf(key, sizeof key, "vela/%s%s", !strncmp(name, "sr/", 3) ? "" : "fg/", name);
     AAsset *asset = AAssetManager_open(manager, key, AASSET_MODE_UNKNOWN);
     if (!asset) return 0;
     AAsset_close(asset);
@@ -84,6 +92,12 @@ int vk_vela_packaged(void) {
         if (has_asset(manager, pan_files[i]) != pan_stage) return 0;
     return 1;
 }
+int vk_vela_sr_packaged(void) {
+    if (!vk_vela_packaged() || !pan_stage) return 0;
+    AAssetManager *manager = dm_front_assets();
+    for (unsigned i = 0; sr_files[i]; ++i) if (!has_asset(manager, sr_files[i])) return 0;
+    return 1;
+}
 void vk_vela_configure(PFN_vkGetInstanceProcAddr loader) {
     get_instance = loader;
     atomic_store(&available, 1 << FG_MLFI_FG2);
@@ -96,7 +110,7 @@ int vk_vela_has_history(uint64_t ticket, VkFormat fmt, const VkOffset3D crop[2])
 
 static int unpack(const char *dir, const char *name) {
     char key[96], path[PATH_MAX];
-    snprintf(key, sizeof key, "vela/fg/%s", name);
+    snprintf(key, sizeof key, "vela/%s%s", !strncmp(name, "sr/", 3) ? "" : "fg/", name);
     if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path) return 0;
     AAsset *asset = AAssetManager_open(dm_front_assets(), key, AASSET_MODE_STREAMING);
     if (!asset) return 0;
@@ -166,13 +180,14 @@ static int open_bridge(void) {
         return 0;
     }
     interpolate_dispatch = dispatch;
+    universal = dlsym(lib, "vela_universal_balanced");
     const char *plan = getenv("DM_VELA_DISPATCH");
     if (plan && !strcmp(plan, "-1")) dispatch_plan = 2;   // BananaNative Auto for FG2
     else if (plan && plan[0] >= '0' && plan[0] <= '3' && !plan[1]) dispatch_plan = plan[0] - '0';
     if (pan_stage) {
         const char *flow = getenv("DM_VELA_FLOW"), *pan = getenv("DM_VELA_PAN");
         const char *motion = getenv("DM_VELA_LOW_MOTION"), *power = getenv("DM_VELA_POWER");
-        VKLOG("[fg] Vela 0.32.1 FG2 requested: dispatch=%d flow=%s pan=%s low_motion=%s power=%s",
+        VKLOG("[fg] Vela 0.32.1 FG2 configuration: dispatch=%d flow=%s pan=%s low_motion=%s power=%s",
               dispatch_plan, flow ? flow : "1", pan ? pan : "1", motion ? motion : "0", power ? power : "0");
     } else VKLOG("[fg] Vela 0.28 FG2 bridge: dispatch=%d", dispatch_plan);
     return 1;
@@ -207,6 +222,84 @@ static int output_size(VkExtent2D next) {
     }
     size = next;
     return 1;
+}
+
+// The real frame is processed once before presentation. FG, the follow-up
+// present and paused redraws all borrow this same, queue-ordered 1080p image.
+static frame_image sr_image;
+static vkimg_t sr_result;
+static uint64_t sr_ticket;
+static int sr_crop[4];
+static VkFormat sr_format;
+static int sr_failed, sr_loaded;
+
+void vk_vela_sr_reset(void) {
+    sr_ticket = 0;
+}
+
+// The host output can still be in the present queue. The bridge owns only
+// intermediate images, guarded by its last compute fence.
+void vk_vela_sr_stop(void) {
+    if (sr_loaded && universal) universal(NULL, VK_FORMAT_UNDEFINED, submit, 1, 0, NULL);
+    sr_failed = 0;
+    vk_vela_sr_reset();
+}
+
+static int open_sr(void) {
+    if (!interpolate_dispatch && !open_bridge()) return 0;
+    if (!universal) return 0;
+    if (sr_loaded) return 1;
+    const char *base = dm_front_private_dir ? dm_front_private_dir() : NULL;
+    char root[PATH_MAX], dir[PATH_MAX];
+    if (!base || snprintf(root, sizeof root, "%s/vela", base) >= (int)sizeof root ||
+        snprintf(dir, sizeof dir, "%s/sr", root) >= (int)sizeof dir || (mkdir(dir,0700) && errno != EEXIST)) return 0;
+    for (unsigned i = 0; sr_files[i]; ++i) if (!unpack(root, sr_files[i])) return 0;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (vk_fg_create_image(&sr_image, (VkExtent2D){1920,1080}, VK_FORMAT_R8G8B8A8_UNORM, usage) != VK_SUCCESS) {
+        vk_fg_destroy_image(&sr_image);
+        return 0;
+    }
+    sr_result = (vkimg_t){.img = sr_image.image, .full = sr_image.view, .fmt = VK_FORMAT_R8G8B8A8_UNORM,
+        .usage = usage, .w = 1920, .h = 1080, .d = 1, .layers = 1, .levels = 1, .samples = 1,
+        .aspect = VK_IMAGE_ASPECT_COLOR_BIT, .layout = VK_IMAGE_LAYOUT_GENERAL};
+    sr_loaded = 1;
+    return 1;
+}
+
+vkimg_t *vk_vela_upscale(vkimg_t *im, VkFormat fmt, const int crop[4], uint64_t ticket, int fg) {
+    int x = crop ? crop[0] : 0, y = crop ? crop[1] : 0;
+    int w = crop && crop[2] ? crop[2] : (int)im->w, h = crop && crop[3] ? crop[3] : (int)im->h;
+    if (sr_failed || !ticket || !vk_vela_accepts(im, fmt) || x < 0 || y < 0 ||
+        !((w == 1280 && h == 720) || (w == 960 && h == 540)) ||
+        (unsigned)x + w > im->w || (unsigned)y + h > im->h) {
+        static int last_w, last_h;
+        if (!sr_failed && (w != last_w || h != last_h))
+            VKLOG("[sr] bypassing Vela Balanced for %dx%d, keeping the game picture", w, h);
+        last_w = w; last_h = h;
+        vk_vela_sr_reset();
+        return NULL;
+    }
+    if (!sr_loaded && !open_sr()) goto fail;
+    int rect[4] = {x,y,w,h};
+    int reset = !sr_ticket || ticket != sr_ticket + 1 || fmt != sr_format || memcmp(rect, sr_crop, sizeof rect);
+    vela_fg_input in = {.source = im->img, .crop = {{x,y,0},{x+w,y+h,1}}, .ticket = ticket,
+        .target = {1920,1080}, .midpoint = sr_image.image, .midpoint_view = sr_image.view};
+    // CuNNy expects display-referred bytes. Do not decode an sRGB window to linear.
+    VkFormat bytes = fmt == VK_FORMAT_R8G8B8A8_SRGB ? VK_FORMAT_R8G8B8A8_UNORM :
+                     fmt == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : fmt;
+    double ms = 0;
+    if (!universal(&in, bytes == im->fmt ? VK_FORMAT_UNDEFINED : bytes, submit, reset, fg, &ms)) goto fail;
+    if (reset) { vk_vela_forget(); vk_lsfg_forget(); }
+    if (reset || V.fg_trace) VKLOG("[sr] Vela Balanced %dx%d -> 1920x1080, HTP %.2f ms, reset %d", w,h,ms,reset);
+    sr_ticket = ticket;
+    sr_format = fmt;
+    memcpy(sr_crop, rect, sizeof rect);
+    return &sr_result;
+fail:
+    sr_failed = 1;
+    vk_vela_sr_reset();
+    VKLOG("[RED] Vela Balanced SR failed, keeping the game picture and GPU scaling");
+    return NULL;
 }
 
 static int color32(VkFormat fmt) {

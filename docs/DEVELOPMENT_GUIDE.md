@@ -585,9 +585,9 @@ resets each submission; the counter remains cumulative for the host process.
 
 `python -m porter port <folder>` packages `org.nx2a.KeyboardExternalActivity`, its Unicode keyboard and an additional Material 3 pause drawer by default (`--native-keyboard`). In immersive mode, swipe quickly right with one finger from the leftmost 18 dp to open the drawer. The menu button, Android Back and a controller's Home/Menu key open the original pause panel. Visible controls keep their touch targets. The edge strip takes priority over the floating half-screen stick, which can still start anywhere else in its usual area. Touches that already belong to the game keep reaching it until a menu swipe is confirmed. In the drawer, under **Style → Menu theme**, select **System**, **Light** or **Dark**. The choice is remembered per installed app. The layout editor and save picker still use the C overlay and return to the panel or drawer that opened them.
 
-On supported builds, choose **Game → Mode → 1080p scene** (**1080p** on the original panel) to render the scene at 1920×1080. **Docked** lets the game choose its internal resolution, which may be lower even when the window is 1920×1080. Forcing 1080p can increase GPU load and memory use. Select **Docked** or **Handheld** to restore the game's resolution policy. An existing 1440p scene selection switches to 1080p on update. The default, external display resolution and separate **Super resolution** setting are unchanged.
+On a compatible SM8850 NVN build, **Game → Mode → Vela 1080p** selects Handheld and runs Vela Universal Balanced on the game's finished 1280×720 or 960×540 picture, including game UI. The 1920×1080 result feeds any enabled frame generation and then the ordinary display pass. For example, **Super resolution** can still apply SGSR 1.0 from 1080p to a 1440p picture area. The game's internal rendering resolution remains under game control. Native 1080p and other unmatched inputs pass through. A graph error leaves the ordinary display path available. **Handheld** and **Docked** keep the game's original policies.
 
-On 2026-12-13, OCTOPATH TRAVELER II 1.1.1 (v131072, main `0d9649011312f62e93f6a5673a09d7e9`) was tested via USB on an OPPO Find X9 Ultra (PMA110, Android 17, Adreno 840, Turnip 27.0.0-R3) in the town at the inn after loading an in-game save. An instrumented host based on `d4df26cc` showed 1280×720 scene targets in Docked with a 1920×1080 window. At 2560×1440, the right and lower parts of the scene went black during post-processing. The 1080p release APK loaded the previous scene selection at 100%, showed the new mode in both menus and displayed the full scene and HUD with SGSR and Vela RIFE Quality enabled. This run used an in-game save and did not test runtime checkpoint restore.
+The former Unreal-only scene override is retired. A saved 1080p or earlier 1440p scene selection migrates to Vela 1080p on supported builds and Docked elsewhere. Install a full APK to update the drawer, native bridge and assets together.
 
 The Gradle project at `nxnative/dm/android/compose/` builds and shrinks the Android UI with R8. The pause-menu JNI declarations and the existing keyboard, driver and checkpoint callbacks keep their JVM names. Look in the port build's `android/compose/build/outputs/mapping/release/` for the R8 mapping and configuration. The Android resource APK is then combined with the port's native libraries and signed with the player's existing key. An older installed APK needs a new APK from `porter port` to receive the Compose drawer because `porter host` replaces only the native library.
 
@@ -605,7 +605,7 @@ An Android profile with `fps_locks.tsv` gets a menu from the rows for each regis
 
 Run `python -m unittest tests.test_fpslocker_rates tests.test_overlay_layout tests.test_vk_present_timing` to exercise conversion, both NSO layouts, live switching, interpolation and display limits with synthetic data. When device validation is scheduled, compare game time against wall time in the same scene at each rate, include movie transitions, check both real and displayed FPS, and check the frame-time budget after changing the interpolation backend.
 
-### X9U NPU frame generation (local prototype)
+### X9U NPU frame generation and Universal SR (local prototype)
 
 For NVN ports, `python -m porter port` automatically bundles the Snapdragon SM8850 (HTP v81) stage from `tools/vela-stage` in the checkout or `vela-stage` in the player toolchain folder, in that order. Pass `--vela-stage <stage>` to override the directory or `--no-vela-stage` to omit the payload. If neither directory exists, Porter reports that NPU frame generation is unavailable and continues. An incomplete stage fails validation. Direct `mkapk.py` builds with `--lib dmhost --game-mode-performance` also look in `tools/vela-stage` unless explicitly disabled. The default applies to packaging only. The player still chooses a frame generation mode in the game.
 
@@ -618,7 +618,17 @@ python scripts/build_vela_android.py --ndk "$ANDROID_NDK_HOME" \
     --mlfi-graph "$FG_MODELS/mlfi_fg2_192_s160_3lvl_u8.bin" --out "$NEW_STAGE"
 ```
 
-The builder reads `npu-layer/` beside `provider/`, the six QNN libraries under `$RUNTIME/lib` and the Package 40 SM8850 graphs. BananaNative's builder also checks six FSR 4 graphs in `$SR_MODELS`. This project's APK takes only the seven libraries (including `libbanana_vela.so`) and 18 files under `assets/vela/fg`. FG2 uses Balanced timing only. The packager skips BananaNative’s optional `mlfi/warp_predict.spv`. Super resolution continues to run on the GPU.
+The builder reads `npu-layer/` beside `provider/`, the six QNN libraries under `$RUNTIME/lib` and the Package 40 SM8850 graphs. BananaNative's builder also checks six FSR 4 graphs in `$SR_MODELS`. The base FG2 APK takes seven libraries (including `libbanana_vela.so`) and 18 files under `assets/vela/fg`. FG2 uses Balanced timing only. The packager skips BananaNative’s optional `mlfi/warp_predict.spv`. The separate Super resolution switch controls GPU scaling.
+
+For the optional Vela 1080p mode, use the two precompiled CuNNy graphs from `graphs/v81/` in Vela NPU Package 38 (`vela-npu-user-38.tar.zst`, Vela v0.24.0). Verify the archive against `npu/vela-npu-user-38.tar.zst.sha256` in Vela before extracting it. From the nx2android checkout, extend the new FG2 stage before passing it to Porter. Use the same NDK r27c, Vela 0.32.1 sources, BananaNative b13ff793 and QAIRT 2.47 headers as above.
+
+```sh
+python devtools/build_vela_sr.py --banana "$BANANA" --vela "$VELA" \
+    --ndk "$ANDROID_NDK_HOME" --qnn-sdk "$QNN_SDK_ROOT" \
+    --graphs "$PACKAGE38/graphs/v81" --stage "$NEW_STAGE"
+```
+
+This rebuilds `libbanana_vela.so` with the Universal entry point and adds two v81 graphs and eight validated SDR compute shaders to `assets/vela/sr`. The bridge loads the matching QNN context binary on first use. Creating graphs from a weight pack on the phone requires `libQnnHtpPrepare.so`, which the Android inference stage omits. The [SR manifest](../nxnative/dm/android/apk/vela_sr_0321.sha256) pins the inputs to the APK. An unextended FG2 stage still provides frame generation without the third display mode.
 
 The package check matches the bridge, the v81 graph digest and [17 shader digests](../nxnative/dm/android/apk/vela_fg2_0321.sha256). Use a fresh output directory. Some shaders have the same filename across releases but use different bindings. The two Edge Snap passes and eight pan modules now live under `fg/mlfi/`. Complete `98e436f7` and `966fb4c1` stages retain their single `fg/edge_snap480.spv` layout. Only FG2 assets are packaged from the multi-model stage. A host-only update retains the old bridge and shaders. Rebuild the full APK to upgrade Vela.
 

@@ -110,6 +110,24 @@ class VelaFrame(unittest.TestCase):
                     (fg / name).write_bytes(module)
                 balanced = {f'vela/fg/{n}': str(fg / n) for n in (graph, *names)}
                 self.assertEqual(assets(), balanced)
+                bridge.write_bytes(new_bridge + b'vela_universal_balanced\0')
+                sr = fg.parent / 'sr'
+                sr.mkdir(exist_ok=True)
+                required = {}
+                for line in (apk / 'vela_sr_0321.sha256').read_text().splitlines():
+                    digest, name = line.split()
+                    data = name.encode()
+                    digests[data] = digest
+                    path = sr / name
+                    path.write_bytes(data)
+                    required[f'vela/sr/{name}'] = str(path)
+                self.assertEqual(assets(), balanced | required)
+                for name in ('cunny4x32_m15x_720_d2s3.bin', 'cunny_4x32_540_d2s2.bin'):
+                    (sr / name).write_bytes(b'wrong')
+                    rejected(name)
+                    (sr / name).unlink()
+                    rejected(name)
+                    (sr / name).write_bytes(name.encode())
                 # Stock BananaNative output must produce the same midpoint-only APK.
                 bridge.write_bytes(new_bridge + b'warp_predict.spv\0vela_extrapolate\0')
                 prediction = fg / 'mlfi/warp_predict.spv'
@@ -138,6 +156,11 @@ class VelaFrame(unittest.TestCase):
 
     def test_runtime_probes_the_packaged_layout(self):
         src = (ANDROID / 'gfx_vk_vela.c').read_text()
+        sr_manifest = (ANDROID / 'apk/vela_sr_0321.sha256').read_text().splitlines()
+        sr_files = csrc.between(src, 'static const char *const sr_files[]', 'static int has_asset(')
+        self.assertEqual(sr_files.count('"sr/'), len(sr_manifest))
+        for line in sr_manifest:
+            self.assertIn('"sr/' + line.split()[1] + '"', sr_files)
         code = r'''
 #include <assert.h>
 #include <string.h>

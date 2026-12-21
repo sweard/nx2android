@@ -75,7 +75,7 @@ static struct { int has_dynrender; } V = {1};
 static struct { unsigned width, height; } g_sext = {800, 400};
 typedef enum { VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR, VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR } VkSurfaceTransformFlagBitsKHR;
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
-static int g_sr_rotate = 1, full;
+static int g_sr_rotate = 1, full, vela;
 static int logs, sharpness = 50, selected;
 #define VKLOG(...) (++logs)
 #define VK_NULL_HANDLE 0
@@ -93,6 +93,7 @@ static VkImage vk_lsfg_record(int cb, VkImage source, int generated, VkImageView
 static void present(int generated, int bottom_up, int npu) {
     vkimg_t image = {640, 400, 1, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM}, *im = &image;
     int cx = 32, cy = 40, cw = 400, ch = 200, dw = 800, dh = 400, dx = 0, dy = 0;
+    if (vela) { cw=1920; ch=1080; g_sext.width=dw=2560; g_sext.height=dh=1440; }
     if (full) { image.w = cw; image.h = ch; cx = cy = 0; }
     VkOffset3D offsets[2] = {{cx, bottom_up ? cy + ch : cy, 0}, {cx+cw, bottom_up ? cy : cy+ch, 1}};
     VkImage midpoint = npu && generated ? 3 : VK_NULL_HANDLE;
@@ -117,6 +118,9 @@ int main(void) {
     full = 1;
     for (int i = 0; i < 8; ++i) present(i % 2, (i / 2) % 2, (i / 4) % 2);
     assert(logs == 3);
+    vela = 1;
+    for (int i = 0; i < 8; ++i) present(i % 2, (i / 2) % 2, (i / 4) % 2);
+    assert(logs == 4);
 }
 '''
         cc = shutil.which('cc') or shutil.which('clang')

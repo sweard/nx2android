@@ -213,7 +213,7 @@ static void settings_load(const char *checkpoint) {
     char p[600]; snprintf(p, sizeof p, "%s/settings.txt", g_root); FILE *f = fopen(checkpoint ? checkpoint : p, "r"); char line[128];
     int seen_overlay = 0, seen_touch = 0, legacy_backend = -1, framegen_mode = -1;
     if (checkpoint && !f) return;
-    dm_render_1080_select(0);
+    int docked = -1, vela_1080 = 0, legacy_1080 = 0;
     if (checkpoint) {
         atomic_store(&g_set_menu_autohide, 0); atomic_store(&g_menu_reveal_until, 0);
         atomic_store(&g_set_touch, 0); atomic_store(&g_set_display, OV_FIT);
@@ -237,11 +237,9 @@ static void settings_load(const char *checkpoint) {
         else if (fps_opt_parse(line)) {}
         else if (sscanf(line, "sr=%d", &v) == 1) atomic_store(&g_set_sr, v != 0);
         else if (sscanf(line, "sharpness=%d", &v) == 1) atomic_store(&g_set_sharp, v < 0 ? 0 : v > 100 ? 100 : v / 25 * 25);
-        else if (sscanf(line, "render_1080=%d", &v) == 1 || sscanf(line, "render_1440=%d", &v) == 1) dm_render_1080_select(v == 1);
-        else if (sscanf(line, "docked=%d", &v) == 1) {
-            if (checkpoint) dm_set_opmode(v != 0);
-            else setenv("DM_OPMODE", v ? "1" : "0", 1);   // over env.txt's: the host reads it once, at its first query
-        }
+        else if (sscanf(line, "vela_1080=%d", &v) == 1) vela_1080 = v == 1;
+        else if (sscanf(line, "render_1080=%d", &v) == 1 || sscanf(line, "render_1440=%d", &v) == 1) legacy_1080 = v == 1;
+        else if (sscanf(line, "docked=%d", &v) == 1) docked = v != 0;
         else if (sscanf(line, "opacity=%d", &v) == 1) atomic_store(&g_set_opacity, v < OV_OPACITY_MIN ? OV_OPACITY_MIN : v > OV_OPACITY_MAX ? OV_OPACITY_MAX : v);
         else if (sscanf(line, "grid=%d", &v) == 1) atomic_store(&g_set_grid, v != 0);
         else if (sscanf(line, "stick_zone=%d", &v) == 1) atomic_store(&g_set_zone, v != 0);
@@ -260,6 +258,11 @@ static void settings_load(const char *checkpoint) {
         else if (sscanf(line, "menu_y=%d", &v) == 1 && v >= 0 && v <= 10000) { int m = ctl_named("menu"); for (int l = 0; l < 2 && m >= 0; l++) atomic_store(&g_cust[0][l][m][1], v + 1); }   // the editor
     }
     if (f) fclose(f);
+    docked = dm_render_1080_load(docked, vela_1080, legacy_1080);
+    if (docked >= 0) {
+        if (checkpoint) dm_set_opmode(docked);
+        else setenv("DM_OPMODE", docked ? "1" : "0", 1);
+    }
     // Older settings used framegen for any backend. Only backend 1 selected LSFG.
     if (framegen_mode >= 0) atomic_store(&g_set_framegen, framegen_mode);
     else if (legacy_backend >= 0) atomic_store(&g_set_framegen, legacy_backend == 1);
@@ -274,7 +277,7 @@ static void settings_save(void) {
             atomic_load(&g_set_fps), atomic_load(&g_set_sr), atomic_load(&g_set_sharp), atomic_load(&g_set_opacity), atomic_load(&g_set_grid), atomic_load(&g_set_zone));
     fprintf(f, "display=%d\n", atomic_load(&g_set_display));
     // Checkpoint restore saves these settings before the first guest present.
-    if (dm_render_1080_requested()) fprintf(f, "render_1080=1\n");
+    if (dm_render_1080_requested()) fprintf(f, "vela_1080=1\n");
     fps_opt_write(f);
     if (atomic_load(&g_set_labels) >= 0) fprintf(f, "labels=%d\n", atomic_load(&g_set_labels));   // (only once the player chose: until then env.txt decides)
     int backend = atomic_load(&g_set_framegen);
@@ -956,7 +959,7 @@ static void menu_close(void) {
     LOG("[menu] closed: the game goes on (gamepad %s, opacity %d%%, sticks %s, rumble %s, face buttons by %s, frame rate %s %#x, super resolution %s (%d%% sharp), display %s, %s, %s)", atomic_load(&g_set_overlay) ? "on" : "off", atomic_load(&g_set_opacity),
         atomic_load(&g_set_zone) ? "half screen" : "circle",
         atomic_load(&g_set_rumble) ? "on" : "off", pad_labels() ? "label" : "position", atomic_load(&g_set_fps) ? "shown" : "hidden", atomic_load(&g_fps_opts), atomic_load(&g_set_sr) ? "on" : "off",
-        atomic_load(&g_set_sharp), (const char *[]){"fit", "fill", "stretch"}[atomic_load(&g_set_display) % OV_DISPLAY_N], (const char *[]){"handheld", "docked", "docked (1080p scene)"}[dm_render_mode()],
+        atomic_load(&g_set_sharp), (const char *[]){"fit", "fill", "stretch"}[atomic_load(&g_set_display) % OV_DISPLAY_N], (const char *[]){"handheld", "docked", "handheld (Vela 1080p)"}[dm_render_mode()],
         atomic_load(&g_set_touch) ? "touch passthrough: the game's touch screen" : "touch input: the gamepad");
 }
 static void menu_sharp(int v) {   // the Sharpness slider: whole 25 percent steps, drawn at once and saved when the finger lifts or with each controller step
@@ -969,9 +972,9 @@ static void menu_opacity(int v) {   // the slider: a new value is drawn at once 
 }
 static void menu_mode(int v) {
     if (v < 0 || v >= dm_render_modes() || v == dm_render_mode()) return;
-    dm_set_opmode(v != 0);
+    dm_set_opmode(v == 1);
     dm_render_1080_select(v == 2);
-    atomic_fetch_add(&g_fps_ver, 1);   // Docked and 1080p share the operation mode bit.
+    atomic_fetch_add(&g_fps_ver, 1);   // Handheld and Vela 1080p share the operation mode bit.
     settings_save();
     dm_haptics_android_tap();
     dm_overlay_redraw();

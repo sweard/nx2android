@@ -1,123 +1,119 @@
-"""Run the Android scene-size override against synthetic Unreal registrations."""
+"""Test the Handheld + Vela mode and the original-frame handoff without a phone."""
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
+import csrc
 
-DM = Path(__file__).resolve().parents[1] / 'nxnative/dm'
+ANDROID = Path(__file__).resolve().parents[1] / 'nxnative/dm/android'
 
 
-@unittest.skipUnless(sys.platform.startswith(('linux', 'darwin')) and shutil.which('cc'), 'POSIX C compiler required')
-class SceneResolution(unittest.TestCase):
-    def test_docked_scene_and_restore(self):
-        code = r"""
-#include <assert.h>
-#include <sys/uio.h>
-#include <string.h>
-// Synthetic registrations all point into this process. Run even in CI sandboxes
-// where process_vm_readv/writev are blocked by the syscall filter.
-static ssize_t transfer(const struct iovec *dst, const struct iovec *src) {
-    assert(dst->iov_len == src->iov_len);
-    memcpy(dst->iov_base, src->iov_base, src->iov_len);
-    return (ssize_t)src->iov_len;
-}
-static int reads, short_at;
-static ssize_t read_vectors(const struct iovec *dst, int nd, const struct iovec *src, int ns) {
-    assert(nd == ns && nd > 0 && nd <= 3);
-    ssize_t total = 0;
-    if (++reads == short_at) nd--;
-    for (int i = 0; i < nd; i++) total += transfer(dst+i, src+i);
-    return total;
-}
-#define process_vm_readv(pid, l, nl, r, nr, flags) read_vectors(l, nl, r, nr)
-#define process_vm_writev(pid, l, nl, r, nr, flags) transfer(r, l)
-#include "render_1080.c"
-
-module_t g_mod[MAX_MOD];
-int g_nmod = 1;
-static int docked = 1, writes;
-int dm_opmode(void) { return docked; }
-double dm_log_elapsed(void) { return 0; }
-void dm_guest_write_prepare(void *p, size_t n) { assert(p && n == 8); ++writes; }
-
-static uintptr_t objects[4][16];
-static uint32_t *bind_field(int i, int object) {
-    const cvar_layout *f = &profile.fields[i];
-    uintptr_t b = (uintptr_t)g_mod[0].base;
-    uintptr_t *wrapper = (uintptr_t *)(b + f->wrapper);
-    wrapper[0] = b + f->wrapper_vtable;
-    wrapper[1] = (uintptr_t)objects[object];
-    wrapper[2] = wrapper[1] + f->offset;
-    objects[object][0] = b + f->object_vtable;
-    return (uint32_t *)wrapper[2];
-}
-int main(void) {
-    strcpy(g_mod[0].name, "main");
-    g_mod[0].size = 0xa000000;
-    g_mod[0].base = calloc(1, g_mod[0].size);
-    assert(g_mod[0].base);
-    dm_render_1080_select(1);
-    assert(dm_render_1080_requested());  // settings round-trip before first present
-    dm_render_1080_tick();
-    assert(!writes && dm_render_modes() == 2 && dm_render_mode() == 1);
-    if (!profile.build) { free(g_mod[0].base); return 0; }
-    strcpy(g_mod[0].build_id, profile.build);
-    uint32_t *screen = bind_field(0,0), *dynamic = bind_field(1,1);
-    uint32_t *secondary = profile.fields[2].wrapper ? bind_field(2,2) : NULL;
-    screen[0] = float_bits(70); screen[1] = float_bits(75);
-    dynamic[0] = 2; dynamic[1] = 1;
-    objects[1][0]++;
-    dm_render_1080_tick();
-    assert(!writes && dm_render_modes() == 2);
-    objects[1][0]--;
-    for (short_at=1; short_at<=2; short_at++) {
-        reads=0; dm_render_1080_tick(); assert(!writes && dm_render_modes()==2);
-    }
-    short_at=0;
-    uintptr_t *first = (uintptr_t *)((uintptr_t)g_mod[0].base+profile.fields[0].wrapper);
-    first[1] = UINTPTR_MAX - profile.fields[0].offset + 1; first[2] = 0;
-    dm_render_1080_tick(); assert(!writes && dm_render_modes()==2);
-    bind_field(0,0);
-    docked = 0; dm_render_1080_tick();
-    assert(!writes && dm_render_modes() == 3 && dm_render_mode() == 0);
-    docked = 1; dm_render_1080_tick();
-    assert(dm_render_mode() == 2 && screen[0] == float_bits(100.f) && screen[1] == screen[0]);
-    assert(dynamic[0] == 0 && dynamic[1] == 0);
-    if (secondary) assert(secondary[0] == float_bits(100) && secondary[1] == secondary[0]);
-    int n = writes; reads=0; dm_render_1080_tick(); assert(n == writes);
-    assert(reads == (secondary ? 5 : 4));
-    screen[1] = float_bits(80); dm_render_1080_tick();
-    assert(screen[1] == screen[0]);
-    assert(dm_render_1080_release());  // capture without baking in the override
-    assert(screen[0] == float_bits(70) && screen[1] == float_bits(80));
-    assert(dynamic[0] == 2 && dynamic[1] == 1);
-    if (secondary) assert(!secondary[0] && !secondary[1]);
-    objects[1][0]++;
-    dm_render_1080_tick();
-    assert(dm_render_modes() == 2 && screen[0] == float_bits(70));
-    objects[1][0]--;
-    dm_render_1080_tick();
-    uint32_t *replacement = bind_field(0,3);
-    screen[0] = 123; replacement[0] = float_bits(90);
-    dm_render_1080_tick();
-    assert(screen[0] == 123 && replacement[0] == float_bits(100.f));
-    dynamic[1] = 3;
-    dm_render_1080_select(0); dm_render_1080_tick();
-    assert(screen[0] == 123 && replacement[0] == float_bits(90));
-    assert(dynamic[0] == 2 && dynamic[1] == 3 && dm_render_mode() == 1);
-    free(g_mod[0].base);
-}
-"""
+class Vela1080(unittest.TestCase):
+    def check_c(self, code):
+        cc = shutil.which('cc') or shutil.which('clang')
+        if not cc:
+            self.skipTest('a C compiler is required')
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / 'check.c').write_text(code)
-            for title in ('0100A3501946E000', '01001300232F4000', '0100B8A026F14000',
-                          '0100505021440000', '0100D7C01F254000', '0100000000010000'):
-                with self.subTest(title=title):
-                    (root / 'game_profile.h').write_text(f'#define DM_GAME_PROGRAM_ID 0x{title}ull\n')
-                    subprocess.run(['cc', '-std=gnu11', '-D_GNU_SOURCE', '-Wall', '-Werror',
-                                    '-I', tmp, '-I', str(DM / 'android'), '-I', str(DM / 'host'),
-                                    'check.c', '-o', 'check'], cwd=tmp, check=True)
-                    subprocess.run([str(root / 'check')], cwd=tmp, check=True, timeout=10)
+            src = Path(tmp) / 'test.c'
+            src.write_text('#include <assert.h>\n#include <stdint.h>\n#include <string.h>\n' + code)
+            exe = str(src.with_suffix(''))
+            subprocess.run([cc, '-std=gnu11', '-I', str(ANDROID), str(src), '-o', exe], check=True)
+            subprocess.run([exe], check=True)
+
+    def test_modes_and_settings(self):
+        code = (ANDROID / 'render_1080.c').read_text().replace('#include "hle.h"', '')
+        self.check_c(r"""
+static int docked, packaged;
+static int dm_opmode(void) { return docked; }
+static void dm_set_opmode(int m) { docked = m; }
+""" + code + r"""
+int vk_vela_sr_packaged(void) { return packaged; }
+int main(void) {
+    assert(dm_render_modes()==2);
+    assert(dm_render_1080_load(-1,0,0)==-1);
+    assert(dm_render_1080_load(0,0,0)==0);
+    assert(dm_render_1080_load(1,0,0)==1);
+    assert(dm_render_1080_load(0,1,0)==1);
+    assert(dm_render_1080_load(1,0,1)==1);
+    packaged=1;
+    docked=dm_render_1080_load(1,0,1);
+    assert(!docked && dm_render_1080_requested());
+    dm_render_1080_support(0);
+    assert(docked && dm_render_modes()==2 && !dm_render_1080_requested());
+    dm_render_1080_support(1);
+    docked=dm_render_1080_load(0,1,0);
+    assert(!docked && dm_render_mode()==2 && dm_render_modes()==3);
+    docked=dm_render_1080_load(0,0,0);
+    assert(!docked && dm_render_mode()==0 && !dm_render_1080_requested());
+    dm_render_1080_select(1);
+    assert(dm_render_mode()==2 && !dm_opmode());
+    dm_render_1080_select(0);
+    dm_set_opmode(1);
+    assert(dm_render_mode()==1 && !dm_render_1080_requested());
+    return 0;
+}
+""")
+
+    def test_only_new_originals_feed_temporal_sr(self):
+        vela = (ANDROID / 'gfx_vk_vela.c').read_text()
+        present = (ANDROID / 'gfx_vk_present.c').read_text()
+        self.check_c(r"""
+typedef int VkImage, VkImageView, VkFormat;
+typedef struct {int x,y,z;} VkOffset3D;
+typedef struct {unsigned width,height;} VkExtent2D;
+typedef struct {unsigned w,h; int fmt,img;} vkimg_t;
+enum { VK_FORMAT_R8G8B8A8_UNORM=1, VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_UNDEFINED=0 };
+#define VKLOG(...) ((void)0)
+""" + csrc.between(vela, 'enum { VELA_FG_MLFI_FG2', 'typedef struct {\n    VkImage image;') + r"""
+static struct { int image,view; } sr_image={5,6};
+static vkimg_t sr_result={1920,1080,1,5};
+static int sr_loaded=0, sr_failed, sr_crop[4], sr_format;
+static uint64_t sr_ticket;
+static int mode, fg, calls, resets, fail, open_count, window_format, forgotten;
+static struct { int fg_trace; } V;
+static int vk_vela_accepts(vkimg_t *im,int fmt) {return !!fmt;}
+static void framegen_forget(void) { ++forgotten; }
+static void vk_vela_forget(void) { ++forgotten; }
+static void vk_lsfg_forget(void) {}
+static void vk_vela_sr_stop(void) { sr_failed=0; sr_ticket=0; }
+static int open_sr(void) { ++open_count; return sr_loaded=1; }
+static int dm_framegen_enabled(void) { return fg; }
+static int dm_render_mode(void) { return mode; }
+static int submit;
+static int universal(const vela_fg_input *in,int copy,int s,int reset,int live,double *ms) {
+    assert(in->target.width==1920 && in->target.height==1080 && in->midpoint==5);
+    assert(live==fg && in->ticket && in->source==3 && copy==0);
+    ++calls; resets+=reset;
+    return !fail;
+}
+""" + csrc.function(vela, 'void vk_vela_sr_reset(') + csrc.function(vela, 'vkimg_t *vk_vela_upscale(') +
+            csrc.function(present, 'static vkimg_t *prepare_game_picture(') + r"""
+int main(void) {
+    vkimg_t im={1280,720,1,3};
+    for (mode=0;mode<=1;mode++) assert(prepare_game_picture(&im,1,NULL,1)==&im);
+    assert(!calls && !open_count && !forgotten);
+    mode=2;
+    assert(prepare_game_picture(&im,0,NULL,1)==&im); // GL import
+    assert(prepare_game_picture(&im,1,NULL,0)==&im);
+    assert(prepare_game_picture(&im,1,NULL,1)==&sr_result);
+    assert(calls==1 && resets==1 && forgotten==1 && window_format==1);
+    fg=1;
+    assert(prepare_game_picture(&im,1,NULL,2)==&sr_result);
+    assert(calls==2 && resets==1);
+    int crop[4]={20,10,960,540};
+    assert(prepare_game_picture(&im,1,crop,3)==&sr_result);
+    assert(prepare_game_picture(&im,1,crop,6)==&sr_result);
+    assert(resets==3 && calls==4);
+    crop[0]=500;
+    assert(prepare_game_picture(&im,1,crop,7)==&im);
+    im.w=1920; im.h=1080;
+    assert(prepare_game_picture(&im,1,NULL,8)==&im);
+    assert(calls==4 && forgotten==4);
+    fail=1;
+    assert(prepare_game_picture(&im,1,crop,9)==&im);
+    assert(prepare_game_picture(&im,1,crop,10)==&im);
+    assert(calls==5 && open_count==1 && sr_failed);
+    return 0;
+}
+""")

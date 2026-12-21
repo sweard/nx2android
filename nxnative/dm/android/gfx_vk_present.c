@@ -211,7 +211,7 @@ static void swap_destroy(void) {
     present_time_reset();
     if (g_swap) { vk_dq_before_queue(); pthread_mutex_lock(&g_vk_queue_mu); VkResult idle = vkQueueWaitIdle(V.q); pthread_mutex_unlock(&g_vk_queue_mu);
                   present_check(idle, "queue idle");
-                  vk_lsfg_destroy(); vk_vela_forget(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
+                  vk_lsfg_destroy(); vk_vela_forget(); vk_vela_sr_reset(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
                   for (uint32_t i = 0; i < g_nsimg; i++) { vkDestroySemaphore(V.dev, g_done_sem[i], NULL); g_done_sem[i] = VK_NULL_HANDLE; }
                   vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE; rot_drop_image(); g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR; }
     if (g_surf) { vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
@@ -560,7 +560,7 @@ static const char *ovm_button(int it) {
     default: return NULL;
     }
 }
-static const char *ovm_mode(int i) { return i == 2 ? "1080p" : i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
+static const char *ovm_mode(int i) { return i == 2 ? "Vela 1080p" : i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
 static const char *ovm_pad(int i) { return i ? TR("Label", "标签") : TR("Position", "位置"); }   // a controller's face buttons (front_android.c pad_labels)
 static const char *ovm_zone(int i) { return i ? TR("Half", "半屏") : TR("Circle", "圆圈"); }   // the sticks' touch area (dm_overlay_stick_zone); "Half screen" was the widest row, and the widest row sets every label's size (ov_menu_panel)
 static const char *ovm_display(int i) { return i == OV_STRETCH ? TR("Stretch", "拉伸") : i == OV_FILL ? TR("Fill", "填充") : TR("Fit", "适应"); }   // (overlay_layout.h ov_fit)
@@ -2489,6 +2489,21 @@ void dm_checkpoint_present_end(void) {
 }
 #endif
 
+// Run before display fitting: Fill must not crop the fixed-size network input.
+// Only original NVN frames come here, never an overlay redraw or an FG midpoint.
+static vkimg_t *prepare_game_picture(vkimg_t *im, VkFormat format, const int crop[4], uint64_t ticket) {
+    static int selected, was_sr;
+    vkimg_t *picture = NULL;
+    int enabled = dm_render_mode() == 2;
+    if (enabled) picture = vk_vela_upscale(im, format, crop, ticket, dm_framegen_enabled());
+    else if (selected) vk_vela_sr_stop();
+    selected = enabled;
+    if (was_sr && !picture) framegen_forget();
+    was_sr = !!picture;
+    window_format = picture ? picture->fmt : format;
+    return picture ? picture : im;
+}
+
 static void *present_thread(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk present");
     typeof(g_pq[0]) last = {0};
@@ -2517,6 +2532,7 @@ static void *present_thread(void *arg) {
                 if (dm_game_held() || !dm_framegen_enabled()) {
                     g_fg_cadence = (framegen_cadence){0};
                     g_fg_sample_ns = 0;
+                    if (dm_game_held()) vk_vela_sr_reset();
                     framegen_forget();
                     dm_perf_framegen_rate(0);
                 }
@@ -2531,8 +2547,9 @@ static void *present_thread(void *arg) {
         pthread_mutex_lock(&g_present_mu);
         if (e.im && swap_make()) {
             last = e;
-            window_format = e.format;
-            present_game_frame(e.im, e.has_crop ? e.crop : NULL, e.period, e.n, e.ready_ns, queued);
+            last.im = prepare_game_picture(e.im, e.format, e.has_crop ? e.crop : NULL, e.n);
+            if (last.im != e.im) last.has_crop = 0;
+            present_game_frame(last.im, last.has_crop ? last.crop : NULL, e.period, e.n, e.ready_ns, queued);
         } else { framegen_forget(); dm_perf_framegen_rate(0); }
         pthread_mutex_unlock(&g_present_mu);
         pthread_mutex_lock(&g_pq_mu); g_pq_tail++; g_pq_done = e.n; pthread_cond_broadcast(&g_pq_cv); pthread_mutex_unlock(&g_pq_mu);
@@ -2549,7 +2566,8 @@ static uint64_t present_enqueue(vkimg_t *im, VkFormat format, const int crop[4],
             if (swap_make()) {
                 poll_framegen(mono_ns());
                 dm_perf_framegen_rate(0);
-                present_window(im, crop, period, n, PRESENT_REAL);
+                vkimg_t *picture = prepare_game_picture(im, format, crop, n);
+                present_window(picture, picture == im ? crop : NULL, period, n, PRESENT_REAL);
             }
             pthread_mutex_unlock(&g_present_mu);
         }

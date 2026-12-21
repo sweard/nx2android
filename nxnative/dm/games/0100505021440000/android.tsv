@@ -1,4 +1,8 @@
 # DRAGON QUEST VII Reimagined, Asian release (0100505021440000) on Android (keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-21 PMA110, Android 17, Adreno 840, Turnip c5ef4bdfab, Asian 1.2.0, x9u release.
+# At the village steps, switched between Handheld, Docked and Vela 1080p. Checked SGSR to 1440p and FG2. See docs/VELA_TODO.md.
+# 2026-12-21 PMA110, Android 17, Adreno 840, Turnip c5ef4bdfab, 1.2.0, release 61d45b29 vs 15b13ee7.
+# Right-stick camera pans at the first village steps, docked, FG2 at 60 FPS, SR off. See docs/VELA_TODO.md.
 # The Korean / Chinese release of DRAGON QUEST VII Reimagined, the game the JP/WW profile (dm/games/0100A9D01C446000) covers: Unreal Engine 4.27 on SDK 19.3.1, update 1.1.0 (v65536), the same
 # sdk and subsdk0 builds (byte for byte), and this main build's allocator cut and vtable found again (patches.py, ue_malloc.tsv). Unreal's 37 GB allocator is cut and the engine region capped at
 # 2 GB (game_args) as in the JP/WW profile; the shaders are LZ4 blocks in pakchunk0-Switch.pak, which uepak.py decodes without the device (63,153 translated, 1,054 MB), one output-typed by hand

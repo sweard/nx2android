@@ -1,9 +1,9 @@
 #pragma once
 
-// Android's third mode still reports docked to the guest and to HID.
+// Vela uses Handheld. Only the presenter produces a 1920x1080 picture.
 int dm_render_modes(void);
 int dm_render_mode(void);
 int dm_render_1080_requested(void);
 void dm_render_1080_select(int enabled);
-void dm_render_1080_tick(void);
-int dm_render_1080_release(void);
+int dm_render_1080_load(int docked, int saved, int legacy);
+void dm_render_1080_support(int enabled);

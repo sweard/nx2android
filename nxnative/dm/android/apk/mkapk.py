@@ -10,7 +10,7 @@ _p = _ap.ArgumentParser(); _p.add_argument('so'); _p.add_argument('out'); _p.add
 _p.add_argument('--label', default='NX2A Probe'); _p.add_argument('--lib', default='probe'); _p.add_argument('--landscape', action='store_true')
 _vela = _p.add_mutually_exclusive_group()
 _vela.add_argument('--vela-stage', type=Path, help='override tools/vela-stage for an NVN game (or use BananaNative Gradle debug intermediates)')
-_vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and the MLFI FG2 model')
+_vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime, MLFI FG2 and Universal SR assets')
 _p.add_argument('--extra-so', action='append', default=[], help='another arm64 library packed beside the main one (a Vulkan validation layer)')
 _p.add_argument('--driver', help='the original Vulkan library, alongside its optional meta.json')
 _p.add_argument('--icon', help='launcher icon (a PNG, used at its own size: nodpi)')
@@ -91,6 +91,17 @@ if ARGS.vela_stage:
                 _p.error(f'{p.name} does not match the Vela bridge. Rebuild both in a fresh stage: {p}')
         elif p.stem in ('pack_mlfi_qrgb', 'decode_mlfi_s1', 'warp_mlfi') and digest == current[p]:
             _p.error(f'Vela 0.32.1 shader with an older bridge: {p}')
+    # FSR4 files in a BananaNative stage are unrelated to Universal SR.
+    # SR is optional, but a bridge exporting this ABI requires its complete pack.
+    if b'vela_universal_balanced\0' in bridge:
+        if not pan: _p.error('Vela Balanced SR requires the 0.32.1 bridge')
+        manifest = Path(__file__).with_name('vela_sr_0321.sha256')
+        for line in manifest.read_text(encoding='ascii').splitlines():
+            digest, name = line.split()
+            path = assets.parent / 'sr' / name
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                _p.error(f'missing or unexpected Vela Balanced SR asset: {path}')
+            ARGS.asset.append(f'vela/sr/{name}={path}')
     ARGS.extra_so.extend(map(str, libraries))
     ARGS.asset.extend(f'vela/fg/{p.relative_to(assets).as_posix()}={p}' for p in (graph, *shaders))
 PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label

@@ -18,7 +18,7 @@
 - [x] Adopt the optional low-motion probe from `5c1feb68`. Keep the
   filtered grid as the default and leave bridge power requests off by
   default. The SR contention policy in `936b98da` requires a second HTP
-  producer. This host runs SR on the GPU.
+  producer. The FG2-only runs below used GPU scaling.
 - [x] Keep Balanced as the only response mode. Test midpoint order, idle
   pairs, cuts, recovery, stale assets and display timing with synthetic
   inputs. BananaNative's activity, flow, dispatch and power policy host
@@ -27,8 +27,120 @@
   signatures, 16 KiB alignment and exact payloads for automatic discovery,
   an explicit BananaNative stage, an older `98e436f7` stage and Vela disabled.
   On macOS, 997 tests passed and three Linux-only tests were skipped.
-- [ ] Device image quality, driver timing, power and thermal behavior remain
-  unverified for this integration. Earlier measurements below use older builds.
+- [ ] Check image quality, power and sustained thermal behavior separately.
+
+#### Universal Balanced on DQ VII · 2026-12-21
+
+OPPO PMA110, SM8850 / Adreno 840, Android 17, Turnip `c5ef4bdfab`,
+USB power, 2560×1440 virtual display. Asian 1.2.0, installed `x9u` pack,
+release host based on `15b13ee7` with the local SR changes (APK SHA-256
+prefix `45064b16e9de5758`). The device used its default HTP power policy.
+The generic host did not match the installed allocator layout. Rebuilding
+from the installed export receipt fixed startup. The first SR build failed
+at QNN graph creation with error 1009 and fell back to SGSR from 720p.
+The corrected build loads precompiled Package 38 v81 contexts.
+
+At the village steps, turn the camera four times for 4.35 seconds each,
+alternating left and right. Each sample spans about 18 seconds including
+input overhead. Use `DM_VK_FG_TRACE=1`, the original and total frame rates
+from actual display timestamps, mean original-frame ready-to-display time
+and mean SR graph execution time. SGSR sharpness was 0%. Rows are in run order.
+
+| Mode | SGSR input → output | Original / displayed FPS | Ready to display (ms) | SR HTP (ms) |
+|---|---|---:|---:|---:|
+| Vela 1080p | 1080p → 1440p | 49.3 / 49.3 | 72.4 | 11.43 |
+| Handheld | 720p → 1440p | 55.1 / 55.1 | 30.6 | — |
+| Docked | 1080p → 1440p | 46.7 / 46.7 | 32.4 | — |
+| Vela 1080p | Off, ordinary scaling | 56.2 / 56.2 | 66.4 | 13.37 |
+| Vela 1080p + FG2 | 1080p → 1440p | 30.0 / 60.0 | 70.8 | 13.46 |
+
+The in-game menu switched Docked back to Handheld for Vela. The log shows
+1280×720 → 1920×1080 on original frames, a 1920×1080 FG2 midpoint and
+SGSR from 1920×1080 to 2560×1440. Four complete groups of 120 midpoints
+averaged 9.11–9.16 ms per FG2 inference with no busy skips. No SR failure
+or crash occurred in the corrected run. The five save files matched the
+pre-test export after restoring it. These short sequential runs do not
+establish sustained performance, input latency or relative image quality.
+The 540p graph was packaged but this scene did not exercise it.
+
+#### Universal Balanced on Digimon Story Time Stranger · 2026-12-21
+
+OPPO PMA110, Android 17, Adreno 840, Turnip `da3f9ea9b1`, version 1.2.2,
+`x9u-sdk-cuts` release based on `15b13ee7` with the same SR changes
+(APK SHA-256 prefix `c545773d143a7e54`). Load the underground tracks
+autosave. Use the DQ VII procedure above on a 2560×1440 virtual display,
+with USB power and the default HTP power policy. Each row covers one
+roughly 18-second sample at the same spot.
+
+| Mode | SGSR input → output | Original / displayed FPS | Ready to display (ms) | SR HTP (ms) |
+|---|---|---:|---:|---:|
+| Vela 1080p | 1080p → 1440p | 20.4 / 20.4 | 45.2 | 11.49 |
+| Handheld | 720p → 1440p | 24.1 / 24.1 | 39.3 | — |
+| Docked | 1080p → 1440p | 20.2 / 20.2 | 47.1 | — |
+| Vela 1080p | Off, ordinary scaling | 20.4 / 20.4 | 46.1 | 11.43 |
+| Vela 1080p + FG2 | 1080p → 1440p | 19.3 / 38.9 | 87.7 | 11.47 |
+
+Switching back from Docked passed through 1080p during the transition.
+After 164 ms the first 720p picture went through Vela again. All 1,088
+SR executions in the three measured windows produced 1080p from 720p.
+FG2 generated 1080p midpoints, averaging 6.98–7.03 ms per inference in
+three reports with no busy skips. The game fell short of the 60 FPS
+display target. There was no crash or SR error. All five save files
+matched after the test. The original settings and environment were restored.
+
+#### Quick release comparison · 2026-12-21
+
+OPPO PMA110, Android 17, Adreno 840, USB power, 1920×1080 virtual display,
+docked, FG2 Balanced targeting 60 FPS, SR off. Compare the installed
+`61d45b29` (0.28.0) with `15b13ee7` (0.32.1, default device power policy).
+Keep the same game data and driver for each pair. Alternate six 4.35 s
+right-stick turns at the same spot. FPS and original-frame ready-to-display
+latency use the last four complete five-second display reports during turns.
+Inference uses complete 120-midpoint reports within each run.
+
+| Game and scene | Vela | Original / displayed FPS | Ready to display (ms) | Inference (ms) |
+|---|---|---:|---:|---:|
+| DQ VII 1.2.0, village steps, Turnip `c5ef4bdfab` | 0.28.0 | 30.0 / 59.6 | 59.5 | 3.75 |
+| Same scene | 0.32.1 | 30.1 / 59.9 | 61.7 | 7.00 |
+| Digimon 1.2.2, underground tracks, Turnip `da3f9ea9b1` | 0.28.0 | 27.8 / 54.8 | 61.8 | 3.54 |
+| Same scene | 0.32.1 | 21.8 / 43.6 | 59.8 | 6.81 |
+| Same scene, second run | 0.32.1 | 26.6 / 52.8 | 52.7 | 6.84 |
+
+DQ VII stayed near 60 FPS with the camera parked. Digimon averaged 45.5
+and 35.8 FPS in the first four full parked windows after each version's
+first run. DQ VII reported about 120 Hz. Digimon's older run switched
+between 90 and 120 Hz during turns and fell to 60 Hz afterwards. The
+newer run stayed near 120 Hz. These short runs cannot isolate the cause
+of the FPS difference. Both games retained their original settings and
+all ten save files matched the pre-test exports after cleanup.
+
+#### Vela 0.32.1 power policy comparison · 2026-12-21
+
+Use the same installed release `15b13ee7`, device, drivers, saves and camera
+motion as above. Only `DM_VELA_POWER` changed in the launch configuration.
+Each sample covers the last two full five-second windows parked and the
+last four during the turns. Inference uses complete 120-midpoint reports
+during turns. Digimon ran in order 1, 0, 0, 1. The two 0 samples shared
+a process. Each change of policy started a fresh process.
+
+| Game | Power | Parked FPS | Turning FPS (original / displayed) | Ready to display (ms) | Inference (ms) |
+|---|---:|---:|---:|---:|---:|
+| DQ VII | 0 | 60.2 | 30.0 / 60.0 | 61.9 | 7.03 |
+| DQ VII | 1 | 59.4 | 30.0 / 59.5 | 64.1 | 7.88 |
+| Digimon | 1 | 43.5 | 25.0 / 50.1 | 56.9 | 8.32 |
+| Digimon | 0 | 42.7 | 17.2 / 34.5 | 69.1 | 7.05 |
+| Digimon | 0 | 37.7 | 16.8 / 34.1 | 70.1 | 7.03 |
+| Digimon | 1 | 31.5 | 19.6 / 39.5 | 68.1 | 7.96 |
+
+With power control on, both games logged `thermal=0 core=0 hmx_us=500`
+at startup, a low core request and a 500 µs HMX sleep timeout. DQ VII
+reported about 120 Hz during turns with power control off and 90 Hz with
+it on. The opening sequence at 120 Hz on both runs also showed longer
+inference with power control on (6.91 to 8.09 ms). Digimon reported about
+120 Hz across all four samples. Its original FPS and GPU busy time varied
+substantially, so the two higher displayed rates with power control on
+need more runs before changing the default. USB charging prevented a
+battery drain comparison. The original settings and save files were restored.
 
 ### Vela 0.28.0 · BananaNative refresh · 2026-12-16
 

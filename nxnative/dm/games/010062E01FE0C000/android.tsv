@@ -1,4 +1,8 @@
 # Digimon Story: Time Stranger on Android (Unreal Engine 4 on SDK 20.5.21, update 1.2.2 with its 14 DLC; keys in docs/ARCHITECTURE.md "Game profiles on Android")
+# 2026-12-21 PMA110, Android 17, Adreno 840, Turnip da3f9ea9b1, 1.2.2, x9u-sdk-cuts release.
+# At the underground tracks, switched between Handheld, Docked and Vela 1080p. Checked SGSR to 1440p and FG2. See docs/VELA_TODO.md.
+# 2026-12-21 PMA110, Android 17, Adreno 840, Turnip da3f9ea9b1, 1.2.2, release 61d45b29 vs 15b13ee7.
+# Right-stick camera pans at the underground tracks, docked, FG2 at 60 FPS, SR off. See docs/VELA_TODO.md.
 # 2026-12-16 PMA110, Android 17, Adreno 840, Turnip c5ef4bdfab, release 183ffdb7 vs Vela P0, docked, 1080p60 virtual display.
 # 1.2.2, autosave notice and right-stick turns on the underground tracks. The fixed button labels were steadier in both
 # RIFE modes. See docs/VELA_TODO.md for FPS and whole-device power. Settings restored, five exported save files matched.
