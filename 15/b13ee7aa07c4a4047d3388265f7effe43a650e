@@ -1,0 +1,55 @@
+nxnative/dm/android/apk/vela_fg2_0321.sha256
+  s_632eca3848ed24::t_a578a8c4aa4dc5 1-17
+tests/test_vk_vela.py
+  s_632eca3848ed24::t_02ea175fec28e5 168
+  s_632eca3848ed24::t_ae80482ebfb4a8 94,96-101,103-110,120-138,253,341
+  s_632eca3848ed24::t_e3d2af56a705ae 139-159,161-166,169-182,184-185
+  s_04f89f64384d87::t_07dcfc85b9e41f 160,167,183,338-340
+  s_632eca3848ed24::t_876bd52d0f4c77 95,102,111-119
+docs/ARCHITECTURE.md
+  s_632eca3848ed24::t_f3c6d0d0455f6f 645,648
+  s_632eca3848ed24::t_236740b0efd454 647,649
+nxnative/dm/android/apk/mkapk.py
+  s_632eca3848ed24::t_b8b911bae9b652 50,53,60,62-72,87-93
+  s_632eca3848ed24::t_876bd52d0f4c77 48-49,51-52,75-76
+README.md
+  s_632eca3848ed24::t_f3c6d0d0455f6f 123,195
+docs/DEVELOPMENT_GUIDE.md
+  s_632eca3848ed24::t_f3c6d0d0455f6f 612,614-619,625,635-637,639
+  s_632eca3848ed24::t_fdcc2e9b5734a9 638
+  s_632eca3848ed24::t_236740b0efd454 621-623
+  s_632eca3848ed24::t_8ece252c3cb56e 620
+nxnative/dm/android/gfx_vk_vela.c
+  s_632eca3848ed24::t_64f9e5eec4049d 1,9,38,50,56-59,61-63,80-84,157-159,169-177,236-238
+  s_04f89f64384d87::t_07dcfc85b9e41f 60,233
+docs/VELA_TODO.md
+  s_632eca3848ed24::t_236740b0efd454 15-25
+  s_632eca3848ed24::t_b4cedde38f8c39 29
+  s_632eca3848ed24::t_834c87ed8dbef1 7-8,12-14,26-28,30-33
+nxnative/dm/settings.tsv
+  s_632eca3848ed24::t_377f45e58e07aa 290-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "15b13ee7aa07c4a4047d3388265f7effe43a650e",
+  "prompts": {},
+  "sessions": {
+    "s_04f89f64384d87": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_632eca3848ed24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
