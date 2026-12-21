@@ -1,0 +1,59 @@
+nxnative/dm/games/010062E01FE0C000/export_presets.json
+  s_04f89f64384d87::t_a3b80c4d9c3a82 60,145,154,156,158,160,162,164,166
+  s_632eca3848ed24::t_5a24de2f6112e5 106-113,155,157,159,161,163,165,167-168
+docs/VULKAN_REVIEW_TODO.md
+  s_04f89f64384d87::t_0774db490f94c0 19-21
+  s_632eca3848ed24::t_7b3fad360b8bcb 3-18,22-57
+docs/DEVELOPMENT_GUIDE.md
+  s_632eca3848ed24::t_78916f501bb0b7 118-123
+nxnative/dm/games/010062E01FE0C000/README.md
+  s_632eca3848ed24::t_78916f501bb0b7 52
+docs/X9U_EXPORT_ARCHIVE.md
+  s_632eca3848ed24::t_78916f501bb0b7 51,62-67
+  s_458cb12408ec36::t_cf89ff94b46131 68
+nxnative/dm/games/010062E01FE0C000/android.tsv
+  s_04f89f64384d87::t_a3b80c4d9c3a82 2-3
+tests/test_export_presets.py
+  s_632eca3848ed24::t_497d47769e468c 11,55-71
+  s_33a7cc136c323a::t_4eac7656b69002 72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dcae1e2679c9f1429b482ed98dd77a5724c6efd3",
+  "prompts": {},
+  "sessions": {
+    "s_04f89f64384d87": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_33a7cc136c323a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2972e-90a8-7951-a6f9-a3c9f373d901",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_458cb12408ec36": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a2972e-90a8-7951-a6f9-a3c9f373d901",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_632eca3848ed24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
