@@ -1,0 +1,21 @@
+probes/digimon_x9u_sdk_cuts/env.txt
+  s_632eca3848ed24::t_46607ebe388ea0 1-31
+docs/X9U_EXPORT_ARCHIVE.md
+  s_632eca3848ed24::t_46607ebe388ea0 76-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2717481e238b1888a13437bd99ab622e41b1818",
+  "prompts": {},
+  "sessions": {
+    "s_632eca3848ed24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29477-ac8d-72f0-a207-e96c296d4e12",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
