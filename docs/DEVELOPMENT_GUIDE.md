@@ -604,9 +604,7 @@ resets each submission; the counter remains cumulative for the host process.
 
 `python -m porter port <folder>` packages `org.nx2a.KeyboardExternalActivity`, its Unicode keyboard and an additional Material 3 pause drawer by default (`--native-keyboard`). In immersive mode, swipe quickly right with one finger from the leftmost 18 dp to open the drawer. The menu button, Android Back and a controller's Home/Menu key open the original pause panel. Visible controls keep their touch targets. The edge strip takes priority over the floating half-screen stick, which can still start anywhere else in its usual area. Touches that already belong to the game keep reaching it until a menu swipe is confirmed. In the drawer, under **Style → Menu theme**, select **System**, **Light** or **Dark**. The choice is remembered per installed app. The layout editor and save picker still use the C overlay and return to the panel or drawer that opened them.
 
-On a compatible SM8850 NVN build, **Game → Mode → Vela 1080p** selects Handheld and runs Vela Universal Balanced on the game's finished 1280×720 or 960×540 picture, including game UI. The 1920×1080 result feeds any enabled frame generation and then the ordinary display pass. For example, **Super resolution** can still apply SGSR 1.0 from 1080p to a 1440p picture area. The game's internal rendering resolution remains under game control. Native 1080p and other unmatched inputs pass through. A graph error leaves the ordinary display path available. **Handheld** and **Docked** keep the game's original policies.
-
-The former Unreal-only scene override is retired. A saved 1080p or earlier 1440p scene selection migrates to Vela 1080p on supported builds and Docked elsewhere. Install a full APK to update the drawer, native bridge and assets together.
+**Game → Mode** offers Handheld and Docked. On upgrade, settings and checkpoints keep their saved operation mode. A former Vela 1080p selection returns to Handheld. Super resolution still applies SGSR on the GPU independently of FG2 or LSFG.
 
 The Gradle project at `nxnative/dm/android/compose/` builds and shrinks the Android UI with R8. The pause-menu JNI declarations and the existing keyboard, driver and checkpoint callbacks keep their JVM names. Look in the port build's `android/compose/build/outputs/mapping/release/` for the R8 mapping and configuration. The Android resource APK is then combined with the port's native libraries and signed with the player's existing key. An older installed APK needs a new APK from `porter port` to receive the Compose drawer because `porter host` replaces only the native library.
 
@@ -624,7 +622,7 @@ An Android profile with `fps_locks.tsv` gets a menu from the rows for each regis
 
 Run `python -m unittest tests.test_fpslocker_rates tests.test_overlay_layout tests.test_vk_present_timing` to exercise conversion, both NSO layouts, live switching, interpolation and display limits with synthetic data. When device validation is scheduled, compare game time against wall time in the same scene at each rate, include movie transitions, check both real and displayed FPS, and check the frame-time budget after changing the interpolation backend.
 
-### X9U NPU frame generation and Universal SR (local prototype)
+### X9U NPU frame generation (local prototype)
 
 For NVN ports, `python -m porter port` automatically bundles the Snapdragon SM8850 (HTP v81) stage from `tools/vela-stage` in the checkout or `vela-stage` in the player toolchain folder, in that order. Pass `--vela-stage <stage>` to override the directory or `--no-vela-stage` to omit the payload. If neither directory exists, Porter reports that NPU frame generation is unavailable and continues. An incomplete stage fails validation. Direct `mkapk.py` builds with `--lib dmhost --game-mode-performance` also look in `tools/vela-stage` unless explicitly disabled. The default applies to packaging only. The player still chooses a frame generation mode in the game.
 
@@ -639,15 +637,7 @@ python scripts/build_vela_android.py --ndk "$ANDROID_NDK_HOME" \
 
 The builder reads `npu-layer/` beside `provider/`, the six QNN libraries under `$RUNTIME/lib` and the Package 40 SM8850 graphs. BananaNative's builder also checks six FSR 4 graphs in `$SR_MODELS`. The base FG2 APK takes seven libraries (including `libbanana_vela.so`) and 18 files under `assets/vela/fg`. FG2 uses Balanced timing only. The packager skips BananaNative’s optional `mlfi/warp_predict.spv`. The separate Super resolution switch controls GPU scaling.
 
-For the optional Vela 1080p mode, use the two precompiled CuNNy graphs from `graphs/v81/` in Vela NPU Package 38 (`vela-npu-user-38.tar.zst`, Vela v0.24.0). Verify the archive against `npu/vela-npu-user-38.tar.zst.sha256` in Vela before extracting it. From the nx2android checkout, extend the new FG2 stage before passing it to Porter. Use the same NDK r27c, Vela 0.32.1 sources, BananaNative b13ff793 and QAIRT 2.47 headers as above.
-
-```sh
-python devtools/build_vela_sr.py --banana "$BANANA" --vela "$VELA" \
-    --ndk "$ANDROID_NDK_HOME" --qnn-sdk "$QNN_SDK_ROOT" \
-    --graphs "$PACKAGE38/graphs/v81" --stage "$NEW_STAGE"
-```
-
-This rebuilds `libbanana_vela.so` with the Universal entry point and adds two v81 graphs and eight validated SDR compute shaders to `assets/vela/sr`. The bridge loads the matching QNN context binary on first use. Creating graphs from a weight pack on the phone requires `libQnnHtpPrepare.so`, which the Android inference stage omits. The [SR manifest](../nxnative/dm/android/apk/vela_sr_0321.sha256) pins the inputs to the APK. An unextended FG2 stage still provides frame generation without the third display mode.
+Use the original FG2 stage. Replace any stage extended with Universal SR before packaging. Rebuild the full APK to remove the old bridge, upscaling assets and drawer code. A host-only update retains those files. At startup the app removes the old upscaler's known files from its private cache.
 
 The package check matches the bridge, the v81 graph digest and [17 shader digests](../nxnative/dm/android/apk/vela_fg2_0321.sha256). Use a fresh output directory. Some shaders have the same filename across releases but use different bindings. The two Edge Snap passes and eight pan modules now live under `fg/mlfi/`. Complete `98e436f7` and `966fb4c1` stages retain their single `fg/edge_snap480.spv` layout. Only FG2 assets are packaged from the multi-model stage. A host-only update retains the old bridge and shaders. Rebuild the full APK to upgrade Vela.
 
@@ -664,7 +654,7 @@ These are startup settings in the data pack's `env.txt`. Restart after changing 
 | `DM_VELA_FLOW` | 1 | Set to 0 for the 480×270 decoder alone. Edge Snap setup failure uses the same fallback. |
 | `DM_VELA_PAN` | 1 | On 0.32.1, estimate camera motion before Edge Snap. Set to 0 to disable pan correction. Missing subgroup operations also disable it. |
 | `DM_VELA_LOW_MOTION` | 0 | On 0.32.1, use the filtered grid. Mode 1 also measures native RGB changes. Mode 2 pauses on identical RGB or three consecutive pairs with dispersed one-level noise. |
-| `DM_VELA_DISPATCH` | 0 | Keep serial four-thread FG. Plans 1, 2 and 3 select concurrent four-thread, concurrent two-thread and serial two-thread dispatch. `-1` selects plan 2. There is no NPU SR job to wait for here. |
+| `DM_VELA_DISPATCH` | 0 | Keep serial four-thread FG. Plans 1, 2 and 3 select concurrent four-thread, concurrent two-thread and serial two-thread dispatch. `-1` selects plan 2. |
 | `DM_VELA_POWER` | 0 | On 0.32.1, set to 1 for experimental thermal-aware QNN requests. |
 | `DM_VK_FG_FIXED` | 1 | Use the usable output period on stable NPU pairs. Set to 0 for the previous adaptive timing, including on 120 Hz displays. |
 | `DM_VK_FG_LEAD_120` | 1 | Allow half a refresh of rounding slack on fixed 30 → 60 FPS midpoints with recent 119–121 Hz Vulkan feedback. Set to 0 to compare fixed timing alone. |

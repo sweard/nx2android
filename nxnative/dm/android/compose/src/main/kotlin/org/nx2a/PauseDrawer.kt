@@ -116,7 +116,6 @@ internal data class MenuSnapshot(
     val export: Int = 0,
     val values: List<Int> = emptyList(),
     val exportName: String = "",
-    val supports1080p: Boolean = false,
 ) {
     operator fun get(item: MenuItem): Int = values.getOrElse(item.nativeId) { -1 }
     val saving get() = checkpoint == 2
@@ -266,7 +265,7 @@ private fun SettingRow(
     act: (MenuItem, Int) -> Unit,
 ) {
     val enabled = !model.saving && (item != MenuItem.EXPORT || model.export != 1)
-    val choice = choiceLabels(item, model.supports1080p)
+    val choice = choiceLabels(item)
     when (item) {
         MenuItem.FG_TARGET -> {
             val options = model.fpsOptions
@@ -363,12 +362,10 @@ private fun MenuRow(label: String, summary: String?, interaction: Modifier, end:
     }
 }
 
-private fun choiceLabels(item: MenuItem, supports1080p: Boolean): List<String> {
+private fun choiceLabels(item: MenuItem): List<String> {
     fun localized(english: List<String>, chinese: List<String>) = english.zip(chinese, GameUi::tr)
     return when (item) {
-        MenuItem.MODE -> if (supports1080p)
-            localized(listOf("Handheld", "Docked", "Vela 1080p"), listOf("掌机", "底座", "Vela 1080p"))
-        else localized(listOf("Handheld", "Docked"), listOf("掌机", "底座"))
+        MenuItem.MODE -> localized(listOf("Handheld", "Docked"), listOf("掌机", "底座"))
         MenuItem.PAD -> localized(listOf("Position", "Label"), listOf("位置", "标签"))
         MenuItem.ZONE -> localized(listOf("Circle", "Half screen"), listOf("圆圈", "半屏"))
         MenuItem.DISPLAY -> localized(listOf("Fit", "Fill", "Stretch"), listOf("适应", "填充", "拉伸"))

@@ -45,14 +45,13 @@ int dm_menu_lossless_import_available(void) { return 1; }
 int dm_menu_btn_available(void) { return 1; }
 int dm_menu_btn_autohide(void) { return 0; }
 int dm_overlay_stick_zone(void) { return 0; }   // (the Stick area row's segments)
-int dm_render_modes(void) { return 3; }
-int dm_render_mode(void) { return 2; }
 int dm_overlay_display(void) { return 0; }   // (the Display row's segments)
 int dm_touch_passthrough(void) { return 0; }
 int dm_save_note(char *s,int n) { if(n)s[0]=0;return OVX_IDLE; }
 ''' + draw + menu + r'''
 int main(int argc,char **argv) {
     (void)C_HOT;
+    assert(ovm_segs(OVM_MODE)==2);
     assert(argc==2); FILE *f=fopen(argv[1],"rb");assert(f);
     fseek(f,0,SEEK_END);long size=ftell(f);rewind(f);font=malloc(size);assert(font);
     assert(fread(font,1,size,f)==(size_t)size);fclose(f);
@@ -168,7 +167,6 @@ typedef struct { int action; float x, y; } AInputEvent;
 static _Atomic int g_menu = MENU_LEGACY;
 static _Atomic int g_edit, g_sp_on, g_set_sharp, g_set_opacity = 60, g_set_fg_target = 60, g_set_display;
 static int mode;
-static int dm_render_mode(void) { return mode; }
 static void menu_mode(int v) { mode = v; }
 static void menu_display(int v) { atomic_store(&g_set_display, v); }
 static _Atomic int g_set_framegen;
@@ -195,8 +193,8 @@ int main(void) {
         assert(p[0]>=0 && p[1]>=0 && p[2]<=W && p[3]<=H);
         atomic_store(&g_menu_tab,1); atomic_store(&g_menu_scroll,0); g_menu_ptr=-1; actions=0;
         assert(ov_menu_body_count(1)==10 && ov_menu_scroll_limit(1)==5);
-        g_menu_hi=5; mode=1; menu_key(DM_BTN_RIGHT); assert(mode==2);
-        menu_key(DM_BTN_LEFT); assert(mode==1); g_menu_hi=-1;
+        g_menu_hi=5; mode=0; menu_key(DM_BTN_RIGHT); assert(mode==1);
+        menu_key(DM_BTN_LEFT); assert(mode==0); g_menu_hi=-1;
         menu_btn_available=1;
         assert(ov_menu_body_count(0)==8 && ov_menu_scroll_limit(0)==3);   // Gamepad: Touch input + Menu button + Stick area make eight without the audio action
         menu_btn_available=0;

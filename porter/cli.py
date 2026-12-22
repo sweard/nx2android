@@ -27,8 +27,8 @@ def _parser():
     po.add_argument('--export-preset', default='', help="version-bound export recipe from the game's export_presets.json (for example x9u)")
     po.add_argument('--package', default='', help="the app's package instead of the profile's (a test install beside another build of the game)")
     vela = po.add_mutually_exclusive_group()
-    vela.add_argument('--vela-stage', type=Path, help='override the Vela stage for SM8850 MLFI FG2 2x and optional Balanced SR (NVN defaults to tools/vela-stage when available)')
-    vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime, MLFI FG2 and Universal SR assets')
+    vela.add_argument('--vela-stage', type=Path, help='override the Vela stage for SM8850 MLFI FG2 2x (NVN defaults to tools/vela-stage when available)')
+    vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and the MLFI FG2 model')
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
                     help='runtime checkpoints for NVN/Vulkan ports with the system keyboard (default: enabled; unregistered builds are experimental)')
     po.add_argument('--native-keyboard', action=argparse.BooleanOptionalAction, default=True, help='use the Android Unicode keyboard and, on single-screen ports, the additional swipe drawer (default: enabled; requires JDK 17+ and SDK Platform 36)')

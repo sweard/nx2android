@@ -15,7 +15,6 @@
 #include <math.h>
 #include <time.h>
 #include "overlay_layout.h"
-#include "render_1080.h"
 #include "pixel_font.h"
 #include "overlay_vert.spv.h"
 #include "overlay_frag.spv.h"
@@ -211,7 +210,7 @@ static void swap_destroy(void) {
     present_time_reset();
     if (g_swap) { vk_dq_before_queue(); pthread_mutex_lock(&g_vk_queue_mu); VkResult idle = vkQueueWaitIdle(V.q); pthread_mutex_unlock(&g_vk_queue_mu);
                   present_check(idle, "queue idle");
-                  vk_lsfg_destroy(); vk_vela_forget(); vk_vela_sr_reset(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
+                  vk_lsfg_destroy(); vk_vela_forget(); ov_fb_drop(); for (uint32_t i = 0; i < g_nsimg; i++) if (g_sview[i]) { vkDestroyImageView(V.dev, g_sview[i], NULL); g_sview[i] = VK_NULL_HANDLE; }
                   for (uint32_t i = 0; i < g_nsimg; i++) { vkDestroySemaphore(V.dev, g_done_sem[i], NULL); g_done_sem[i] = VK_NULL_HANDLE; }
                   vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE; rot_drop_image(); g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR; }
     if (g_surf) { vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
@@ -560,13 +559,13 @@ static const char *ovm_button(int it) {
     default: return NULL;
     }
 }
-static const char *ovm_mode(int i) { return i == 2 ? "Vela 1080p" : i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
+static const char *ovm_mode(int i) { return i ? TR("Docked", "底座") : TR("Handheld", "掌机"); }
 static const char *ovm_pad(int i) { return i ? TR("Label", "标签") : TR("Position", "位置"); }   // a controller's face buttons (front_android.c pad_labels)
 static const char *ovm_zone(int i) { return i ? TR("Half", "半屏") : TR("Circle", "圆圈"); }   // the sticks' touch area (dm_overlay_stick_zone); "Half screen" was the widest row, and the widest row sets every label's size (ov_menu_panel)
 static const char *ovm_display(int i) { return i == OV_STRETCH ? TR("Stretch", "拉伸") : i == OV_FILL ? TR("Fill", "填充") : TR("Fit", "适应"); }   // (overlay_layout.h ov_fit)
 static const char *ovm_menu_btn(int i) { return i ? TR("Auto-hide", "自动隐藏") : TR("Shown", "显示"); }   // the on-screen menu button in play (front_android.c dm_menu_btn_autohide)
 static const char *ovm_seg(int it, int i) { return it == OVM_DISPLAY ? ovm_display(i) : it == OVM_MODE ? ovm_mode(i) : it == OVM_PAD ? ovm_pad(i) : it == OVM_ZONE ? ovm_zone(i) : ovm_menu_btn(i); }   // a segmented row's names
-static int ovm_segs(int it) { return it == OVM_DISPLAY ? OV_DISPLAY_N : it == OVM_MODE ? dm_render_modes() : it == OVM_PAD || it == OVM_ZONE || it == OVM_MENU_BTN ? 2 : 0; }   // its segments (0: not a segmented row)
+static int ovm_segs(int it) { return it == OVM_DISPLAY ? OV_DISPLAY_N : it == OVM_MODE || it == OVM_PAD || it == OVM_ZONE || it == OVM_MENU_BTN ? 2 : 0; }   // its segments (0: not a segmented row)
 static float ovm_seg_w(int it, int is) { float w = 0; for (int k = 0; k < ovm_segs(it); k++) w = fmaxf(w, cv_text_w(ovm_seg(it, k), is)); return w; }   // the widest one's text
 static int ov_val_n(int it) { return it == OVM_POS ? FPSO_POS_N : it == OVM_COLOUR ? FPSO_COLOUR_N : it == OVM_OUTLINE ? FPSO_OUTLINE_N : it == OVM_SIZE ? FPSO_SIZE_N : 0; }   // the choice rows' values
 static const char *ov_val_name(int it, int v) {
@@ -600,7 +599,7 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
     for (; is > 1; is--) {   // the widest row: its label, a gap and its control
         float need = 0;
         for (int i = 0; i < OVM_N; i++) {
-            if ((i >= OVM_RESUME && i != OVM_ZONE) || i == OVM_FRAMEGEN || (i == OVM_MODE && dm_render_modes() == 3)) continue;
+            if ((i >= OVM_RESUME && i != OVM_ZONE) || i == OVM_FRAMEGEN) continue;
             float lw = cv_text_w(ovm_label(i), is); const char *btn = ovm_button(i);
             float cw = ov_val_n(i) ? ov_val_w(i, is) + 2 * sh
                      : ovm_segs(i) ? ovm_segs(i) * (ovm_seg_w(i, is) + sh)
@@ -696,16 +695,11 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
         } else if (btn) {   // a button
             float bw = cv_text_w(btn, is) + 2 * sh, b[4] = {x1 - bw, cy - rh * 0.30f, bw, rh * 0.60f}; cv_button(target, b, btn, 0, 0);
         } else if (ovm_segs(it)) {   // segments, the current one filled: handheld (performance) | docked (resolution); by position | by label; circle | half screen; fit | fill | stretch; shown | auto-hide
-            int n = ovm_segs(it), cur = it == OVM_DISPLAY ? dm_overlay_display() % OV_DISPLAY_N : it == OVM_MODE ? dm_render_mode() : it == OVM_PAD ? st >> 28 & 1 : it == OVM_ZONE ? dm_overlay_stick_zone() != 0 : dm_menu_btn_autohide() != 0;
-            int ts = is;
-            if (it == OVM_MODE && n == 3) {   // fit the extra choice locally without shrinking the entire menu
-                float room = rw - rh * .30f - gap - cv_text_w(lbl, label_size);
-                while (ts > 1 && n * (ovm_seg_w(it, ts) + sh) > room) ts--;
-            }
-            float hh = rh * 0.46f, segw = ovm_seg_w(it, ts) + sh, x0 = x1 - n * segw;
+            int n = ovm_segs(it), cur = it == OVM_DISPLAY ? dm_overlay_display() % OV_DISPLAY_N : it == OVM_MODE ? st >> 2 & 1 : it == OVM_PAD ? st >> 28 & 1 : it == OVM_ZONE ? dm_overlay_stick_zone() != 0 : dm_menu_btn_autohide() != 0;
+            float hh = rh * 0.46f, segw = ovm_seg_w(it, is) + sh, x0 = x1 - n * segw;
             cv_rrect(target, x0, cy - hh / 2, x1, cy + hh / 2, hh / 2, C_OFF);
             cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
-            for (int k = 0; k < n; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(ovm_seg(it, k), ts)) / 2, cy, ovm_seg(it, k), ts, k == cur ? C_WHITE : C_DIM);
+            for (int k = 0; k < n; k++) cv_text(target, x0 + k * segw + (segw - cv_text_w(ovm_seg(it, k), is)) / 2, cy, ovm_seg(it, k), is, k == cur ? C_WHITE : C_DIM);
         } else if (ov_menu_fg_choice(it)) {
             static const uint8_t disabled_text[] = {159, 159, 172, 255};
             const char *fps_labels[FPS_RATE_COUNT] = {"60 FPS", "90 FPS", TR("No limit", "不限")};
@@ -2489,21 +2483,6 @@ void dm_checkpoint_present_end(void) {
 }
 #endif
 
-// Run before display fitting: Fill must not crop the fixed-size network input.
-// Only original NVN frames come here, never an overlay redraw or an FG midpoint.
-static vkimg_t *prepare_game_picture(vkimg_t *im, VkFormat format, const int crop[4], uint64_t ticket) {
-    static int selected, was_sr;
-    vkimg_t *picture = NULL;
-    int enabled = dm_render_mode() == 2;
-    if (enabled) picture = vk_vela_upscale(im, format, crop, ticket, dm_framegen_enabled());
-    else if (selected) vk_vela_sr_stop();
-    selected = enabled;
-    if (was_sr && !picture) framegen_forget();
-    was_sr = !!picture;
-    window_format = picture ? picture->fmt : format;
-    return picture ? picture : im;
-}
-
 static void *present_thread(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk present");
     typeof(g_pq[0]) last = {0};
@@ -2532,7 +2511,6 @@ static void *present_thread(void *arg) {
                 if (dm_game_held() || !dm_framegen_enabled()) {
                     g_fg_cadence = (framegen_cadence){0};
                     g_fg_sample_ns = 0;
-                    if (dm_game_held()) vk_vela_sr_reset();
                     framegen_forget();
                     dm_perf_framegen_rate(0);
                 }
@@ -2547,9 +2525,8 @@ static void *present_thread(void *arg) {
         pthread_mutex_lock(&g_present_mu);
         if (e.im && swap_make()) {
             last = e;
-            last.im = prepare_game_picture(e.im, e.format, e.has_crop ? e.crop : NULL, e.n);
-            if (last.im != e.im) last.has_crop = 0;
-            present_game_frame(last.im, last.has_crop ? last.crop : NULL, e.period, e.n, e.ready_ns, queued);
+            window_format = e.format;
+            present_game_frame(e.im, e.has_crop ? e.crop : NULL, e.period, e.n, e.ready_ns, queued);
         } else { framegen_forget(); dm_perf_framegen_rate(0); }
         pthread_mutex_unlock(&g_present_mu);
         pthread_mutex_lock(&g_pq_mu); g_pq_tail++; g_pq_done = e.n; pthread_cond_broadcast(&g_pq_cv); pthread_mutex_unlock(&g_pq_mu);
@@ -2566,8 +2543,7 @@ static uint64_t present_enqueue(vkimg_t *im, VkFormat format, const int crop[4],
             if (swap_make()) {
                 poll_framegen(mono_ns());
                 dm_perf_framegen_rate(0);
-                vkimg_t *picture = prepare_game_picture(im, format, crop, n);
-                present_window(picture, picture == im ? crop : NULL, period, n, PRESENT_REAL);
+                present_window(im, crop, period, n, PRESENT_REAL);
             }
             pthread_mutex_unlock(&g_present_mu);
         }

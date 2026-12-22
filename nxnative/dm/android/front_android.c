@@ -13,7 +13,6 @@
 #include "locale_android.h"
 #include "pad_slots.h"
 #include "overlay_layout.h"
-#include "render_1080.h"
 #include "stick_axis.h"
 #include "pixel_font.h"
 #include "saves_android.h"
@@ -32,6 +31,7 @@
 #include <android/native_window_jni.h>
 #include <android/sensor.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
@@ -213,7 +213,6 @@ static void settings_load(const char *checkpoint) {
     char p[600]; snprintf(p, sizeof p, "%s/settings.txt", g_root); FILE *f = fopen(checkpoint ? checkpoint : p, "r"); char line[128];
     int seen_overlay = 0, seen_touch = 0, legacy_backend = -1, framegen_mode = -1;
     if (checkpoint && !f) return;
-    int docked = -1, vela_1080 = 0, legacy_1080 = 0;
     if (checkpoint) {
         atomic_store(&g_set_menu_autohide, 0); atomic_store(&g_menu_reveal_until, 0);
         atomic_store(&g_set_touch, 0); atomic_store(&g_set_display, OV_FIT);
@@ -237,9 +236,10 @@ static void settings_load(const char *checkpoint) {
         else if (fps_opt_parse(line)) {}
         else if (sscanf(line, "sr=%d", &v) == 1) atomic_store(&g_set_sr, v != 0);
         else if (sscanf(line, "sharpness=%d", &v) == 1) atomic_store(&g_set_sharp, v < 0 ? 0 : v > 100 ? 100 : v / 25 * 25);
-        else if (sscanf(line, "vela_1080=%d", &v) == 1) vela_1080 = v == 1;
-        else if (sscanf(line, "render_1080=%d", &v) == 1 || sscanf(line, "render_1440=%d", &v) == 1) legacy_1080 = v == 1;
-        else if (sscanf(line, "docked=%d", &v) == 1) docked = v != 0;
+        else if (sscanf(line, "docked=%d", &v) == 1) {
+            if (checkpoint) dm_set_opmode(v != 0);
+            else setenv("DM_OPMODE", v ? "1" : "0", 1);
+        }
         else if (sscanf(line, "opacity=%d", &v) == 1) atomic_store(&g_set_opacity, v < OV_OPACITY_MIN ? OV_OPACITY_MIN : v > OV_OPACITY_MAX ? OV_OPACITY_MAX : v);
         else if (sscanf(line, "grid=%d", &v) == 1) atomic_store(&g_set_grid, v != 0);
         else if (sscanf(line, "stick_zone=%d", &v) == 1) atomic_store(&g_set_zone, v != 0);
@@ -258,11 +258,6 @@ static void settings_load(const char *checkpoint) {
         else if (sscanf(line, "menu_y=%d", &v) == 1 && v >= 0 && v <= 10000) { int m = ctl_named("menu"); for (int l = 0; l < 2 && m >= 0; l++) atomic_store(&g_cust[0][l][m][1], v + 1); }   // the editor
     }
     if (f) fclose(f);
-    docked = dm_render_1080_load(docked, vela_1080, legacy_1080);
-    if (docked >= 0) {
-        if (checkpoint) dm_set_opmode(docked);
-        else setenv("DM_OPMODE", docked ? "1" : "0", 1);
-    }
     // Older settings used framegen for any backend. Only backend 1 selected LSFG.
     if (framegen_mode >= 0) atomic_store(&g_set_framegen, framegen_mode);
     else if (legacy_backend >= 0) atomic_store(&g_set_framegen, legacy_backend == 1);
@@ -276,8 +271,6 @@ static void settings_save(void) {
     fprintf(f, "overlay=%d\nrumble=%d\ndocked=%d\nfps=%d\nsr=%d\nsharpness=%d\nopacity=%d\ngrid=%d\nstick_zone=%d\n", atomic_load(&g_set_overlay), atomic_load(&g_set_rumble), dm_opmode() != 0,
             atomic_load(&g_set_fps), atomic_load(&g_set_sr), atomic_load(&g_set_sharp), atomic_load(&g_set_opacity), atomic_load(&g_set_grid), atomic_load(&g_set_zone));
     fprintf(f, "display=%d\n", atomic_load(&g_set_display));
-    // Checkpoint restore saves these settings before the first guest present.
-    if (dm_render_1080_requested()) fprintf(f, "vela_1080=1\n");
     fps_opt_write(f);
     if (atomic_load(&g_set_labels) >= 0) fprintf(f, "labels=%d\n", atomic_load(&g_set_labels));   // (only once the player chose: until then env.txt decides)
     int backend = atomic_load(&g_set_framegen);
@@ -959,7 +952,7 @@ static void menu_close(void) {
     LOG("[menu] closed: the game goes on (gamepad %s, opacity %d%%, sticks %s, rumble %s, face buttons by %s, frame rate %s %#x, super resolution %s (%d%% sharp), display %s, %s, %s)", atomic_load(&g_set_overlay) ? "on" : "off", atomic_load(&g_set_opacity),
         atomic_load(&g_set_zone) ? "half screen" : "circle",
         atomic_load(&g_set_rumble) ? "on" : "off", pad_labels() ? "label" : "position", atomic_load(&g_set_fps) ? "shown" : "hidden", atomic_load(&g_fps_opts), atomic_load(&g_set_sr) ? "on" : "off",
-        atomic_load(&g_set_sharp), (const char *[]){"fit", "fill", "stretch"}[atomic_load(&g_set_display) % OV_DISPLAY_N], (const char *[]){"handheld", "docked", "handheld (Vela 1080p)"}[dm_render_mode()],
+        atomic_load(&g_set_sharp), (const char *[]){"fit", "fill", "stretch"}[atomic_load(&g_set_display) % OV_DISPLAY_N], dm_opmode() ? "docked" : "handheld",
         atomic_load(&g_set_touch) ? "touch passthrough: the game's touch screen" : "touch input: the gamepad");
 }
 static void menu_sharp(int v) {   // the Sharpness slider: whole 25 percent steps, drawn at once and saved when the finger lifts or with each controller step
@@ -971,10 +964,8 @@ static void menu_opacity(int v) {   // the slider: a new value is drawn at once 
     if (atomic_exchange(&g_set_opacity, v) != v) { dm_haptics_android_tap(); dm_overlay_redraw(); }
 }
 static void menu_mode(int v) {
-    if (v < 0 || v >= dm_render_modes() || v == dm_render_mode()) return;
-    dm_set_opmode(v == 1);
-    dm_render_1080_select(v == 2);
-    atomic_fetch_add(&g_fps_ver, 1);   // Handheld and Vela 1080p share the operation mode bit.
+    if (v < 0 || v > 1 || v == dm_opmode()) return;
+    dm_set_opmode(v);
     settings_save();
     dm_haptics_android_tap();
     dm_overlay_redraw();
@@ -1047,7 +1038,7 @@ static void menu_do(int item) {
     else if (fps_opt_press(item)) settings_save();   // the counter's rows, corner, colour, outline and size
     else if (item == OVM_SR) { atomic_store(&g_set_sr, !atomic_load(&g_set_sr)); settings_save(); }   // the next present draws the frame again through it
     else if (item == OVM_SHARP) return;   // (the slider is dragged, or stepped with left and right, as the opacity's)
-    else if (item == OVM_MODE) { menu_mode((dm_render_mode() + 1) % dm_render_modes()); return; }
+    else if (item == OVM_MODE) { menu_mode(!dm_opmode()); return; }
     else if (item == OVM_PAD) { atomic_store(&g_set_labels, !pad_labels()); settings_save(); }   // at once (pad_labels)
     else if (item == OVM_DISPLAY) { menu_display((atomic_load(&g_set_display) + 1) % OV_DISPLAY_N); return; }   // a press steps Fit, Fill, Stretch and round
     else if (item == OVM_ZONE) { atomic_store(&g_set_zone, !atomic_load(&g_set_zone)); atomic_fetch_add(&g_fps_ver, 1); settings_save(); }   // (no bit of dm_menu_state is free: the change count draws the panel again)
@@ -1149,7 +1140,7 @@ static void menu_key(uint64_t bit) {   // a controller key pressed while the men
         dm_overlay_redraw();
     }
     else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && item == OVM_SHARP) { menu_sharp(atomic_load(&g_set_sharp) + (bit == DM_BTN_LEFT ? -25 : 25)); settings_save(); }
-    else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && item == OVM_MODE) menu_mode(dm_render_mode() + (bit == DM_BTN_LEFT ? -1 : 1));
+    else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && item == OVM_MODE) menu_mode(bit == DM_BTN_RIGHT);
     else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && item == OVM_DISPLAY) menu_display(atomic_load(&g_set_display) + (bit == DM_BTN_LEFT ? -1 : 1));
     else if ((bit == DM_BTN_LEFT || bit == DM_BTN_RIGHT) && item == OVM_TAB) menu_tab(tab + (bit == DM_BTN_LEFT ? -1 : 1));
     else if (bit == DM_BTN_L || bit == DM_BTN_ZL || bit == DM_BTN_R || bit == DM_BTN_ZR) {
@@ -2103,6 +2094,28 @@ static int romfs_readable(ANativeActivity *act, int sdk) {   // 0: the game cann
     LOG("RomFS: %s, outside the app's files folder (%s granted)", r, what);
     return 1;
 }
+// Package updates keep files extracted by the old upscaler. Only remove
+// its known private cache files, leaving FG models and player data alone.
+static void retire_upscaler_cache(const char *base) {
+    char path[PATH_MAX];
+    if (!base || !*base || snprintf(path, sizeof path, "%s/vela", base) >= (int)sizeof path) return;
+    int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
+    int dir = open(path, flags);
+    if (dir < 0) return;
+    int cache = openat(dir, "sr", flags);
+    if (cache >= 0) {
+        static const char *const files[] = {
+            "cunny4x32_m15x_720_d2s3.bin", "cunny_4x32_540_d2s2.bin", "sr.wpack",
+            "pack_s2d4_fast.spv", "pyr_down.spv", "flow_coarse.spv", "flow_cand.spv",
+            "flow_cand_fast.spv", "flow_lk_iter.spv", "unpack_temporal_d2s2.spv", "unpack_temporal_d2s3.spv"
+        };
+        for (unsigned i = 0; i < sizeof files / sizeof *files; i++) unlinkat(cache, files[i], 0);
+        close(cache);
+        if (!unlinkat(dir, "sr", AT_REMOVEDIR)) LOG("[vk] removed retired upscaler cache");
+    }
+    close(dir);
+}
+
 static void start_game(ANativeActivity *act) {
 #if !DM_ANDROID_NO_LIMIT_STARTUP_REFRESH
     settings_load(NULL);
@@ -2187,6 +2200,7 @@ __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActi
     setenv("DM_ROOT", g_root, 1);
     snprintf(p, sizeof p, "%s/RomFS", g_root); setenv("DM_ROMFS", p, 0);
     snprintf(p, sizeof p, "%s/save", act->internalDataPath); mkdir(p, 0700); setenv("DM_SAVE", p, 0);
+    retire_upscaler_cache(act->internalDataPath);
     snprintf(p, sizeof p, "%s/temp", act->internalDataPath); mkdir(p, 0700); setenv("DM_TEMP", p, 0);
     snprintf(p, sizeof p, "%s/shaders.dmsv", g_root); setenv("DM_VK_SHADERS", p, 0);
     snprintf(p, sizeof p, "%s/env.txt", g_root); env_file(p);

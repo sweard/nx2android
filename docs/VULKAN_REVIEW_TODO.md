@@ -198,7 +198,6 @@ prime1 按固定 60 帧分段，最快与最慢的窗口分别是第 2,321～2,3
 ### 周期任务、1080p 与打包
 
 - [x] [纹理清理](../nxnative/dm/android/gfx_vk_tex.c#L578)保留闲置释放和映射整理，整理后仍超过 8,000 个保护区间才二次扫描并建立排序列表。高压力下多一次遍历。[检查点](../nxnative/dm/android/checkpoint/runtime.c#L232)保留首帧清单，只有启动时启用已有的 `.runtime-survey-enable-core` 诊断模式才每 300 帧重复统计。手动采样、保存与恢复路径不变。[周期用例](../tests/test_vk_periodic_maintenance.py)
-- [x] [1080p 控制变量](../nxnative/dm/android/render_1080.c#L33)分两批读取注册项与对象虚表，各字段写入前仍重新读值。两个字段每帧 6 → 4 次读取，三个字段 9 → 5 次。主机模拟短读、地址溢出、变量替换与恢复，不含内核耗时。[测试](../tests/test_render_1080.py)
 - [x] [更新 APK 组件](../nxnative/dm/android/apk/apkdriver.py#L64)对未变且仍需压缩的 DEFLATE 条目保留原始压缩流，继续校验 CRC、重建 ZIP 对齐并重新签名。主机使用本地含 Vela 的 28.7 MB APK，替换相同宿主库，预热后 ABBA 两轮，每版 4 次。读取、替换和生成 ZIP 的中位耗时 1,397.2 → 141.1 ms，签名前 28,648,127 字节完全相同。该计时不含签名、传输或安装。另用独立包通过 `apksigner verify` 的 v2 校验。[测试](../tests/test_driver.py)
 
 ### 2026-12-14 主机验证

@@ -5,7 +5,7 @@
 - [x] Offer Off, LSFG 2× and MLFI FG2 in both menus. Load saved NPU modes
   2 and 3 as FG2 and send model ID 1 to the BananaNative bridge.
 - [x] Package one 192×112 graph with the matching Vela shaders. Keep
-  serial four-thread dispatch as the default and retain GPU SR.
+  serial four-thread dispatch for FG2 alone and retain GPU SR.
 - [x] Exercise packaging and missing assets, both legacy selections, menu
   layout, idle and wake, crop changes and swapchain rebuilds on the host.
 
@@ -28,6 +28,62 @@
   an explicit BananaNative stage, an older `98e436f7` stage and Vela disabled.
   On macOS, 997 tests passed and three Linux-only tests were skipped.
 - [ ] Check image quality, power and sustained thermal behavior separately.
+
+#### FG2 and LSFG after upscaler removal · 2026-12-22
+
+X9U (OPPO PMA110), Android 17, Adreno 840, Turnip `da3f9ea9b1`.
+Upgraded Octopath Traveler II 1.1.1 with the installed `x9u` data pack
+from the previous combined build to a release based on `b2717481` with
+the upscaler removed (APK SHA-256 prefix `b819983fcc820928`). All 18 FG2
+assets matched. The APK dropped both SR models and eight shaders. The
+startup log confirmed removal of the extracted cache.
+
+On the 2560×1440 virtual display (about 120.6 Hz), both menus switched
+between Handheld and Docked. In the animated title, the last complete
+five-second windows before pausing showed 150 FG2 midpoints in Docked,
+151 LSFG midpoints in Docked and 150 FG2 midpoints back in Handheld.
+These short checks verify switching and generation only. SGSR stayed at
+25% sharpness. Only the retired selector disappeared from settings.
+
+#### Retired Universal SR experiments
+
+The following three tests document earlier builds. The Vela upscaler and
+its third mode have been removed. The original FG2 stage remains supported.
+
+#### Universal Balanced + FG2 on Octopath Traveler II · 2026-12-22
+
+X9U (OPPO PMA110), SM8850 / Adreno 840, Android 17, Turnip `da3f9ea9b1`,
+USB power, default HTP policy. Game 1.1.1 (`0100A3501946E000`), installed
+`x9u` pack, 60 FPS target, Vela 1080p, FG2 and SGSR at 25% sharpness.
+Compare the installed `9cf31822` release with the release based on
+`b2717481` plus the SR worker. APK SHA-256 prefixes were `5ffaed110153f26c`
+and `3b9b91829049749e`. The host build used the installed pack's matching
+`patch_nso.py` from `9833e6d8` in an isolated source tree. Only
+`libdmhost.so` changed in the APK payload.
+
+Cold start each build on the same 2560×1440 scrcpy virtual display and
+leave the title animation running without input. Discard three five-second
+windows and use the next twelve. Average FPS from display feedback, sum
+generated frames and skips, and weight ready-to-display time by sample
+count. Android listed 60 Hz for the virtual mode, but Vulkan reported an
+8.333 ms period and the FG log measured about 120.6 Hz on both builds.
+
+| Host | Original / displayed FPS | Generated | Queued skips | Warmup skips | Ready to display (ms) |
+|---|---:|---:|---:|---:|---:|
+| Serial | 29.2 / 43.7 | 876 | 479 | 327 | 84.3 |
+| Next original in parallel | 29.8 / 58.6 | 1,737 | 23 | 0 | 75.6 |
+
+The lowest five-second window on the new host averaged 50.2 displayed FPS.
+The last nine ranged from 59.8 to 60.2. The bridge reported plan 2,
+overlapping graph calls, no busy skips and no rejections during the sample.
+
+Switching from Handheld to Docked and back to Vela restored
+1280×720 → 1920×1080 → 2560×1440. Fixed menu labels showed
+little extra detail over Handheld. The Vela capture showed some doubled
+edges in the copyright line. The moving backgrounds differed between
+captures, so these screenshots cannot establish a change in scene detail.
+
+This test did not cover sustained gameplay or a measured 60 Hz display.
 
 #### Universal Balanced on DQ VII · 2026-12-21
 

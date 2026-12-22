@@ -16,6 +16,39 @@ ANDROID = Path(__file__).resolve().parents[1] / 'nxnative/dm/android'
 
 
 class VelaFrame(unittest.TestCase):
+    @unittest.skipIf(sys.platform == 'win32', 'requires POSIX directory descriptors')
+    def test_upgrade_cleans_only_the_retired_private_cache(self):
+        cc = shutil.which('cc') or shutil.which('clang')
+        if not cc:
+            self.skipTest('a C compiler is required')
+        src = (ANDROID / 'front_android.c').read_text()
+        code = r"""
+#include <fcntl.h>
+#include <limits.h>
+#include <stdio.h>
+#include <unistd.h>
+#define LOG(...) ((void)0)
+""" + csrc.function(src, 'static void retire_upscaler_cache(') + r"""
+int main(int argc, char **argv) { retire_upscaler_cache(argv[1]); }
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            exe = root / 'upgrade'
+            subprocess.run([cc, '-std=gnu11', '-x', 'c', '-', '-o', str(exe)], input=code, text=True, check=True)
+            cache, fg = root / 'vela/sr', root / 'vela/fg'
+            for folder in (cache, fg):
+                folder.mkdir(parents=True)
+                (folder / 'flow_coarse.spv').write_bytes(b'module')
+            (cache / 'unknown.bin').touch()
+            subprocess.run([exe, root], check=True)
+            self.assertEqual(list(cache.iterdir()), [cache / 'unknown.bin'])
+            (cache / 'unknown.bin').unlink()
+            subprocess.run([exe, root], check=True)
+            self.assertFalse(cache.exists())
+            cache.symlink_to(fg, target_is_directory=True)
+            subprocess.run([exe, root], check=True)
+            self.assertEqual((fg / 'flow_coarse.spv').read_bytes(), b'module')
+
     def test_fg2_stage_and_incompatible_assets(self):
         apk = ANDROID / 'apk'
         graph = 'mlfi/mlfi_fg2_192_s160_3lvl_u8.bin'
@@ -110,24 +143,13 @@ class VelaFrame(unittest.TestCase):
                     (fg / name).write_bytes(module)
                 balanced = {f'vela/fg/{n}': str(fg / n) for n in (graph, *names)}
                 self.assertEqual(assets(), balanced)
-                bridge.write_bytes(new_bridge + b'vela_universal_balanced\0')
+                # Stale SR assets cannot reach the APK. A combined bridge would still ship SR code.
                 sr = fg.parent / 'sr'
                 sr.mkdir(exist_ok=True)
-                required = {}
-                for line in (apk / 'vela_sr_0321.sha256').read_text().splitlines():
-                    digest, name = line.split()
-                    data = name.encode()
-                    digests[data] = digest
-                    path = sr / name
-                    path.write_bytes(data)
-                    required[f'vela/sr/{name}'] = str(path)
-                self.assertEqual(assets(), balanced | required)
-                for name in ('cunny4x32_m15x_720_d2s3.bin', 'cunny_4x32_540_d2s2.bin'):
-                    (sr / name).write_bytes(b'wrong')
-                    rejected(name)
-                    (sr / name).unlink()
-                    rejected(name)
-                    (sr / name).write_bytes(name.encode())
+                (sr / 'unused.bin').write_bytes(b'old model')
+                self.assertEqual(assets(), balanced)
+                bridge.write_bytes(new_bridge + b'vela_universal_balanced\0')
+                rejected('retired SR bridge')
                 # Stock BananaNative output must produce the same midpoint-only APK.
                 bridge.write_bytes(new_bridge + b'warp_predict.spv\0vela_extrapolate\0')
                 prediction = fg / 'mlfi/warp_predict.spv'
@@ -156,11 +178,6 @@ class VelaFrame(unittest.TestCase):
 
     def test_runtime_probes_the_packaged_layout(self):
         src = (ANDROID / 'gfx_vk_vela.c').read_text()
-        sr_manifest = (ANDROID / 'apk/vela_sr_0321.sha256').read_text().splitlines()
-        sr_files = csrc.between(src, 'static const char *const sr_files[]', 'static int has_asset(')
-        self.assertEqual(sr_files.count('"sr/'), len(sr_manifest))
-        for line in sr_manifest:
-            self.assertIn('"sr/' + line.split()[1] + '"', sr_files)
         code = r'''
 #include <assert.h>
 #include <string.h>

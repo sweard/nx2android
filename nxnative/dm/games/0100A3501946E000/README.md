@@ -48,6 +48,8 @@ On the X9U, an optional local Unreal patch pak overrides those two files using t
 
 ### Tested device
 
+On 2026-12-22 both pause menus cycled between Handheld and Docked on the X9U virtual display. FG2 and LSFG 2× each generated frames in the animated title. An older Vela 1080p selection now opens in Handheld. The separate Super resolution switch still controls SGSR.
+
 OPPO PMA110 (X9U), release host `7e2b1be`, Turnip. The 2026-12-04 archive reads installed export metadata; it is not a new gameplay qualification.
 
 On 2026-12-07, the X9U ran the external-display APK on the phone screen with the local frame-pacing changes based on `de7c97b` and Turnip Mesa 27.0.0-devel (`2648b2059f`). With the patch pak and a 90 FPS limit, the title screen averaged 90.0 native FPS over 40 seconds with frame generation off. With 2× frame generation it averaged 45.0 native FPS over 40 seconds, with 89.5–90.0 FPS on display in five-second samples. At startup, changing the sync interval from 2 to 1 in a separate trial gave the same 11.1 ms median native frame time with frame generation off. Field and battle scenes remain unmeasured.

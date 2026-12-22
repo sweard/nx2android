@@ -4,10 +4,6 @@
 #include "framegen.h"
 
 int vk_vela_packaged(void);
-int vk_vela_sr_packaged(void);
-vkimg_t *vk_vela_upscale(vkimg_t *source, VkFormat format, const int crop[4], uint64_t ticket, int fg);
-void vk_vela_sr_reset(void);
-void vk_vela_sr_stop(void);
 void vk_vela_configure(PFN_vkGetInstanceProcAddr get_instance);
 int vk_vela_modes(void);
 void vk_vela_power(int on);

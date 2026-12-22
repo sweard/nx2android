@@ -38,8 +38,6 @@ internal class PauseMenu(private val activity: PauseActivity) {
     private var theme by mutableStateOf(MenuTheme.SYSTEM)
     private var systemDark by mutableStateOf(false)
 
-    private var hasSceneMode = true
-    private external fun sceneMode(): Int
     private var hasFramegenOptions = true
     private external fun framegenOptions(): Int
     private var hasFpsOptions = true
@@ -107,16 +105,11 @@ internal class PauseMenu(private val activity: PauseActivity) {
                 catch (_: UnsatisfiedLinkError) { hasFramegenOptions = false }
             }
             if (!hasFramegenOptions && legacy >= 0) state[slot] = (3 shl 2) or legacy
-            val mode = if (hasSceneMode && state[4 + MenuItem.MODE.nativeId] >= 0) {
-                try { sceneMode() } catch (_: UnsatisfiedLinkError) { hasSceneMode = false; -1 }
-            } else -1
-            if (mode >= 0) state[4 + MenuItem.MODE.nativeId] = mode
             model = MenuSnapshot(
                 fpsOptions = if (hasFpsOptions) {
                     try { fpsOptions()?.toList().orEmpty() }
                     catch (_: UnsatisfiedLinkError) { hasFpsOptions = false; emptyList() }
                 } else emptyList(),
-                supports1080p = mode >= 0,
                 section = MenuSection.entries.getOrElse(state[1]) { MenuSection.GAME },
                 checkpoint = state[2],
                 export = state[3],
