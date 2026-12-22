@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The LSFG 3.1 Performance pass graph is adapted from lsfg-vk (Copyright 2025 lsfg-vk).
 // License: apk/lsfg-vk-LICENSE.txt
+// The included LSFG 4.0 graph is GPL-3.0-or-later (apk/lsfg4-NOTICE.txt).
 #include "gfx_vk_lsfg.h"
 #include "lossless_dll.h"
 #include <errno.h>
@@ -13,8 +14,8 @@
 #include <time.h>
 
 enum {
-    LEVELS = 7, HISTORY = 3, PLANS = 2 * HISTORY, MAX_BINDINGS = 12,
-    MAX_IMAGES = 3 + LEVELS * (1 + 10 + 6) + 10 + 6,
+    LEVELS = 7, HISTORY = 3, PLANS = 2 * HISTORY, MAX_BINDINGS = 17,
+    MAX_IMAGES = 354,   // LSFG 4 at ten levels, including the inputs and midpoint
     MAX_JOBS = 1 + LEVELS * 4 + 5 + LEVELS * 5 + 3 * 10 + 1,
 };
 enum { BASE, MIDPOINT, FIRST_GAMMA, FIRST_DELTA, CONSTANTS };
@@ -37,6 +38,13 @@ typedef struct {
     uint32_t padding[3];
 } lsfg_constants;
 
+typedef struct {
+    uint32_t offset[2], color_kind, hdr;
+    float inverse_scale, timestamp;
+    uint32_t padding[2];
+} lsfg4_constants;
+_Static_assert(sizeof(lsfg4_constants) == 32, "LSFG 4 constant buffer");
+
 
 static const VkImageSubresourceRange color_range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 static const VkImageSubresourceLayers color_layers = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -45,7 +53,8 @@ static const VkFormat work_format = VK_FORMAT_R8G8B8A8_UNORM;
 static const VkFormat flow_format = VK_FORMAT_R8_UNORM;
 static const VkFormat vector_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 static struct {
-    lsfg_pass passes[LSFG_SHADER_COUNT];
+    lsfg_pass passes[LSFG4_COUNT];
+    int v4;
     unsigned epoch;
 } programs;
 
@@ -80,7 +89,8 @@ static int poll_started, saw_file;
 static void destroy_programs(void);
 static VkResult wait_queue(void);
 
-int vk_lsfg_available(void) { return atomic_load(&available); }
+enum { MODEL_NONE, MODEL_31, MODEL_40 };
+int vk_lsfg_available(void) { return atomic_load(&available) != MODEL_NONE; }
 
 static int same_file(const struct stat *a, const struct stat *b) {
     return a->st_dev == b->st_dev && a->st_ino == b->st_ino && a->st_size == b->st_size &&
@@ -185,20 +195,16 @@ static int compatible_shader(lsfg_shader shader, unsigned index) {
     return entry && local_size && mask == binding_mask(layouts[index]);
 }
 
-static int shader_set(const void *data, size_t size, lsfg_shader shaders[LSFG_SHADER_COUNT]) {
+static int shader_set(const void *data, size_t size, lsfg_shader shaders[LSFG4_COUNT]) {
+    if (lsfg_dll_dxbc(data, size, shaders)) return MODEL_40;
     const unsigned offsets[] = {49, 98};   // Native FP16, then the FP32 variant.
     for (unsigned j = V.has_float16 ? 0 : 1; j < 2; ++j) {
         if (!lsfg_dll_shaders(data, size, offsets[j], shaders)) continue;
         unsigned i = 0;
         while (i < LSFG_SHADER_COUNT && compatible_shader(shaders[i], i)) ++i;
-        if (i == LSFG_SHADER_COUNT) return 1;
+        if (i == LSFG_SHADER_COUNT) return MODEL_31;
     }
     return 0;
-}
-
-int vk_lsfg_validate_dll(const void *data, size_t size) {
-    lsfg_shader shaders[LSFG_SHADER_COUNT];
-    return shader_set(data, size, shaders);
 }
 
 static int format_supports(VkFormat format, VkFormatFeatureFlags features) {
@@ -207,22 +213,35 @@ static int format_supports(VkFormat format, VkFormatFeatureFlags features) {
     return (properties.optimalTilingFeatures & features) == features;
 }
 
-static int supported(void) {
+static int supported(int model) {
     const VkPhysicalDeviceLimits *limits = &V.props.limits;
     const VkFormatFeatureFlags sampled = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     const VkFormatFeatureFlags storage = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
-    return V.has_dtiming && V.has_robust2 && V.has_storage_image_extended_formats &&
-           V.has_storage_image_write_without_format && limits->maxComputeWorkGroupInvocations >= 1024 &&
-           limits->maxComputeWorkGroupSize[0] >= 32 && limits->maxComputeWorkGroupSize[1] >= 32 &&
-           format_supports(work_format, sampled | storage | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT) &&
-           format_supports(flow_format, sampled | storage) && format_supports(vector_format, sampled | storage);
+    if (!model || !V.has_storage_image_extended_formats || !V.has_storage_image_write_without_format ||
+        limits->maxComputeWorkGroupInvocations < 1024 || limits->maxComputeWorkGroupSize[0] < 32 ||
+        limits->maxComputeWorkGroupSize[1] < 32 ||
+        !format_supports(work_format, sampled | storage | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT) ||
+        !format_supports(flow_format, sampled | storage)) return 0;
+    if (model == MODEL_40) {
+        // The pinned DXVK compiler emits SPIR-V 1.6. Missing levels read a real zero image.
+        return V.props.apiVersion >= VK_API_VERSION_1_3 && V.has_vulkan_memory_model &&
+               limits->maxPerStageDescriptorStorageImages >= 8 && limits->maxDescriptorSetStorageImages >= 8 &&
+               format_supports(VK_FORMAT_R16_SFLOAT, sampled | storage | VK_FORMAT_FEATURE_TRANSFER_DST_BIT) &&
+               format_supports(VK_FORMAT_R16G16_SFLOAT, sampled | storage);
+    }
+    return V.has_dtiming && V.has_robust2 && format_supports(vector_format, sampled | storage);
+}
+
+int vk_lsfg_validate_dll(const void *data, size_t size) {
+    lsfg_shader shaders[LSFG4_COUNT];
+    return supported(shader_set(data, size, shaders));
 }
 
 int vk_lsfg_poll(uint64_t now_ns) {
     if (poll_started && now_ns >= last_poll && now_ns - last_poll < 1000000000ull) return 0;
     poll_started = 1;
     last_poll = now_ns;
-    int before = vk_lsfg_available();
+    int before = atomic_load(&available);
     struct stat info;
     int fd = open_dll(&info);
     if (fd < 0) {
@@ -243,15 +262,15 @@ int vk_lsfg_poll(uint64_t now_ns) {
         destroy_programs();
     }
     if (fd >= 0) {
-        lsfg_shader shaders[LSFG_SHADER_COUNT];
-        int device_ok = supported();
-        void *data = device_ok ? read_dll(fd, &info) : NULL;
+        lsfg_shader shaders[LSFG4_COUNT];
+        void *data = read_dll(fd, &info);
         if (data) {
-            valid = shader_set(data, (size_t)info.st_size, shaders);
+            int model = shader_set(data, (size_t)info.st_size, shaders);
+            if (supported(model)) valid = model;
             free(data);
-        } else if (device_ok) saw_file = 0;   // Retry transient file reads on the next poll.
+        } else saw_file = 0;   // Retry transient file reads on the next poll.
         close(fd);
-        if (valid) VKLOG("Lossless.dll: compatible LSFG shader set found");
+        if (valid) VKLOG("Lossless.dll: compatible LSFG %s shader set found", valid == MODEL_40 ? "4.0" : "3.1");
         else VKLOG("[RED] Lossless.dll: unreadable or incompatible with this Vulkan device");
     } else {
         VKLOG("Lossless.dll is no longer readable");
@@ -262,7 +281,7 @@ int vk_lsfg_poll(uint64_t now_ns) {
 }
 
 static void destroy_programs(void) {
-    for (unsigned i = 0; i < LSFG_SHADER_COUNT; ++i) {
+    for (unsigned i = 0; i < LSFG4_COUNT; ++i) {
         lsfg_pass *pass = &programs.passes[i];
         if (pass->pipeline) vkDestroyPipeline(V.dev, pass->pipeline, NULL);
         if (pass->layout) vkDestroyPipelineLayout(V.dev, pass->layout, NULL);
@@ -316,6 +335,7 @@ static VkResult create_pass(lsfg_pass *pass, lsfg_layout desc, lsfg_shader code)
     return result;
 }
 
+static VkResult create_programs4(const lsfg_shader *shaders);
 static VkResult create_programs(void) {
     struct stat info;
     int fd = open_dll(&info);
@@ -328,9 +348,15 @@ static VkResult create_programs(void) {
         saw_file = 0;   // The file may have changed between the poll and pipeline creation.
         return VK_ERROR_INITIALIZATION_FAILED;
     }
-    lsfg_shader shaders[LSFG_SHADER_COUNT];
+    lsfg_shader shaders[LSFG4_COUNT];
     VkResult result = VK_ERROR_INVALID_SHADER_NV;
-    if (shader_set(data, (size_t)info.st_size, shaders)) {
+    int model = shader_set(data, (size_t)info.st_size, shaders);
+    if (model != atomic_load(&available)) {
+        saw_file = 0;
+    } else if (model == MODEL_40) {
+        programs.v4 = 1;
+        result = create_programs4(shaders);
+    } else if (model == MODEL_31) {
         result = VK_SUCCESS;
         for (unsigned i = 0; !result && i < LSFG_SHADER_COUNT; ++i)
             result = create_pass(&programs.passes[i], layouts[i], shaders[i]);
@@ -364,7 +390,10 @@ static VkResult create_constants(void) {
     void *mapping;
     result = vkMapMemory(V.dev, fg.constant_memory, 0, VK_WHOLE_SIZE, 0, &mapping);
     if (result) return result;
-    for (unsigned i = 0; i < CONSTANTS; ++i) {
+    if (programs.v4) {
+        lsfg4_constants cb = {.inverse_scale = 2.0f, .timestamp = 0.5f};
+        memcpy(mapping, &cb, sizeof cb);
+    } else for (unsigned i = 0; i < CONSTANTS; ++i) {
         lsfg_constants cb = {.first = i == FIRST_GAMMA, .first_secondary = i == FIRST_DELTA,
                              .inverse_scale = 2.0f, .timestamp = i == BASE ? 0.0f : 0.5f, .ui_threshold = 0.5f};
         memcpy((uint8_t *)mapping + i * fg.constant_stride, &cb, sizeof cb);
@@ -457,11 +486,14 @@ static VkExtent2D mip_extent(VkExtent2D size, unsigned level) {
     return (VkExtent2D){size.width >> level, size.height >> level};
 }
 
-static void create_graph_images(lsfg_graph *graph) {
+static void create_frame_images(lsfg_graph *graph) {
     fg.input[0] = graph_image(graph, fg.size, work_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     fg.input[1] = graph_image(graph, fg.size, work_format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     fg.output = graph_image(graph, fg.size, work_format, work_usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     graph->flow = mip_extent(fg.size, 1);
+}
+
+static void create_graph_images(lsfg_graph *graph) {
     for (unsigned i = 0; i < LEVELS; ++i) {
         VkExtent2D mip = mip_extent(graph->flow, i), half = div_up(mip, 2), quarter = div_up(half, 2);
         graph->mips[i] = graph_image(graph, mip, flow_format, work_usage);
@@ -493,30 +525,21 @@ typedef struct {
     VkResult error;
 } lsfg_plan;
 
-static void add_job(lsfg_plan *plan, unsigned resource, VkExtent2D groups, unsigned constants,
-                    const unsigned *samplers, frame_image *const *sampled, frame_image *const *storage) {
-    if (plan->error) return;
-    if (plan->count == MAX_JOBS) {
-        plan->error = VK_ERROR_INITIALIZATION_FAILED;
-        return;
-    }
-    unsigned index = pass_index(resource);
-    lsfg_pass *pass = &programs.passes[index];
-    lsfg_job *job = &plan->jobs[plan->count++];
+static VkResult bind_job(lsfg_job *job, lsfg_pass *pass, lsfg_layout layout, VkExtent2D groups, unsigned constants,
+                         const unsigned *samplers, frame_image *const *sampled, frame_image *const *storage) {
     job->pass = pass;
     job->groups = groups;
     VkDescriptorSetAllocateInfo info = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = fg.pool,
         .descriptorSetCount = 1, .pSetLayouts = &pass->set_layout,
     };
-    plan->error = vkAllocateDescriptorSets(V.dev, &info, &job->set);
-    if (plan->error) return;
+    VkResult result = vkAllocateDescriptorSets(V.dev, &info, &job->set);
+    if (result) return result;
 
-    lsfg_layout layout = layouts[index];
     uint64_t mask = binding_mask(layout);
     VkWriteDescriptorSet writes[MAX_BINDINGS];
     VkDescriptorImageInfo images[MAX_BINDINGS];
-    VkDescriptorBufferInfo buffer = {fg.constants, fg.constant_stride * constants, sizeof(lsfg_constants)};
+    VkDescriptorBufferInfo buffer = {fg.constants, fg.constant_stride * constants, programs.v4 ? sizeof(lsfg4_constants) : sizeof(lsfg_constants)};
     unsigned count = 0;
     for (unsigned binding = 0; binding < 64; ++binding) {
         if (!(mask & (1ull << binding))) continue;
@@ -540,6 +563,19 @@ static void add_job(lsfg_plan *plan, unsigned resource, VkExtent2D groups, unsig
         ++count;
     }
     vkUpdateDescriptorSets(V.dev, count, writes, 0, NULL);
+    return VK_SUCCESS;
+}
+
+static void add_job(lsfg_plan *plan, unsigned resource, VkExtent2D groups, unsigned constants,
+                    const unsigned *samplers, frame_image *const *sampled, frame_image *const *storage) {
+    if (plan->error) return;
+    if (plan->count == MAX_JOBS) {
+        plan->error = VK_ERROR_INITIALIZATION_FAILED;
+        return;
+    }
+    unsigned index = pass_index(resource);
+    lsfg_job *job = &plan->jobs[plan->count++];
+    plan->error = bind_job(job, &programs.passes[index], layouts[index], groups, constants, samplers, sampled, storage);
 }
 
 static const unsigned black[] = {BLACK_BORDER};
@@ -629,12 +665,23 @@ static VkResult create_plans(lsfg_graph *graph) {
     return VK_SUCCESS;
 }
 
+static void dispatch_job(VkCommandBuffer cb, const lsfg_job *job) {
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, job->pass->pipeline);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, job->pass->layout, 0, 1, &job->set, 0, NULL);
+    vkCmdDispatch(cb, job->groups.width, job->groups.height, 1);
+}
+
+#include "gfx_vk_lsfg4.inc"
+
 static VkResult create_graph(void) {
     VkResult result = create_constants();
     if (result) return result;
     result = create_samplers();
     if (result) return result;
     lsfg_graph graph = {0};
+    create_frame_images(&graph);
+    if (graph.error) return graph.error;
+    if (programs.v4) return create_graph4(&graph);
     create_graph_images(&graph);
     return graph.error ? graph.error : create_plans(&graph);
 }
@@ -702,11 +749,12 @@ int vk_lsfg_prepare(VkExtent2D size, const VkOffset3D offsets[2], int allow_buil
     memcpy(fg.offsets, offsets, sizeof fg.offsets);
     fg.ready = 1;
     reset_build_retry();
-    VKLOG("Lossless Scaling frame generation: %ux%u, LSFG 3.1 Performance", size.width, size.height);
+    VKLOG("Lossless Scaling frame generation: %ux%u, LSFG %s", size.width, size.height,
+          programs.v4 ? "4.0 SDR 2x (50% flow)" : "3.1 Performance");
     return 1;
 }
 
-int vk_lsfg_has_history(void) { return fg.history >= HISTORY - 1; }
+int vk_lsfg_has_history(void) { return fg.history >= (programs.v4 ? 1 : HISTORY - 1); }
 void vk_lsfg_forget(void) { fg.history = 0; }
 
 static void initialize_images(VkCommandBuffer cb) {
@@ -724,13 +772,7 @@ static void initialize_images(VkCommandBuffer cb) {
                          0, 0, NULL, 0, NULL, fg.images_used, barriers);
 }
 
-VkImage vk_lsfg_record(VkCommandBuffer cb, VkImage source, int interpolate, VkImageView *midpoint_view) {
-    if (!fg.initialized) initialize_images(cb);
-    VkImageBlit copy = {
-        .srcSubresource = color_layers, .srcOffsets = {fg.offsets[0], fg.offsets[1]},
-        .dstSubresource = color_layers, .dstOffsets = {{0, 0, 0}, {(int32_t)fg.size.width, (int32_t)fg.size.height, 1}},
-    };
-    vkCmdBlitImage(cb, source, VK_IMAGE_LAYOUT_GENERAL, fg.input[fg.slot % 2]->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy, VK_FILTER_NEAREST);
+static void record31(VkCommandBuffer cb, int interpolate) {
     unsigned count = interpolate ? MAX_JOBS : fg.analysis_jobs;
     for (unsigned i = 0; i < count; ++i) {
         const lsfg_job *job = &fg.jobs[fg.slot][i];
@@ -739,10 +781,19 @@ VkImage vk_lsfg_record(VkCommandBuffer cb, VkImage source, int interpolate, VkIm
             .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
         vkCmdPipelineBarrier(cb, i ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT,
                              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, NULL, 0, NULL);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, job->pass->pipeline);
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, job->pass->layout, 0, 1, &job->set, 0, NULL);
-        vkCmdDispatch(cb, job->groups.width, job->groups.height, 1);
+        dispatch_job(cb, job);
     }
+}
+
+VkImage vk_lsfg_record(VkCommandBuffer cb, VkImage source, int interpolate, VkImageView *midpoint_view) {
+    if (!fg.initialized) initialize_images(cb);
+    VkImageBlit copy = {
+        .srcSubresource = color_layers, .srcOffsets = {fg.offsets[0], fg.offsets[1]},
+        .dstSubresource = color_layers, .dstOffsets = {{0, 0, 0}, {(int32_t)fg.size.width, (int32_t)fg.size.height, 1}},
+    };
+    vkCmdBlitImage(cb, source, VK_IMAGE_LAYOUT_GENERAL, fg.input[fg.slot % 2]->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy, VK_FILTER_NEAREST);
+    if (programs.v4) record4(cb, interpolate);
+    else record31(cb, interpolate);
     if (!interpolate) return VK_NULL_HANDLE;
     VkMemoryBarrier barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
                                .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT};

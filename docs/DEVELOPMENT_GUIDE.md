@@ -622,6 +622,14 @@ An Android profile with `fps_locks.tsv` gets a menu from the rows for each regis
 
 Run `python -m unittest tests.test_fpslocker_rates tests.test_overlay_layout tests.test_vk_present_timing` to exercise conversion, both NSO layouts, live switching, interpolation and display limits with synthetic data. When device validation is scheduled, compare game time against wall time in the same scene at each rate, include movie transitions, check both real and displayed FPS, and check the frame-time budget after changing the interpolation backend.
 
+### LSFG 4.0 on Vulkan (local build)
+
+The normal Android Vulkan build compiles the bundled DXBC translator with the NDK's C++17 compiler and links the C++ runtime statically into `libdmhost.so`. No additional downloads or shared libraries are needed. A host update suffices for an APK that already has the LSFG 2× menu and importer. Both packaging paths include the [LSFG notices](../nxnative/dm/android/apk/lsfg4-NOTICE.txt). Keep the proprietary DLL separate.
+
+Use `python -m unittest discover -s tests -p 'test_lsfg*.py'` for the resource reader, device requirements, graph, history and allocation retries. On a device, import your own DLL and check for `LSFG 4.0 SDR 2x (50% flow)` or `LSFG 3.1 Performance` in the log after enabling LSFG 2×. Check motion, HUD stability, pause/resume and size changes in the same scene. Measure sustained frame timing separately from initial pipeline creation.
+
+On 2026-12-22 a standalone probe linked the Release LSFG objects (NDK r27c) and ran on an OPPO Find X9 Ultra, Android 17, system Adreno 840 driver `0x8034a038`. A checkerboard square moved 20 pixels per input. At both 1280×720 and 1920×1080 the measured midpoint center was within 0.05 pixels of the expected position for 4.0 (6/6 per size) and 0.15 pixels for 3.1 (4/4 per size). The probe skipped one midpoint, reset history and checked DLL removal and re-detection. This offscreen test used no game, APK, swapchain or NPU.
+
 ### X9U NPU frame generation (local prototype)
 
 For NVN ports, `python -m porter port` automatically bundles the Snapdragon SM8850 (HTP v81) stage from `tools/vela-stage` in the checkout or `vela-stage` in the player toolchain folder, in that order. Pass `--vela-stage <stage>` to override the directory or `--no-vela-stage` to omit the payload. If neither directory exists, Porter reports that NPU frame generation is unavailable and continues. An incomplete stage fails validation. Direct `mkapk.py` builds with `--lib dmhost --game-mode-performance` also look in `tools/vela-stage` unless explicitly disabled. The default applies to packaging only. The player still chooses a frame generation mode in the game.

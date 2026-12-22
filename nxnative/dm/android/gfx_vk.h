@@ -84,7 +84,7 @@ typedef struct {
     int has_hqreset, oq_precise;   // hostQueryReset (the occlusion ring's slots go back on the completion thread) and occlusionQueryPrecise (exact counts, not just nonzero)
     int has_vp_out;        // VK_EXT_shader_viewport_index_layer enabled: vertex shaders may write ViewportIndex with its capability, the translator's (gfx_vk_shader.c spv_strip_vpi)
     int has_divisor;       // vertexAttributeInstanceRateDivisor (VK_EXT_vertex_attribute_divisor or the KHR one): streams stepping per N instances (build_pipeline)
-    int has_float16, has_storage_image_extended_formats, has_storage_image_write_without_format;
+    int has_float16, has_storage_image_extended_formats, has_storage_image_write_without_format, has_vulkan_memory_model;
     float max_aniso;
     // subgroups (vk_init): VkPhysicalDeviceSubgroupProperties' size, stages, operations and quadOperationsInAllStages; VkPhysicalDeviceSubgroupSizeControlProperties'
     // range and maxComputeWorkgroupSubgroups; DM_VK_SUBGROUP_PIN's required size (sg_pin) and the stages it is given to (vk_sg_pin)

@@ -1,0 +1,18 @@
+LSFG 4.0 for nx2android, adapted 2026-12-22
+
+The Android Vulkan host includes a modified version of BananaNative ef75d81e
+(dm/gfx/vk_android/lsfg), licensed under GPL-3.0-or-later. Its graph derives
+from MAKO 118f9a7 via LSFG4-Android 96e093c4. Copyright 2025-2026 Eugenio
+Segala and contributors. The DLL identification and translation path also
+draws on the work of the Eden Emulator Project (2026) and lsfg-vk (2025).
+The adaptation uses nx2android's resource reader, descriptor layout, history
+and presentation timing for a single SDR midpoint.
+
+This combined Vulkan host is licensed under GNU GPL version 3 or later,
+without warranty. See lsfg4-COPYING.txt. When redistributing a covered build,
+provide the complete corresponding source, including the build scripts and
+the pinned DXBC translator, under the terms of that license.
+
+DXVK DXBC translator from LSFG4-Android 96e093c4, zlib/libpng license.
+See dxbc-LICENSE.txt. The LSFG 3.1 code retains the lsfg-vk MIT license.
+Lossless.dll is proprietary and supplied separately by the user.

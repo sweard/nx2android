@@ -121,7 +121,9 @@ To try another Android Vulkan driver, open **Game → Vulkan driver → Import .
 Open the pause menu and select **Game → Frame generation**. The default is **Off**.
 
 - **MLFI FG2** requires the Vela runtime and model in the APK. Both previous RIFE selections carry over to FG2. When the scene is still, FG2 skips interpolation, so the displayed FPS can match the game's render rate. Try a slow camera pan to check it. At a scene cut, FG2 can show the current frame instead of blending the two scenes.
-- **LSFG 2×** requires your own `Lossless.dll` with the LSFG 3.1 Performance Vulkan shaders, such as the DLL from Lossless Scaling 3.2.2. Use **Game → Lossless.dll → Import** or place it beside `settings.txt` in `Android/data/<package>/files/`. If the DLL becomes unavailable, the game shows original frames and remembers the selection. The APK includes the [lsfg-vk MIT license](nxnative/dm/android/apk/lsfg-vk-LICENSE.txt).
+- **LSFG 2×** uses the shaders in your own `Lossless.dll`. Import it under **Game → Lossless.dll → Import** or place it beside `settings.txt` in `Android/data/<package>/files/`. The host automatically selects **LSFG 4.0** for the recognized Lossless Scaling 3.3.0.0 shader set or **LSFG 3.1 Performance** for compatible older files such as 3.2.2. Import the other DLL to switch versions. A failed import keeps the previous file.
+
+LSFG 4.0 generates one SDR midpoint at 50% flow resolution and requires a compatible Vulkan 1.3 driver. The first use can pause for several seconds while the driver builds the pipelines. The game log identifies the active version. If the DLL is missing or the driver is incompatible, the game shows original frames and remembers the selection. The APK contains no `Lossless.dll`.
 
 **Upgrading from RIFE or an older Vela build.** Use a complete FG2 APK built for the same game data, package name and signing key. A host-only update keeps the old menu, bridge and shaders. Finish saving, close the game and [update in place](#saves).
 
@@ -209,4 +211,4 @@ Nintendo's takedown notices so far have gone to whoever hosts a project (13 Swit
 
 ## License
 
-MIT, as nxnative (see `nxnative/LICENSE`). Third-party code keeps its own license.
+The base project is MIT (see `nxnative/LICENSE`). Third-party code keeps its own license. This local Android Vulkan build links the GPL-3.0-or-later LSFG 4.0 implementation. See the [combined host notice](nxnative/dm/android/apk/lsfg4-NOTICE.txt), [GPL text](nxnative/dm/android/apk/lsfg4-COPYING.txt) and [LSFG 3.1 MIT license](nxnative/dm/android/apk/lsfg-vk-LICENSE.txt).

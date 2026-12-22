@@ -252,9 +252,8 @@ def main():
         entries = [('AndroidManifest.xml', axml(MANIFEST), 4)]
     entries.append((f'lib/arm64-v8a/lib{LIB}.so', open(so, 'rb').read(), 16384))
     if LIB == 'dmhost':
-        license_path = os.path.join(os.path.dirname(__file__), 'lsfg-vk-LICENSE.txt')
-        with open(license_path, 'rb') as f:
-            entries.append(('META-INF/lsfg-vk-LICENSE.txt', f.read(), 4))
+        from apkdriver import lsfg_notices
+        entries += lsfg_notices()
     if ARGS.dex: entries.append(('classes.dex', open(ARGS.dex, 'rb').read(), 4))
     if ARGS.driver:
         from apkdriver import driver_entries

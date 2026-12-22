@@ -190,6 +190,9 @@ class DriverTest(unittest.TestCase):
         r = self.tool(self.apk(), self.t / 'b.apk', paths.signing_key(), '--host', so)
         self.assertEqual(r.returncode, 0, r.stderr); self.assertEqual(json.loads(r.stdout), {'driver': 'libvulkan.purple.so', 'dropped': []})
         got = libs(self.t / 'b.apk'); self.assertEqual(got['libdmhost.so'], so.read_bytes()); self.assertEqual(got['libvulkan.purple.so'], b'libvulkan.purple.so' * 50)
+        with zipfile.ZipFile(self.t / 'b.apk') as z:
+            for name in ('lsfg-vk-LICENSE.txt', 'lsfg4-COPYING.txt', 'lsfg4-NOTICE.txt', 'dxbc-LICENSE.txt'):
+                self.assertEqual(z.namelist().count('META-INF/' + name), 1)
         self.assertNotEqual(self.tool(self.apk(), self.t / 'c.apk', paths.signing_key()).returncode, 0)   # nothing to change
 
     def test_reuse_deflate_and_verify_old_crc(self):

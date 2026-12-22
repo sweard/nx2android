@@ -23,6 +23,12 @@ def lib_name(path):   # the package manager extracts only lib*.so from lib/<abi>
 KEEP = object()   # rebuild(driver=KEEP): the driver library the APK has stays
 LABEL_DIR = 'assets/vulkan-driver/'
 
+def lsfg_notices():
+    here = Path(__file__).resolve().parent
+    paths = {name: here / name for name in ('lsfg-vk-LICENSE.txt', 'lsfg4-COPYING.txt', 'lsfg4-NOTICE.txt')}
+    paths['dxbc-LICENSE.txt'] = here.parents[1] / 'third_party/dxbc/LICENSE.md'
+    return [('META-INF/' + name, path.read_bytes(), 4) for name, path in paths.items()]
+
 
 def driver_label(path, data):
     # Mesa reports e.g. "27.0.0-devel". The distributor's R number often lives only in the unpacked ZIP's metadata or name.
@@ -118,11 +124,10 @@ def rebuild_entries(z, src, driver, host, assets, previous_driver):
             data = kept_entry(z, i)
         entries.append((i.filename, data, 16384 if i.filename.startswith('lib/') else 4))
     have = {e for e, _, _ in entries}
-    license_entry = 'META-INF/lsfg-vk-LICENSE.txt'
-    if host and license_entry not in have:
-        license_path = os.path.join(os.path.dirname(__file__), 'lsfg-vk-LICENSE.txt')
-        with open(license_path, 'rb') as f:
-            entries.append((license_entry, f.read(), 4))
+    if host:
+        notices = lsfg_notices()
+        names = {e[0] for e in notices}
+        entries = [e for e in entries if e[0] not in names] + notices
     entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, f in assets.items() if f'assets/{n}' not in have]
     if driver is KEEP: return entries, dropped, kept
     added = ''
