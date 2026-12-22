@@ -1,0 +1,179 @@
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_analysis.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-110
+nxnative/dm/third_party/dxbc/include/spirv/spirv_code_buffer.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-236
+nxnative/dm/android/gfx_vk_lsfg.c
+  s_1e0da19339e2e1::t_e30ce6ab523dc3 41-46,393-396,489,494-496,528-529,536-537,542,566-578,668-675,682-684,752-753,757,775,784,786-796
+  s_0acd4850429caf::t_1e7141492c82e7 4,17-18,56-57,92-93,198-199,205,216,220-237,244,265-266,268-269,271,273,284,338,351,353-359
+  s_1e0da19339e2e1::t_a5d60aa81aabf3 47
+nxnative/dm/third_party/dxbc/include/util/util_enum.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-7
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_options.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-74
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_module.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-137
+nxnative/dm/third_party/dxbc/include/spirv/thirdparty/GLSL.std.450.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-131
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_tag.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-47
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_enums.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-654
+nxnative/dm/third_party/README.md
+  s_0acd4850429caf::t_a1cb02905280a7 8
+nxnative/dm/third_party/dxbc/LICENSE.md
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-24
+nxnative/dm/third_party/dxbc/VENDORED.md
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-13
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_header.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-48
+nxnative/dm/android/apk/mkapk.py
+  s_0acd4850429caf::t_a464cdf3f2319a 255-256
+nxnative/dm/third_party/dxbc/include/spirv/thirdparty/spirv.hpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-5214
+nxnative/dm/android/apk/lsfg4-COPYING.txt
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-674
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_compiler.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-8242
+nxnative/dm/third_party/dxbc/include/util/rc/util_rc.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-38
+nxnative/dm/third_party/dxbc/include/util/rc/util_rc_ptr.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-189
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_names.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-445
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_include.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-20
+nxnative/dm/third_party/dxbc/include/util/util_bit.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-719
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_reader.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-58
+nxnative/dm/third_party/dxbc/src/spirv/spirv_code_buffer.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-166
+nxnative/dm/third_party/dxbc/include/spirv/spirv_include.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-15
+nxnative/dm/android/lossless_dll.h
+  s_0acd4850429caf::t_3375290c2f0691 6-7,19-20
+nxnative/dm/android/gfx_vk_core.c
+  s_0acd4850429caf::t_1e7141492c82e7 472
+docs/DEVELOPMENT_GUIDE.md
+  s_0acd4850429caf::t_a1cb02905280a7 625-632
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_chunk_isgn.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-68
+nxnative/dm/third_party/dxbc/include/spirv/spirv_instruction.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-158
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_header.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-30
+nxnative/dm/third_party/dxbc/include/util/util_small_vector.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-214
+nxnative/dm/third_party/dxbc/README.md
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-4
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_decoder.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-509
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_chunk_shex.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-39
+nxnative/dm/android/gfx_vk_lsfg4.inc
+  s_0acd4850429caf::t_23e3bf8c2d06f8 1-256
+nxnative/dm/third_party/dxbc/include/util/util_flags.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-110
+nxnative/dm/android/apk/apkdriver.py
+  s_0acd4850429caf::t_a464cdf3f2319a 26-31,127-130
+nxnative/dm/third_party/dxbc/include/dxvk/dxvk_hash.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-41
+nxnative/dm/android/gfx_vk.h
+  s_0acd4850429caf::t_1e7141492c82e7 87
+tests/test_lsfg4.py
+  s_1e0da19339e2e1::t_93473f60e9b03f 1-65,67-72,111-218
+  s_0acd4850429caf::t_305a971f4b5c22 73-110
+  s_0acd4850429caf::t_ffed39f993f029 66
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_compiler.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-1292
+nxnative/dm/third_party/dxbc/include/dxvk/dxvk_limits.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-23
+nxnative/dm/third_party/dxbc/include/util/util_string.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-240
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_modinfo.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-59
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_chunk_shex.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-24
+nxnative/dm/third_party/dxbc/include/util/util_math.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-40
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_module.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-120
+nxnative/dm/third_party/dxbc/src/util/util_string.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-234
+nxnative/dm/android/gfx_vk_lsfg_dxbc.cpp
+  s_0acd4850429caf::t_b718c52e0e1cd5 1-54
+nxnative/dm/android/apk/lsfg4-NOTICE.txt
+  s_0acd4850429caf::t_a464cdf3f2319a 1-18
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_common.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-72
+nxnative/dm/third_party/dxbc/include/util/log/log.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-44
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_names.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-26
+nxnative/dm/third_party/dxbc/include/util/util_likely.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-11
+nxnative/dm/third_party/dxbc/src/spirv/spirv_module.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-4085
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_reader.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-78
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_analysis.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-254
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_defs.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-1255
+nxnative/dm/third_party/dxbc/include/dxvk/dxvk_pipelayout.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-107
+nxnative/dm/third_party/dxbc/include/util/log/log_debug.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-49
+nxnative/dm/android/lossless_dll.c
+  s_0acd4850429caf::t_3375290c2f0691 1,3,53,55,61-63,68-70,88-96,100-101,104-128
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_decoder.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-360
+tests/test_driver.py
+  s_0acd4850429caf::t_a464cdf3f2319a 193-195
+nxnative/dm/third_party/dxbc/include/spirv/spirv_module.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-1350
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_common.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-30
+README.md
+  s_0acd4850429caf::t_a1cb02905280a7 124-126,214
+nxnative/dm/android/build.py
+  s_0acd4850429caf::t_17ee3e4c73d415 48,104,159-160,162,185-186,198,215-217
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_util.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-164
+docs/ARCHITECTURE.md
+  s_0acd4850429caf::t_a1cb02905280a7 679-682
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_chunk_isgn.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-112
+nxnative/dm/third_party/dxbc/src/dxbc/dxbc_util.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-26
+nxnative/dm/third_party/dxbc/include/dxbc/dxbc_defs.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-104
+nxnative/dm/third_party/dxbc/src/util/util_log.cpp
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-11
+nxnative/dm/third_party/dxbc/include/util/util_error.h
+  s_0acd4850429caf::t_0a5b79c1fc51ad 1-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a78f20b1df0fec086fbfe9b61c641e8830227440",
+  "prompts": {},
+  "sessions": {
+    "s_0acd4850429caf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d45-5a46-7d50-9818-06d878cb2ddd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_1e0da19339e2e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29d45-5a46-7d50-9818-06d878cb2ddd",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
