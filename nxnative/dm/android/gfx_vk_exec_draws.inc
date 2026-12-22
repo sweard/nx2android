@@ -17,6 +17,7 @@ static void bc_index(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkIndexType
     int fresh = bc_fresh(); if (!fresh && !(g_x_nobcm & BCM_IB) && g_bc.ib == b && g_bc.io == o && g_bc.it == t) return;
     vkCmdBindIndexBuffer(cb, b, o, t); g_bc.ib = b; g_bc.io = o; g_bc.it = t;
 }
+uint64_t g_vb_calls, g_vb_binds;
 uint64_t vk_stencil_saved, vk_vertex_saved;
 typedef void (VKAPI_PTR *stencil_cmd)(VkCommandBuffer, VkStencilFaceFlags, uint32_t);
 static void stencil_set(VkCommandBuffer cb, stencil_cmd set, int old[2], const int val[2], int valid) {
@@ -38,7 +39,7 @@ static void bind_vertex_runs(VkCommandBuffer cb, unsigned dirty) {
         unsigned end = first;
         do { dirty &= ~(1u << end); end++; } while (dirty & (1u << end));
         if (vk_perf_detail && end-first > 1) __atomic_fetch_add(&vk_vertex_saved, end-first-1, __ATOMIC_RELAXED);
-        vkCmdBindVertexBuffers(cb, first, end-first, g_bc.vb+first, g_bc.vo+first);
+        vkCmdBindVertexBuffers(cb, first, end-first, g_bc.vb+first, g_bc.vo+first); g_vb_calls++;
         first = end;
     }
 }
@@ -398,9 +399,7 @@ static int prepare_draw(int prim, int indexed) {
     // NVN's alpha test (nvnColorStateSetAlphaTest, nvnCommandBufferSetAlphaRef) discards fragments whose output-0 alpha fails the comparison; Vulkan has none, so the
     // pipeline takes the fragment shader's alpha-test variant (gfx_vk_shader.c spv_alpha_test). Game profiles turn it on: Astral Chain's motorcycle-chase blood
     // (fragment shader 43e890bdd1ef464b) writes alpha 0 or 1 and relies on the test, without it the alpha-0 pixels drew as long black streaks
-    { static int on = -1; if (on < 0) { const char *e = getenv("DM_VK_ALPHA_TEST"); on = e && atoi(e) != 0; }
-      uint32_t f = S.color.alpha_func; float r = S.aref;
-      if (on && S.sh[1] && !k.raster_discard && f >= 1 && f <= 7) { k.atest = f; memcpy(&k.aref, &r, 4); } }
+    { uint32_t f = S.color.alpha_func; if (vk_alpha_test_on() && S.sh[1] && !k.raster_discard && f >= 1 && f <= 7) k.atest = f; }   // the reference is pushed with the draw (below)
     k.clip_neg1 = !g_depth_zero;
     // layout and pipeline
     VkDescriptorSetLayout dsl[5] = {0}; int nsets = 0;
@@ -487,6 +486,7 @@ static int prepare_draw(int prim, int indexed) {
     if (!k.raster_discard) vk_oq_begin_draw();   // this pass's first counted draw begins the occlusion query the rest of the pass counts into; a rasterizer-discard draw has no fragments, so it would count zero anyway
     if (vk_secondary && vk_secondary_cut()) { g_bc_stale = 1; S.bound_pipe = VK_NULL_HANDLE; }
     if (p != S.bound_pipe) { uint64_t tb = g_prof_on ? tick() : 0; vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); S.bound_pipe = p; if (g_prof_on) g_prof_ns[4] += tick() - tb; }
+    if (k.atest) vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof S.aref, &S.aref);   // each such draw: the host's own pipelines between draws disturb it
     set_dynamic(cb);
     if (var == 1) { vkCmdSetDepthBias(cb, 0, 0, 0); memset(&g_bc.po, 0xff, sizeof g_bc.po); }
     uint32_t at[6] = {0};   // where each set's dynamic offsets start in dall
@@ -516,7 +516,7 @@ static int prepare_draw(int prim, int indexed) {
     // vertex buffers
     // Only coalesce adjacent dirty bindings. Preserve forced single binds for driver quirks.
     unsigned dirty_vb = 0;
-    int pack = g_pack_state && !g_x_nobc && !(g_x_nobcm & BCM_VB) && !vk_quirk(VQ_VB_REBIND);
+    int pack = g_vb_coalesce && g_pack_state && !g_x_nobc && !(g_x_nobcm & BCM_VB) && !vk_quirk(VQ_VB_REBIND);
     for (uint32_t i = 0; i < k.nbind; i++) {
         uint32_t b = k.bind[i].binding; VkBuffer buf; VkDeviceSize off;
         uint64_t vlookup = b < 16 && S.vbuf[b].size && nvn_sparse_address_pool(S.vbuf[b].address, 1) ? S.vbuf[b].size : 1;
@@ -527,8 +527,8 @@ static int prepare_draw(int prim, int indexed) {
         if (g_var_now == 5) { buf = vk_zero_buffer(); off = 0; }
         if (!(dbg_draw() & 2) && b < 17) { int fresh = bc_fresh(); if (fresh || (g_x_nobcm & BCM_VB) || vk_quirk(VQ_VB_REBIND) || g_bc.vb[b] != buf || g_bc.vo[b] != off) {
             if (pack) dirty_vb |= 1u << b;
-            else vkCmdBindVertexBuffers(cb, b, 1, &buf, &off);
-            g_bc.vb[b] = buf; g_bc.vo[b] = off; } }
+            else { vkCmdBindVertexBuffers(cb, b, 1, &buf, &off); g_vb_calls++; }
+            g_vb_binds++; g_bc.vb[b] = buf; g_bc.vo[b] = off; } }
     }
     if (dirty_vb) bind_vertex_runs(cb, dirty_vb);
     (void)indexed;

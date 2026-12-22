@@ -409,7 +409,7 @@ static void unbuffered(ANativeActivity *a) {
 static void on_window_focus(ANativeActivity *a, int focused) { if (focused) { immersive(a); unbuffered(a); } if (atomic_load(&g_running) && !atomic_load(&g_bg)) dm_focus_set(focused ? 1 : 2); }
 // A save manager's request, or a RomFS the app cannot read (romfs_readable), asked the app to end (ANativeActivity_onCreate): Activity.finish() when it is resumed, through JNI on the main thread.
 // ANativeActivity_finish, from onCreate or from here, left the activity on the screen (Y700, Android 16), and porter's am start -W waited out its timeout
-static int g_quit;
+static _Atomic int g_quit;   // the menu's Exit and the boot's quit requests write it from their threads; on_resume reads it on the main one
 static void act_finish(ANativeActivity *a) {
     JNIEnv *E = a->env; jclass c = (*E)->GetObjectClass(E, a->clazz); jmethodID m = c ? (*E)->GetMethodID(E, c, "finish", "()V") : NULL;
     if (m) (*E)->CallVoidMethod(E, a->clazz, m);
@@ -871,7 +871,10 @@ static void *temp_watch(void *a) {
 static _Atomic int g_menu_hi = -1, g_menu_tab;   // the highlighted row (a controller's selection, or the row a finger is on), -1 none; the open tab
 static _Atomic int g_menu_scroll;
 static _Atomic int g_menu_checkpoint_focus;
-int dm_menu_scroll_position(void) { return atomic_load(&g_menu_scroll); }
+static _Atomic int g_menu_exit_armed;   // Exit game asked once (the leftmost footer button): the draw shows "Exit game?" and the next press on it ends the game
+int dm_menu_scroll_position(void) {
+    return atomic_load(&g_menu_scroll) | (atomic_load(&g_menu_exit_armed) ? OVM_EXIT_ARMED : 0);
+}
 static int g_menu_ptr = -1, g_menu_row = -2, g_menu_choice = -1;
 static float g_menu_down_y; static int g_menu_down_scroll, g_menu_scrolled, g_menu_can_scroll;
 static _Atomic int g_tx_ver;   // the text entry's edit count: the panel is drawn again when it changes
@@ -948,6 +951,7 @@ static void menu_close(void) {
     if (atomic_load(&g_sp_on)) { sp_back(); return; }    // the save picker: back a step
     if (!atomic_exchange(&g_menu, 0)) return;
     g_menu_ptr = -1; atomic_store(&g_menu_t, 0); atomic_store(&g_menu_reveal_until, 0);
+    atomic_store(&g_menu_exit_armed, 0);   // an armed Exit game goes back to plain when the menu closes any other way (a touch outside, Back, +)
     hold_sync(); dm_haptics_suspend(4, 0); dm_overlay_redraw();
     LOG("[menu] closed: the game goes on (gamepad %s, opacity %d%%, sticks %s, rumble %s, face buttons by %s, frame rate %s %#x, super resolution %s (%d%% sharp), display %s, %s, %s)", atomic_load(&g_set_overlay) ? "on" : "off", atomic_load(&g_set_opacity),
         atomic_load(&g_set_zone) ? "half screen" : "circle",
@@ -1028,8 +1032,26 @@ static void menu_document_action(jmethodID method) {
     if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionClear(e); LOG("[menu] document action is unavailable"); }
     if (attached) (*g_act->vm)->DetachCurrentThread(g_act->vm);
 }
+// Exit game (the pause menu's leftmost footer button): the activity finishes the way Android ends it — Activity.finish()
+// through JNI, never a hard exit: the game may be mid-write, and its saves commit atomically (#463). The menu runs
+// on the input thread, so attach like menu_audio; a resume before the destroy finishes again (g_quit, on_resume).
+static void menu_exit(void) {
+    if (!g_act || !g_act->vm || !g_act->clazz) { LOG("[RED] [menu] no activity to finish"); return; }
+    JNIEnv *e = NULL; int attached = 0;
+    if ((*g_act->vm)->GetEnv(g_act->vm, (void **)&e, JNI_VERSION_1_6) != JNI_OK) {
+        if ((*g_act->vm)->AttachCurrentThread(g_act->vm, &e, NULL) != JNI_OK) { LOG("[RED] [menu] cannot attach for the exit"); return; }
+        attached = 1;
+    }
+    jclass c = (*e)->GetObjectClass(e, g_act->clazz); jmethodID m = c ? (*e)->GetMethodID(e, c, "finish", "()V") : NULL;
+    if (m) (*e)->CallVoidMethod(e, g_act->clazz, m);
+    int failed = !m || (*e)->ExceptionCheck(e);
+    if (failed) { (*e)->ExceptionClear(e); LOG("[RED] [menu] Activity.finish() failed"); }
+    if (attached) (*g_act->vm)->DetachCurrentThread(g_act->vm);
+    if (!failed) { atomic_store(&g_quit, 1); LOG("[menu] exit game: the activity finishes"); }   // g_quit and the success line only when finish() went through, or the log contradicts the [RED] one
+}
 static void menu_do(int item) {
     if (dm_checkpoint_state() == DM_CHECKPOINT_SAVING) return;
+    if (item != OVM_EXIT) atomic_store(&g_menu_exit_armed, 0);   // any other row's press takes an armed Exit game back to plain
     if (item == OVM_OVERLAY) { int on = !atomic_load(&g_set_overlay); atomic_store(&g_set_overlay, on); if (on) atomic_store(&g_set_touch, 0); atomic_store(&g_overlay, 1); settings_save(); }   // Show gamepad on leaves touch passthrough: gamepad and Touch input are exclusive
     else if (item == OVM_RUMBLE) { int on = !atomic_load(&g_set_rumble); atomic_store(&g_set_rumble, on); dm_haptics_android_set(on); settings_save(); }
     else if (item == OVM_FPS) { atomic_store(&g_set_fps, !atomic_load(&g_set_fps)); settings_save(); }
@@ -1055,6 +1077,10 @@ static void menu_do(int item) {
     else if (item == OVM_FG_IMPORT) { menu_document_action(g_lossless_import_method); }
     else if (item == OVM_DRIVER) { menu_document_action(g_driver_menu_method); }
     else if (item == OVM_CHECKPOINT) { dm_checkpoint_request(); }
+    else if (item == OVM_EXIT) {   // two presses: the first arms ("Exit game?"), the second ends the game (menu_exit)
+        if (atomic_exchange(&g_menu_exit_armed, 1)) menu_exit();
+        dm_haptics_android_tap(); dm_overlay_redraw(); return;
+    }
     if (item >= 0 && item < OVM_N) dm_haptics_android_tap();
     if (item == OVM_RESUME) menu_close(); else dm_overlay_redraw();
 }
@@ -1069,10 +1095,11 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
     int c = ctl_at(x, y, W, H), row = c >= 0 && OV_CTLS[c].kind == OV_MENU ? -3 : ov_menu_scroll_row_at(x, y, W, H, tab, offset);
     float slot = ov_menu_scroll_slot(tab, offset, row);
     int item = row >= 0 ? ov_menu_item(tab, row) : -1;
-    int split_footer = dm_checkpoint_state() != DM_CHECKPOINT_DISABLED;
-    if (item == OVM_RESUME && split_footer) item = ov_menu_footer_item(p, x);
+    int checkpoint = dm_checkpoint_state() != DM_CHECKPOINT_DISABLED;
+    if (item == OVM_RESUME) item = ov_menu_footer_item(p, x, checkpoint);
     if (act == AMOTION_EVENT_ACTION_DOWN || act == AMOTION_EVENT_ACTION_POINTER_DOWN) {
         if (g_menu_ptr >= 0) return;
+        if (item != OVM_EXIT) atomic_store(&g_menu_exit_armed, 0);
         g_menu_ptr = id; g_menu_row = row;
         g_menu_down_y = y; g_menu_down_scroll = atomic_load(&g_menu_scroll); g_menu_scrolled = 0;
         g_menu_can_scroll = row > 0 && row < OVM_ROWS - 1 && item != OVM_OPACITY && item != OVM_SHARP && ov_menu_scroll_limit(tab) > 0;
@@ -1082,7 +1109,7 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
         if (item == OVM_TAB) menu_tab(ov_menu_tab_at(x, p));   // a tab opens as the finger touches it
         else if (item == OVM_OPACITY) menu_opacity(ov_menu_track_value(x, p, slot));
         else if (item == OVM_SHARP) menu_sharp(ov_menu_track_pct(x, p, slot));
-        if (row >= 0) { atomic_store(&g_menu_hi, item >= 0 ? row : -1); dm_overlay_redraw(); }
+        if (row >= 0) { atomic_store(&g_menu_hi, item >= 0 && item != OVM_EXIT ? row : -1); dm_overlay_redraw(); }
     } else if (act == AMOTION_EVENT_ACTION_MOVE && g_menu_ptr >= 0 && g_menu_row >= 0) {   // the slider follows the finger; another row's highlight follows it off the row and back
         for (size_t k = 0; k < AMotionEvent_getPointerCount(e); k++) if ((AMotionEvent_getPointerId(e, k) & 31) == g_menu_ptr) {
             float kx = AMotionEvent_getX(e, k), ky = AMotionEvent_getY(e, k);
@@ -1098,7 +1125,7 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
                 continue;
             }
             int r = ov_menu_scroll_row_at(kx, ky, W, H, tab, offset), hi = r == g_menu_row && ov_menu_item(tab, r) >= 0 ? r : -1;
-            if (hi == OVM_ROWS - 1 && split_footer && ov_menu_footer_item(p, kx) != g_menu_choice) hi = -1;
+            if (hi == OVM_ROWS - 1 && (g_menu_choice == OVM_EXIT || ov_menu_footer_item(p, kx, checkpoint) != g_menu_choice)) hi = -1;
             if (atomic_exchange(&g_menu_hi, hi) != hi) dm_overlay_redraw();
         }
     } else if ((act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_POINTER_UP) && id == g_menu_ptr) {
@@ -1121,6 +1148,7 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
 static void ed_key(uint64_t bit); static void sp_key(uint64_t bit);
 static void menu_key(uint64_t bit) {   // a controller key pressed while the menu is open: up and down go through the rows, left and right change the tab or the
     if (dm_checkpoint_state() == DM_CHECKPOINT_SAVING) return;
+    atomic_store(&g_menu_exit_armed, 0);   // any key takes an armed Exit game back to plain (up/down/L/R never reach menu_do)
     if (atomic_load(&g_edit)) { ed_key(bit); return; }   // opacity on their rows, L and R change the tab anywhere, A does the row, B and + close
     if (atomic_load(&g_sp_on)) { sp_key(bit); return; }
     if (atomic_load(&g_menu) == MENU_DRAWER) return;

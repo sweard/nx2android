@@ -57,7 +57,7 @@ int main(void) {
 #include <vulkan/vulkan_core.h>
 static struct { VkBuffer vb[17]; VkDeviceSize vo[17]; } g_bc;
 static int g_pack_state, calls, vk_perf_detail=1;
-static uint64_t vk_stencil_saved, vk_vertex_saved;
+static uint64_t vk_stencil_saved, vk_vertex_saved, g_vb_calls;
 static unsigned masks[8];
 static void vkCmdBindVertexBuffers(VkCommandBuffer cb, uint32_t first, uint32_t n,
                                    const VkBuffer *vb, const VkDeviceSize *vo) {
@@ -76,7 +76,7 @@ int main(void) {
     stencil_set(0,set,old,val,1); assert(calls==1);
     val[1]=8; stencil_set(0,set,old,val,1); assert(calls==2 && masks[1]==2 && old[1]==8);
     calls=0; bind_vertex_runs(0,0x10037);
-    assert(vk_vertex_saved==3 && vk_stencil_saved==2);
+    assert(vk_vertex_saved==3 && vk_stencil_saved==2 && g_vb_calls==3);
     assert(calls==3 && masks[0]==7 && masks[1]==48 && masks[2]==65536);
 }
 """)

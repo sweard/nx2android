@@ -56,7 +56,7 @@
       },
       "profile_sources": {
         "game.tsv": "274b3ea95137588050fefab210c84c7c753d1663e6f4048f8e2231a7836bf420",
-        "android.tsv": "dfb81036caa94131c018f61a7444e69c98d3560bbe1dcb6ec6db0f33be75095e",
+        "android.tsv": "112cdd71b4818bce24ae53be3e121b3fe3b4feef8c8a423c258a921fab1fd61e",
         "fps_locks.tsv": "38ceeec12499f3cde139963b7b975ace7fd6729189d5540e68888930577efa3d",
         "ue_malloc.tsv": null,
         "checkpoint_heap.tsv": null
@@ -67,6 +67,7 @@
     }
   },
   "compatible_receipts": {
-    "d3e23a412f0b33636cc0b2d3680084480df49247429148597ee2e38ac409150c": "bfc9059dddfcd20f7d65928bdca120b9c8ff44d4847d01c4ef646a535db1957b"
+    "d3e23a412f0b33636cc0b2d3680084480df49247429148597ee2e38ac409150c": "a8918cc66df6cb27a047dbf8bf61eee81ad091efeb4d5d18c571e1be842a97a8",
+    "bfc9059dddfcd20f7d65928bdca120b9c8ff44d4847d01c4ef646a535db1957b": "a8918cc66df6cb27a047dbf8bf61eee81ad091efeb4d5d18c571e1be842a97a8"
   }
 }

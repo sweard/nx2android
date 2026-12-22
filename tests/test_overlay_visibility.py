@@ -60,6 +60,7 @@ static int npu_available;
 static int vk_vela_modes(void) { return npu_available; }
 static int vk_lsfg_available(void) { return lossless_available; }
 int dm_menu_driver_available(void) { return 0; }
+static _Atomic int g_menu_exit_armed;   // front_android.c: Exit game armed (one press; the next press on it ends the game)
 int dm_menu_audio_available(void) { return 0; }
 int dm_menu_lossless_import_available(void) { return 1; }
 static _Atomic int g_set_touch, g_set_display, g_fps_ver, g_menu;
@@ -93,6 +94,8 @@ static void menu_java(void *method, const char *name) {
     if (method && strcmp(name, "Android pause drawer") == 0) drawer_notifications++;
 }
 static void menu_close(void) {}
+static int exits;
+static void menu_exit(void) { exits++; }   // front_android.c: the armed Exit game's second press ends the game
 static void dm_overlay_redraw(void) {}
 int dm_menu_state(void) { return atomic_load(&g_edit) ? OVE_ST : -1; }
 ''' + menu_btn + visible + hidden + fade + hit + menu + stick_draw + r'''
@@ -698,6 +701,15 @@ int main(int argc, char **argv) {
     if (test == 12) { for (layout = 0; layout < 2; layout++) floating_stick(); return 0; }
 
     if (test == 15) { for (layout = 0; layout < 2; layout++) menu_autohide(); return 0; }
+    if (test == 16) {   // Exit game: the first press arms ("Exit game?"), the second ends the game; any other row's press takes it back to plain
+        menu_do(OVM_EXIT);
+        assert(exits == 0 && atomic_load(&g_menu_exit_armed) == 1);
+        menu_do(OVM_EXIT);
+        assert(exits == 1);
+        menu_do(OVM_SHARP);   // (the slider's row does nothing: here it only stands for "another row")
+        assert(atomic_load(&g_menu_exit_armed) == 0);
+        return 0;
+    }
     if (test == 10) { players(); return 0; }
     if (test == 11) { for (layout = 0; layout < 2; layout++) edge_stick(); return 0; }
     if (test == 9) { for (layout = 0; layout < 2; layout++) no_menu_button(); return 0; }
@@ -821,6 +833,9 @@ int main(int argc, char **argv) {
 
     def test_menu_button_autohide_reveals_fades_and_opens(self):
         self.run_case(15)
+
+    def test_exit_game_arms_then_exits_on_the_second_press(self):
+        self.run_case(16)
 
 
 if __name__ == '__main__':

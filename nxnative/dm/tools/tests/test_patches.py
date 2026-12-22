@@ -25,8 +25,10 @@ MODS = {p: load(p, n) for n, p in enumerate(FILES)}
 HEX = re.compile(r'[0-9a-f]+$')
 
 
-def builds_of(g):   # {build ID: module name} of a profile's build rows (a profile or its title ID)
-    return {bid: m for row in (game.load(g) if isinstance(g, str) else g).builds().values() for m, bid in row.items() if m != 'display'}
+def builds_of(g):   # {build ID: module name} of a profile's build rows and nro_build rows (a profile or its title ID)
+    g = game.load(g) if isinstance(g, str) else g
+    nros = {bid: m for _, *mods in g.values('nro_build') for m, bid in (x.split('=', 1) for x in mods)}
+    return {bid: m for row in g.builds().values() for m, bid in row.items() if m != 'display'} | nros
 
 
 class Registry(unittest.TestCase):
@@ -48,7 +50,9 @@ class Registry(unittest.TestCase):
                     self.assertTrue(isinstance(off, int) and isinstance(oid, int) and HEX.match(word) and len(word) == 8 and why, f'{p} {bid} {off:#x}')
             for bid, fn in getattr(m, 'FRAME_STEP', {}).items():
                 self.assertTrue(callable(fn), f'{p} {bid}')
-            self.assertFalse({k for k in vars(m) if k.isupper() and k not in ('CUTS', 'OBS', 'FRAME_STEP')} - set(dir(__import__('nso_asm'))),
+            # Profiles also define uppercase instruction words and assembler helpers. Only tables are registered.
+            self.assertFalse({k for k, v in vars(m).items() if k.isupper() and k not in ('CUTS', 'OBS', 'FRAME_STEP')
+                              and not isinstance(v, int) and not callable(v)} - set(dir(__import__('nso_asm'))),
                              f'{p}: a table patch_nso.py does not read')
 
     def test_game_files_name_their_own_builds(self):

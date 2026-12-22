@@ -100,20 +100,25 @@ int main(int argc,char **argv) {
         memset(pixels,0,(size_t)w*h*4);ov_menu_panel(&cv,saving,0,3);
         assert(memcmp(fixed,pixels,footer)==0);
         assert(memcmp(fixed+footer,pixels+footer,(size_t)w*h*4-footer)!=0);
-        // A disabled checkpoint leaves a single filled Resume button, centered across the footer.
+        // With checkpoints disabled, the two footer labels are centered in their own halves.
         memset(pixels,0,(size_t)w*h*4);ov_menu_panel(&cv,1<<8,0,0);
         unsigned cy=(unsigned)(last[1]+last[3]/2);
-        for(int side=1;side<=3;side+=2) {
-            unsigned x=(unsigned)(last[0]+last[2]*side/4);
-            assert(memcmp(pixels+4*((size_t)cy*w+x),C_ACCENT,4)==0);
+        for(unsigned side=0;side<2;side++) {
+            unsigned min_x=w,max_x=0;
+            for(unsigned y=(unsigned)(cy-last[3]*.22f);y<cy+last[3]*.22f;y++)
+                for(unsigned x=w*side/2;x<w*(side+1)/2;x++)
+                    if(!memcmp(pixels+4*((size_t)y*w+x),C_WHITE,4)) {
+                        if(x<min_x) min_x=x;
+                        if(x>max_x) max_x=x;
+                    }
+            float center=last[0]+last[2]*(side+.5f)/2;
+            assert(max_x>min_x && fabsf((min_x+max_x)*.5f-center)<last[3]*.15f);
         }
-        unsigned min_x=w,max_x=0;
-        for(unsigned y=(unsigned)(cy-last[3]*.22f);y<cy+last[3]*.22f;y++) for(unsigned x=0;x<w;x++)
-            if(!memcmp(pixels+4*((size_t)y*w+x),C_WHITE,4)) {
-                if(x<min_x) min_x=x;
-                if(x>max_x) max_x=x;
-            }
-        assert(max_x>min_x && fabsf((min_x+max_x)*.5f-w*.5f)<last[3]*.15f);
+        memcpy(fixed,pixels,(size_t)w*h*4);
+        memset(pixels,0,(size_t)w*h*4);ov_menu_panel(&cv,1<<8,OVM_EXIT_ARMED,0);
+        assert(ov_menu_raster_key(1<<8,0)!=ov_menu_raster_key(1<<8,OVM_EXIT_ARMED));
+        assert(memcmp(fixed,pixels,footer)==0);
+        assert(memcmp(fixed+footer,pixels+footer,(size_t)w*h*4-footer)!=0);
         free(fixed);free(pixels);
     }
     free(font);return 0;
@@ -288,11 +293,11 @@ int main(void) {
         assert(ov_menu_scroll_slot(1,0,OVM_ROWS-1)==OVM_VIEW_ROWS-1);
         assert(ov_menu_scroll_slot(1,2,OVM_ROWS-1)==OVM_VIEW_ROWS-1);
         ov_menu_view_rowrect(p,OVM_VIEW_ROWS-1,r);
-        float left=r[0]+r[2]*.25f, right=r[0]+r[2]*.75f; y=r[1]+r[3]/2;
+        float left=r[0]+r[2]/6, center=r[0]+r[2]/2, right=r[0]+r[2]*5/6; y=r[1]+r[3]/2;
         int before=actions;
         touch(AMOTION_EVENT_ACTION_DOWN,left,y,W,H); touch(AMOTION_EVENT_ACTION_UP,right,y,W,H);
         assert(actions==before);
-        touch(AMOTION_EVENT_ACTION_DOWN,left,y,W,H); touch(AMOTION_EVENT_ACTION_UP,left,y,W,H);
+        touch(AMOTION_EVENT_ACTION_DOWN,center,y,W,H); touch(AMOTION_EVENT_ACTION_UP,center,y,W,H);
         assert(actions==before+1 && last_action==OVM_CHECKPOINT);
         touch(AMOTION_EVENT_ACTION_DOWN,right,y,W,H); touch(AMOTION_EVENT_ACTION_UP,right,y,W,H);
         assert(actions==before+2 && last_action==OVM_RESUME);
@@ -311,8 +316,10 @@ int main(void) {
         assert(actions==before+5 && last_action==OVM_RESUME);
         checkpoint_state=DM_CHECKPOINT_DISABLED;
         touch(AMOTION_EVENT_ACTION_DOWN,left,y,W,H); touch(AMOTION_EVENT_ACTION_UP,right,y,W,H);
-        assert(actions==before+6 && last_action==OVM_RESUME);
+        assert(actions==before+5);
         touch(AMOTION_EVENT_ACTION_DOWN,left,y,W,H); touch(AMOTION_EVENT_ACTION_UP,left,y,W,H);
+        assert(actions==before+6 && last_action==OVM_EXIT);
+        touch(AMOTION_EVENT_ACTION_DOWN,right,y,W,H); touch(AMOTION_EVENT_ACTION_UP,right,y,W,H);
         assert(actions==before+7 && last_action==OVM_RESUME);
         atomic_store(&g_menu_hi,OVM_ROWS-1);
         atomic_store(&g_menu_checkpoint_focus,1);
@@ -324,6 +331,17 @@ int main(void) {
         menu_key(DM_BTN_A);
         assert(actions==before+8);
         atomic_store(&g_menu,MENU_LEGACY);
+        touch(AMOTION_EVENT_ACTION_DOWN,left,y,W,H); touch(AMOTION_EVENT_ACTION_UP,left,y,W,H);
+        assert(actions==before+9 && last_action==OVM_EXIT);
+        atomic_store(&g_menu_exit_armed,1);
+        assert(dm_menu_scroll_position() & OVM_EXIT_ARMED);
+        menu_key(DM_BTN_DOWN);
+        assert(atomic_load(&g_menu_exit_armed)==0);
+        atomic_store(&g_menu_exit_armed,1);
+        ov_menu_view_rowrect(p,0,r);
+        touch(AMOTION_EVENT_ACTION_DOWN,r[0]+r[2]/2,r[1]+r[3]/2,W,H);
+        touch(AMOTION_EVENT_ACTION_UP,r[0]+r[2]/2,r[1]+r[3]/2,W,H);
+        assert(atomic_load(&g_menu_exit_armed)==0);
     }
     return 0;
 }

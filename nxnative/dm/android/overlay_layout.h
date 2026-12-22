@@ -277,7 +277,10 @@ static inline int fpso_wrap(const float *width, int count, float room, float gap
 }
 // ---- the pause menu: a panel in the middle of the window: a row of tabs, the open tab's rows, and Resume. Everything is placed in a panel rectangle p
 // (x, y, width, height: the window's for touches, the raster's for drawing), so the touches and the drawing agree ----
-enum { OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT, OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT, OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE, OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_MENU_BTN, OVM_N };   // OVM_TAB: the tabs' row;
+enum { OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT, OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT, OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE, OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_MENU_BTN, OVM_EXIT, OVM_N };   // OVM_TAB: the tabs' row;
+            // OVM_ZONE: the sticks' touch area, their circles or half the screen each (dm_overlay_stick_zone); OVM_DISPLAY: Fit, Fill or Stretch (ov_fit above);
+            // OVM_EXIT: the footer shares OVM_RESUME with Exit game and the optional checkpoint button
+            // OVM_ROW_*: the counter's rows on or off; OVM_POS .. OVM_SIZE: its corner, colour, outline and size, one value on with each press (fpso_step below);
             // OVM_EDIT: the layout editor; OVM_MODE: handheld (performance) or docked (resolution); OVM_EXPORT, OVM_IMPORT: the save manager (saves_android.c);
             // OVM_SR: Super resolution (the present pass upscales the game's picture into a larger window); OVM_SHARP: its Sharpness slider (0 to 100 percent by 25);
             // OVM_PAD: a controller's face buttons by their position or by their label (front_android.c pad_labels)
@@ -297,8 +300,9 @@ int dm_touch_passthrough(void);
 #define OVM_VISIBLE 5              // fixed-size body viewport; extra items scroll instead of shrinking all text
 #define OVM_VIEW_ROWS (OVM_VISIBLE + 2)
 #define OVM_SCROLL_UNITS 1024      // fixed-point rows for continuous dragging, with no row snapping
+#define OVM_EXIT_ARMED (1 << 30)   // Keep the confirmation in the raster position key. Menu state bit 27 is the uncapped FG target.
 int dm_menu_scroll_position(void);
-static inline float ov_menu_scroll_rows(int position) { return (float)position / OVM_SCROLL_UNITS; }
+static inline float ov_menu_scroll_rows(int position) { return (float)(position & ~OVM_EXIT_ARMED) / OVM_SCROLL_UNITS; }
 static inline uint64_t ov_menu_raster_key(int state, int position) { return state < 0 ? UINT64_MAX : (uint64_t)(uint32_t)state << 32 | (uint32_t)position; }
 static inline int fpso_step(int o, int item) {   // the options after a press on a menu item: a row's bit flips, the others go to their next value (and round)
     int r = fpso_rows(o), p = fpso_pos(o), c = fpso_colour(o), l = fpso_outline(o), z = fpso_size(o);
@@ -369,8 +373,14 @@ static inline int ov_menu_row_at(float x, float y, float W, float H) {   // the 
     float q[4]; ov_menu_view_rowrect(r, 0, q); int i = (int)floorf((y - q[1]) / q[3]);
     return i >= 0 && i < OVM_VIEW_ROWS ? i : -1;
 }
-static inline int ov_menu_footer_item(const float p[4], float x) {
-    return x < p[0] + p[2] * 0.5f ? OVM_CHECKPOINT : OVM_RESUME;
+static inline float ov_menu_footer_width(float width, int checkpoint) {
+    return width / (checkpoint ? 3 : 2);
+}
+static inline int ov_menu_footer_item(const float p[4], float x, int checkpoint) {
+    float r[4]; ov_menu_view_rowrect(p, OVM_VIEW_ROWS - 1, r);
+    float width = ov_menu_footer_width(r[2], checkpoint);
+    if (x < r[0] + width) return OVM_EXIT;
+    return checkpoint && x < r[0] + 2 * width ? OVM_CHECKPOINT : OVM_RESUME;
 }
 static inline int ov_menu_body_count(int tab) {
     int n = 0; for (int row = 1; row < OVM_ROWS - 1; row++) n += ov_menu_item(tab, row) >= 0; return n;

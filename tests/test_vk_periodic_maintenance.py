@@ -41,7 +41,7 @@ static void nvn_dirty_release(void *p, size_t n) { assert(p && n); released++; }
 int vk_pool_remap_ro(void *p, size_t n) { abort(); }
 int nvn_dirty_defrag(int (*f)(void *, size_t)) { defrags++; return 0; }
 #define realloc(p,n) (allocations++, realloc(p,n))
-''' + csrc.between(tex, 'enum { PKG_IDLE =', '// The keys are gathered first') + r'''
+''' + csrc.between(tex, 'enum { PKG_IDLE =', 'void vk_tex_sweep(') + csrc.function(tex, 'void vk_tex_sweep(') + r'''
 int main(void) {
     vkimg_t idle={1,0,&idle,1,0}, recent={1,0,&recent,1,1799}, cold={1,0,&cold,1,1200};
     g_by_key = (nvn_hmap){2,{&idle,&recent}};
