@@ -1,0 +1,61 @@
+docs/DEVELOPMENT_GUIDE.md
+  s_b741356291605d::t_cc4f831f0ba223 607,657
+  s_d3454a9d15b600::t_5a00f80af8dda9 625,640
+tests/test_vk_vela.py
+  s_d3454a9d15b600::t_ba9fff2f0f0a2d 19-51
+  s_b741356291605d::t_ff55ac7217c6c4 146,149-152
+nxnative/dm/games/0100A3501946E000/README.md
+  s_d3454a9d15b600::t_5a00f80af8dda9 51-52
+docs/VELA_TODO.md
+  s_b741356291605d::t_cc4f831f0ba223 48-52,86
+  s_d3454a9d15b600::t_5a00f80af8dda9 32-47
+  s_d3454a9d15b600::t_2e59821df97b6b 8,53-59,63-75,82-85
+  s_d3454a9d15b600::t_6d7a9ed787de98 60-62,76-81
+  s_b741356291605d::t_a118a9ebab4d27 87
+docs/ARCHITECTURE.md
+  s_b741356291605d::t_cc4f831f0ba223 597
+nxnative/dm/android/front_android.c
+  s_d3454a9d15b600::t_58ba678ef334dc 34,239-242,955,967-968,1041,1143,2097-2118,2203
+nxnative/dm/games/0100A3501946E000/android.tsv
+  s_d3454a9d15b600::t_5a00f80af8dda9 2
+nxnative/dm/android/apk/mkapk.py
+  s_d3454a9d15b600::t_50ce9a3215f9cf 13,48-49
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_d3454a9d15b600::t_7f766dd7b2b4e2 268,365,368
+nxnative/dm/android/gfx_vk_present.c
+  s_d3454a9d15b600::t_d05358c459d7f0 213,562,568,602,698-699,702,2528-2529,2546
+nxnative/dm/android/gfx_vk_vela.c
+  s_d3454a9d15b600::t_85ec36772a8d4f 67,99,175
+porter/cli.py
+  s_d3454a9d15b600::t_86c6758a2cb066 30-31
+tests/test_menu_scroll.py
+  s_b741356291605d::t_634f3c3d37db62 54,196-197
+tests/test_overlay_visibility.py
+  s_b741356291605d::t_e155206b3f914d 75,77,754-757
+tests/test_vk_present_timing.py
+  s_b741356291605d::t_b9f28aef59d406 78,96,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "25e9473ba80de0f6c0cb2cd3c805c0d2a513b113",
+  "prompts": {},
+  "sessions": {
+    "s_b741356291605d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29b7d-7774-74b3-ae59-2bb19322eeb1",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_d3454a9d15b600": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29b7d-7774-74b3-ae59-2bb19322eeb1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
