@@ -1,0 +1,48 @@
+porter/host.py
+  s_0acd4850429caf::t_b249eb18b3aa5e 213,269-270
+tests/test_porter.py
+  s_0acd4850429caf::t_1ecda79c4c5b0a 176
+docs/DEVELOPMENT_GUIDE.md
+  s_0acd4850429caf::t_1ecda79c4c5b0a 636
+  s_0acd4850429caf::t_6244db7fe80f3c 627-629
+  s_0acd4850429caf::t_7f04dca558f1f8 658
+  s_0acd4850429caf::t_d761d29f72ac8c 635
+nxnative/dm/android/apk/mkapk.py
+  s_0acd4850429caf::t_b249eb18b3aa5e 14,256,264
+docs/ARCHITECTURE.md
+  s_0acd4850429caf::t_7f04dca558f1f8 677-679
+nxnative/dm/android/gfx_vk_lsfg.c
+  s_0acd4850429caf::t_e7739240a7b017 7,89-91,135-151,159-167,284-286,290,300-302,304-310,376,378-385,388,393,395
+  s_0acd4850429caf::t_843ae6a10cb625 152-158
+nxnative/dm/android/apk/apkdriver.py
+  s_0acd4850429caf::t_50ca30c45a449d 8,25-45,169,172,177
+tests/test_lsfg4.py
+  s_0acd4850429caf::t_97ed420b9a8482 73-148
+tests/test_driver.py
+  s_0acd4850429caf::t_a1cf4f0992e7f2 188-211,498-506
+  s_0acd4850429caf::t_70a17a44a9ef32 507
+tests/test_game_mode.py
+  s_0acd4850429caf::t_6244db7fe80f3c 146,157
+porter/pipeline.py
+  s_0acd4850429caf::t_b249eb18b3aa5e 80,1318
+README.md
+  s_0acd4850429caf::t_6244db7fe80f3c 124,126-128
+porter/cli.py
+  s_0acd4850429caf::t_b249eb18b3aa5e 32,110,294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c9669c37d70c7a722145a326af46c1dd77a31017",
+  "prompts": {},
+  "sessions": {
+    "s_0acd4850429caf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d45-5a46-7d50-9818-06d878cb2ddd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
