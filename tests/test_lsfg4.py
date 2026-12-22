@@ -70,6 +70,82 @@ int main(void) {
 }
 ''', 'compat/sha256.c')
 
+    def test_apk_default_and_import_precedence(self):
+        src = csrc.read(ANDROID / 'gfx_vk_lsfg.c')
+        self.run_c(r'''
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <vulkan/vulkan_core.h>
+#include "lossless_dll.h"
+#define VKLOG(...) ((void)0)
+typedef int AAssetManager, AAsset;
+enum { AASSET_MODE_STREAMING };
+''' + csrc.between(src, 'static _Atomic int available;', 'static int same_file(') + r'''
+static int imported, packaged, attempts, closed, short_read, resets;
+static struct { unsigned epoch; int v4; } programs;
+static AAssetManager manager;
+AAssetManager *dm_front_assets(void) { return &manager; }
+static AAsset *AAssetManager_open(AAssetManager *m, const char *name, int mode) {
+    assert(m == &manager && !strcmp(name, "lsfg/Lossless.dll"));
+    ++attempts;
+    return packaged ? &packaged : NULL;
+}
+static off_t AAsset_getLength(AAsset *a) { return 64; }
+static int AAsset_read(AAsset *a, void *dst, size_t n) {
+    if (short_read) return 0;
+    if (n > 17) n = 17;
+    memset(dst, *a, n);
+    return (int)n;
+}
+static void AAsset_close(AAsset *a) { ++closed; }
+static int open_dll(struct stat *info) { info->st_size = 64; return imported ? 1 : -1; }
+static int same_file(const struct stat *a, const struct stat *b) { return a->st_size == b->st_size; }
+static void *read_dll(int fd, const struct stat *info) { return memset(malloc(64), imported, 64); }
+#define close(fd) ((void)0)
+static int shader_set(void *ptr, size_t size, lsfg_shader *shaders) {
+    unsigned char *bytes = ptr;
+    assert(size == 64 && bytes[0] == bytes[63]);
+    return bytes[0];
+}
+static int supported(int model) { return model == MODEL_31 || model == MODEL_40; }
+static void vk_lsfg_forget(void) { ++resets; }
+static void vk_lsfg_destroy(void) {}
+static void reset_build_retry(void) {}
+static VkResult wait_queue(void) { return VK_SUCCESS; }
+static void destroy_programs(void) { programs.epoch = programs.v4 = 0; }
+#define create_pass(...) VK_SUCCESS
+#define create_programs4(shaders) VK_SUCCESS
+''' + csrc.function(src, 'static void *read_source(') + csrc.function(
+            src, 'int vk_lsfg_poll(') + csrc.function(src, 'static VkResult create_programs(void) {') + r'''
+static int poll(void) {
+    static uint64_t now;
+    return vk_lsfg_poll(now += 1000000000ull);
+}
+int main(void) {
+    packaged = MODEL_40;
+    short_read = 1;
+    assert(!poll() && !vk_lsfg_available() && attempts == closed);
+    short_read = 0;
+    assert(poll() && atomic_load(&available) == MODEL_40 && !create_programs() && programs.v4);
+    assert(!poll() && attempts == 3 && closed == 3);
+    imported = MODEL_31;
+    assert(poll() && atomic_load(&available) == MODEL_31 && !create_programs() && !programs.v4);
+    assert(!poll() && attempts == 3 && resets == 3);
+    imported = 0;
+    assert(poll() && atomic_load(&available) == MODEL_40 && !create_programs() && programs.v4);
+    assert(attempts == 5 && closed == 5);
+    imported = MODEL_40;
+    assert(!poll() && dll_source == DLL_FILE && !programs.epoch);
+    imported = packaged = 0;
+    assert(poll() && !vk_lsfg_available());
+    assert(!poll() && attempts == 6);
+}
+''')
+
     def test_model_requirements(self):
         src = csrc.read(ANDROID / 'gfx_vk_lsfg.c')
         self.run_c(r'''

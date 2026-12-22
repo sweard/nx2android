@@ -29,6 +29,7 @@ def _parser():
     vela = po.add_mutually_exclusive_group()
     vela.add_argument('--vela-stage', type=Path, help='override the Vela stage for SM8850 MLFI FG2 2x (NVN defaults to tools/vela-stage when available)')
     vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and the MLFI FG2 model')
+    po.add_argument('--no-lsfg-dll', action='store_true', help='omit tools/lsfg/Lossless.dll from the APK')
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
                     help='runtime checkpoints for NVN/Vulkan ports with the system keyboard (default: enabled; unregistered builds are experimental)')
     po.add_argument('--native-keyboard', action=argparse.BooleanOptionalAction, default=True, help='use the Android Unicode keyboard and, on single-screen ports, the additional swipe drawer (default: enabled; requires JDK 17+ and SDK Platform 36)')
@@ -106,6 +107,7 @@ def _parser():
     hs = sub.add_parser('host', help="a port on the device brought to this version's host, without the game files: its libdmhost.so is built again from the profile (the saves and the game's data stay)")
     hs.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
                     help='enable or disable runtime checkpoints (default: preserve the installed host setting)')
+    hs.add_argument('--no-lsfg-dll', action='store_true', help='remove the APK default DLL and keep manual imports')
     hs.add_argument('--package', default='', help='the app (default: the only ported game installed)')
     hs.add_argument('--device', default='', help='adb serial (default: the configured device, else the only one)')
     hs.add_argument('--jobs', type=int, default=os.cpu_count() or 8); hs.add_argument('--json', action='store_true')
@@ -289,7 +291,7 @@ def cmd_driver(a):   # porter driver and porter host: the installed APK rebuilt 
             lock = adb.hold(paths.user_dir())   # they reinstall the APK: not while porter install runs on the device
             try:
                 out = driver.swap(adb, saves.pick_app(adb, a.package), None if a.system else a.library) if a.cmd == 'driver' else \
-                      host.update(adb, saves.pick_app(adb, a.package), a.jobs, field_checkpoint=a.field_checkpoint)
+                      host.update(adb, saves.pick_app(adb, a.package), a.jobs, field_checkpoint=a.field_checkpoint, no_lsfg_dll=a.no_lsfg_dll)
             finally:
                 if lock: lock.close()
     except BuildError as e:

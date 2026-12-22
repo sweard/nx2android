@@ -4,6 +4,7 @@
 // The included LSFG 4.0 graph is GPL-3.0-or-later (apk/lsfg4-NOTICE.txt).
 #include "gfx_vk_lsfg.h"
 #include "lossless_dll.h"
+#include <android/asset_manager.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
@@ -85,7 +86,9 @@ static _Atomic int available;
 static struct stat observed_file;
 static unsigned file_epoch;
 static uint64_t last_poll;
-static int poll_started, saw_file;
+static int poll_started;
+static enum { DLL_UNCHECKED, DLL_FILE, DLL_APK } dll_source;
+extern AAssetManager *dm_front_assets(void);
 static void destroy_programs(void);
 static VkResult wait_queue(void);
 
@@ -127,6 +130,39 @@ static void *read_dll(int fd, const struct stat *info) {
     if (read_size == size && !fstat(fd, &after) && same_file(info, &after)) return data;
     free(data);
     return NULL;
+}
+
+// An imported file takes precedence. The APK default stays read-only and never populates DM_ROOT.
+static void *read_source(int fd, size_t *size) {
+    if (fd >= 0) {
+        *size = (size_t)observed_file.st_size;
+        void *data = read_dll(fd, &observed_file);
+        close(fd);
+        if (!data) dll_source = DLL_UNCHECKED;
+        return data;
+    }
+    AAssetManager *manager = dm_front_assets();
+    AAsset *asset = manager ? AAssetManager_open(manager, "lsfg/Lossless.dll", AASSET_MODE_STREAMING) : NULL;
+    if (!asset) return NULL;
+    off_t len = AAsset_getLength(asset);
+    void *data = NULL;
+    if (len >= 64 && len <= LSFG_DLL_MAX_SIZE) {
+        *size = (size_t)len;
+        data = malloc(*size);
+        size_t used = 0;
+        while (data && used < *size) {
+            int n = AAsset_read(asset, (uint8_t *)data + used, *size - used);
+            if (n <= 0) break;
+            used += (size_t)n;
+        }
+        if (used != *size) {
+            free(data);
+            data = NULL;
+            dll_source = DLL_UNCHECKED;
+        }
+    }
+    AAsset_close(asset);
+    return data;
 }
 
 typedef struct { unsigned uniform, samplers, sampled, storage; } lsfg_layout;
@@ -245,13 +281,13 @@ int vk_lsfg_poll(uint64_t now_ns) {
     struct stat info;
     int fd = open_dll(&info);
     if (fd < 0) {
-        if (!saw_file) return 0;
-        saw_file = 0;
-    } else if (saw_file && same_file(&info, &observed_file)) {
+        if (dll_source == DLL_APK) return 0;   // Assets cannot change during this process.
+        dll_source = DLL_APK;
+    } else if (dll_source == DLL_FILE && same_file(&info, &observed_file)) {
         close(fd);
         return 0;
     } else {
-        saw_file = 1;
+        dll_source = DLL_FILE;
         observed_file = info;
     }
     int valid = 0;
@@ -261,18 +297,17 @@ int vk_lsfg_poll(uint64_t now_ns) {
         vk_lsfg_destroy();
         destroy_programs();
     }
-    if (fd >= 0) {
+    size_t size;
+    void *data = read_source(fd, &size);
+    if (data) {
         lsfg_shader shaders[LSFG4_COUNT];
-        void *data = read_dll(fd, &info);
-        if (data) {
-            int model = shader_set(data, (size_t)info.st_size, shaders);
-            if (supported(model)) valid = model;
-            free(data);
-        } else saw_file = 0;   // Retry transient file reads on the next poll.
-        close(fd);
-        if (valid) VKLOG("Lossless.dll: compatible LSFG %s shader set found", valid == MODEL_40 ? "4.0" : "3.1");
-        else VKLOG("[RED] Lossless.dll: unreadable or incompatible with this Vulkan device");
-    } else {
+        int model = shader_set(data, size, shaders);
+        if ((fd >= 0 || model == MODEL_40) && supported(model)) valid = model;
+        free(data);
+        if (valid) VKLOG("Lossless.dll: compatible LSFG %s shader set found (%s)",
+                         valid == MODEL_40 ? "4.0" : "3.1", fd >= 0 ? "imported" : "APK");
+        else VKLOG("[RED] Lossless.dll: incompatible with this Vulkan device");
+    } else if (before || fd >= 0) {
         VKLOG("Lossless.dll is no longer readable");
     }
     vk_lsfg_forget();
@@ -338,21 +373,26 @@ static VkResult create_pass(lsfg_pass *pass, lsfg_layout desc, lsfg_shader code)
 static VkResult create_programs4(const lsfg_shader *shaders);
 static VkResult create_programs(void) {
     struct stat info;
-    int fd = open_dll(&info);
+    size_t size;
     void *data = NULL;
-    if (fd >= 0) {
-        if (same_file(&info, &observed_file)) data = read_dll(fd, &info);
-        close(fd);
+    if (dll_source == DLL_APK) {
+        data = read_source(-1, &size);
+    } else {
+        int fd = open_dll(&info);
+        if (fd >= 0) {
+            if (same_file(&info, &observed_file)) data = read_source(fd, &size);
+            else close(fd);
+        }
     }
     if (!data) {
-        saw_file = 0;   // The file may have changed between the poll and pipeline creation.
+        dll_source = DLL_UNCHECKED;   // The file may have changed since the poll.
         return VK_ERROR_INITIALIZATION_FAILED;
     }
     lsfg_shader shaders[LSFG4_COUNT];
     VkResult result = VK_ERROR_INVALID_SHADER_NV;
-    int model = shader_set(data, (size_t)info.st_size, shaders);
+    int model = shader_set(data, size, shaders);
     if (model != atomic_load(&available)) {
-        saw_file = 0;
+        dll_source = DLL_UNCHECKED;
     } else if (model == MODEL_40) {
         programs.v4 = 1;
         result = create_programs4(shaders);

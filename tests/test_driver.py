@@ -185,6 +185,30 @@ class DriverTest(unittest.TestCase):
         self.assertEqual(dev.ops, ['shell', 'pull', 'shell', 'shell', 'install', 'push'])   # pm path, pull, cat env.txt, force-stop, install, push
         with self.assertRaises(BuildError): driver.swap(dev, PKG, self.t / 'missing.so')
 
+    def test_local_lsfg_default(self):
+        from porter import cli
+        for cmd in (['port', str(self.t)], ['host']):
+            parse = cli._parser().parse_args
+            self.assertFalse(parse(cmd).no_lsfg_dll)
+            self.assertTrue(parse(cmd + ['--no-lsfg-dll']).no_lsfg_dll)
+        with patch.object(sys, 'path', [str(APK), *sys.path]):
+            import apkdriver
+        dll = self.t / 'Lossless.dll'
+        other = ('assets/vela/fg/activity.spv', b'keep', 4)
+        old = (apkdriver.LSFG_ASSET, b'old', 4)
+        data = b'MZ' + b'x' * 100
+        with patch.object(apkdriver, 'LSFG_LOCAL', dll), patch.object(apkdriver, 'LSFG4_SHA256', hashlib.sha256(data).hexdigest()):
+            self.assertEqual(apkdriver.package_lsfg([other], False), [other])
+            self.assertEqual(apkdriver.package_lsfg([other, old], False), [other, old])
+            dll.write_bytes(data)
+            for entries in ([other], [other, old]):
+                self.assertEqual(apkdriver.package_lsfg(entries, False), [other, (apkdriver.LSFG_ASSET, data, 4)])
+                self.assertEqual(apkdriver.package_lsfg(entries, True), [other])
+            dll.write_bytes(b'wrong')
+            with self.assertRaisesRegex(SystemExit, 'Unexpected LSFG'):
+                apkdriver.package_lsfg([other], False)
+            self.assertEqual(apkdriver.package_lsfg([other, old], True), [other])
+
     def test_host_swap(self):   # apkdriver.py --host: libdmhost.so replaced, the driver library kept
         so = self.t / 'new_host.so'; so.write_bytes(b'\x7fELF new host' * 10)
         r = self.tool(self.apk(), self.t / 'b.apk', paths.signing_key(), '--host', so)
@@ -470,6 +494,16 @@ class HostTest(unittest.TestCase):   # porter host's update(): its refusals, the
         self.assertNotIn('--checkpoint-build', self.builds[0])
         self.assertTrue(out['field_checkpoint'])
         self.assertIsNotNone(dev.installed_apk)
+
+    def test_host_omits_lsfg_default(self):
+        apk = self.t / 'a.apk'
+        entry = 'assets/lsfg/Lossless.dll'
+        with zipfile.ZipFile(apk, 'a') as z:
+            if entry not in z.namelist(): z.writestr(entry, b'previous')
+        dev = HostDevice(apk, self.files())
+        self.host.update(dev, PKG, no_lsfg_dll=True)
+        with zipfile.ZipFile(io.BytesIO(dev.installed_apk)) as z:
+            self.assertNotIn(entry, z.namelist())
 
     def test_update(self):
         for debuggable in (False, True):

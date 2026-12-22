@@ -11,6 +11,7 @@ _p.add_argument('--label', default='NX2A Probe'); _p.add_argument('--lib', defau
 _vela = _p.add_mutually_exclusive_group()
 _vela.add_argument('--vela-stage', type=Path, help='override tools/vela-stage for an NVN game (or use BananaNative Gradle debug intermediates)')
 _vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and the MLFI FG2 model')
+_p.add_argument('--no-lsfg-dll', action='store_true', help='omit the local LSFG 4.0 DLL from the APK')
 _p.add_argument('--extra-so', action='append', default=[], help='another arm64 library packed beside the main one (a Vulkan validation layer)')
 _p.add_argument('--driver', help='the original Vulkan library, alongside its optional meta.json')
 _p.add_argument('--icon', help='launcher icon (a PNG, used at its own size: nodpi)')
@@ -252,7 +253,7 @@ def main():
         entries = [('AndroidManifest.xml', axml(MANIFEST), 4)]
     entries.append((f'lib/arm64-v8a/lib{LIB}.so', open(so, 'rb').read(), 16384))
     if LIB == 'dmhost':
-        from apkdriver import lsfg_notices
+        from apkdriver import lsfg_notices, package_lsfg
         entries += lsfg_notices()
     if ARGS.dex: entries.append(('classes.dex', open(ARGS.dex, 'rb').read(), 4))
     if ARGS.driver:
@@ -260,6 +261,7 @@ def main():
         entries += driver_entries(ARGS.driver)
     entries += [(f'lib/arm64-v8a/{os.path.basename(x)}', open(x, 'rb').read(), 16384) for x in ARGS.extra_so]
     entries += [(f'assets/{n}', open(f, 'rb').read(), 4) for n, _, f in (x.partition('=') for x in ARGS.asset)]
+    if LIB == 'dmhost': entries = package_lsfg(entries, ARGS.no_lsfg_dll)
     drawables = []
     if ARGS.icon and not ARGS.compose_dir:
         icon = [(NODPI, 'res/drawable-nodpi-v4/icon.png')] + ([(ANYDPI_V26, 'res/drawable-anydpi-v26/icon.xml')] if ARGS.icon_fg else [])

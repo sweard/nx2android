@@ -143,6 +143,7 @@ class GameMode(unittest.TestCase):
                 t = Path(temp); p = object.__new__(pipeline.Port)
                 p.g = SimpleNamespace(); p.app_name = 'Synthetic'; p.pkg_ver = 'v0'; p.package = 'org.nx2a.probe'; p.display = '1.0'
                 p.o = pipeline.Options(folder=t, out=t, external_display=False, native_keyboard=False, vulkan_driver=None, debug=True)
+                p.o.no_lsfg_dll = gl is True
                 if gl is False: p.o.vela_stage = t/'vela'
                 p.ap = SimpleNamespace(landscape=False); p.so = t/'host.so'; p.logs = t; p.env = {}; p.result = {}
                 p.icon = p.theme = p.ui_font = lambda: []
@@ -153,6 +154,7 @@ class GameMode(unittest.TestCase):
                     p.apk()
                 self.assertEqual(len(calls), 1)
                 self.assertEqual('--game-mode-performance' in calls[0], gl is False)
+                self.assertEqual('--no-lsfg-dll' in calls[0], p.o.no_lsfg_dll)
                 self.assertEqual('--vela-stage' in calls[0], p.o.vela_stage is not None)
                 if p.o.vela_stage:
                     self.assertEqual(calls[0][calls[0].index('--vela-stage') + 1], str(p.o.vela_stage.resolve()))

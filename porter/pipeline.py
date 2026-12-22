@@ -77,6 +77,7 @@ class Options:
     no_menu_button: bool = False       # no on-screen menu button: DM_MENU_BUTTON=0 in env.txt (dm/android/front_android.c g_menu_btn); Back opens the menu (issue #397)
     vela_stage: Path = None            # override automatic NVN stage discovery
     no_vela_stage: bool = False
+    no_lsfg_dll: bool = False
     native_keyboard: bool = True       # Unicode Android IME by default (requires SDK/JDK); --no-native-keyboard keeps the controller keyboard
     field_checkpoint: bool | None = None   # auto for NVN/Vulkan ports using the system keyboard
     external_display: bool = True      # use the phone as a gamepad when an external screen connects
@@ -1314,6 +1315,7 @@ class Port:
                  + (['--landscape'] if self.ap.landscape else []) + icon + self.theme() + self.ui_font() + activity + ([] if self.o.debug else ['--release'])
                 + (['--game-mode-performance'] if getattr(self, 'gl', None) is False else [])   # only NVN implements the mode's pacing policy; GL keeps OEM interventions
                 + self.vela_args()
+                + (['--no-lsfg-dll'] if self.o.no_lsfg_dll else [])
                 + (['--driver', str(driver)] if driver else [])
                 + [a for f in extra_libs for a in ('--extra-so', str(f))],
                 self.logs / 'android_apk.log', env=self.env)

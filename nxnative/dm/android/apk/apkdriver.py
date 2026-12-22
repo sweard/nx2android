@@ -5,7 +5,7 @@
 # overlay's font, which an APK ported before it came lacks).
 # The driver is loaded through libadrenotools and its hook libraries, also carried by Java-activity ports with in-game driver import. A custom driver needs these hooks.
 # Usage: apkdriver.py <in.apk> <out.apk> <key.json> [--driver <lib.so> | --system] [--host <libdmhost.so>] [--asset NAME=FILE ...]   → prints the driver library's name in the APK ('' with --system)
-import argparse, json, os, re, struct, sys, zipfile
+import argparse, hashlib, json, os, re, struct, sys, zipfile
 from pathlib import Path
 
 from apksign import DeflatedEntry, build_zip, must_store, sign_v2
@@ -22,6 +22,27 @@ def lib_name(path):   # the package manager extracts only lib*.so from lib/<abi>
 
 KEEP = object()   # rebuild(driver=KEEP): the driver library the APK has stays
 LABEL_DIR = 'assets/vulkan-driver/'
+LSFG_ASSET = 'assets/lsfg/Lossless.dll'
+LSFG_LOCAL = Path(__file__).resolve().parents[4] / 'tools/lsfg/Lossless.dll'
+# Only this local 3.3.0.0 build is eligible for automatic inclusion. Imports use the shader-set check.
+LSFG4_SHA256 = '91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540'
+
+
+def package_lsfg(entries, omit):
+    # A host update without a local DLL keeps the APK's existing default unless explicitly omitted.
+    if not omit and not LSFG_LOCAL.exists():
+        return entries
+    entries = [e for e in entries if e[0] != LSFG_ASSET]
+    if not omit:
+        if not LSFG_LOCAL.is_file() or LSFG_LOCAL.stat().st_size > 32 * 1024 * 1024:
+            raise SystemExit(f'Invalid {LSFG_LOCAL}. Use --no-lsfg-dll to omit it.')
+        data = LSFG_LOCAL.read_bytes()
+        if hashlib.sha256(data).hexdigest() != LSFG4_SHA256:
+            raise SystemExit(f'Unexpected LSFG 4.0 DLL at {LSFG_LOCAL}. Use --no-lsfg-dll to omit it.')
+        entries.append((LSFG_ASSET, data, 4))
+        print('Bundling local Lossless.dll for private use. Use --no-lsfg-dll to omit it.', file=sys.stderr)
+    return entries
+
 
 def lsfg_notices():
     here = Path(__file__).resolve().parent
@@ -145,12 +166,15 @@ def main():
     g = p.add_mutually_exclusive_group(); g.add_argument('--driver', help='the driver library (.so, such as Mesa\'s Turnip)'); g.add_argument('--system', action='store_true', help='no driver library: the device\'s own')
     p.add_argument('--previous-driver', help='installed DM_VK_DRIVER library name (empty for the system driver)')
     p.add_argument('--host', help='libdmhost.so built again from this checkout (porter host); the driver stays unless --driver / --system is given')
+    p.add_argument('--no-lsfg-dll', action='store_true', help='remove the bundled Lossless.dll on a host update')
     p.add_argument('--asset', action='append', default=[], metavar='NAME=FILE', help='FILE as assets/NAME, replacing an entry of that name (porter host: the overlay font)')
     a = p.parse_args()
+    if a.no_lsfg_dll and not a.host: p.error('--no-lsfg-dll requires --host')
     if not (a.driver or a.system or a.host or a.asset): p.error('give --driver, --system, --host or --asset')
     if any('=' not in x or x.startswith('=') for x in a.asset): p.error('--asset takes NAME=FILE')
     assets = {n: f for n, _, f in (x.partition('=') for x in a.asset)}
     entries, dropped, added = rebuild(a.src, None if a.system else a.driver or KEEP, a.host, assets, a.previous_driver)
+    if a.host: entries = package_lsfg(entries, a.no_lsfg_dll)
     kj = json.load(open(a.key)); k = {n: int(v) for n, v in kj.items() if n != 'cert'}; crt = bytes.fromhex(kj['cert'])
     z, cd, eocd = build_zip(entries)
     open(a.out, 'wb').write(sign_v2(z, cd, eocd, k, crt))
