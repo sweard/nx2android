@@ -90,14 +90,14 @@ static VkImage vk_lsfg_record(int cb, VkImage source, int generated, VkImageView
     return generated ? 3 : 0;
 }
 ''' + csrc.between(src, 'static int sr_turn_scale(', 'static int sr_on(') + r'''
-static void present(int generated, int bottom_up, int npu) {
+static void present(int generated, int bottom_up, int vela) {
     vkimg_t image = {640, 400, 1, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM}, *im = &image;
     int cx = 32, cy = 40, cw = 400, ch = 200, dw = 800, dh = 400, dx = 0, dy = 0;
     if (docked) { cw=1920; ch=1080; g_sext.width=dw=2560; g_sext.height=dh=1440; }
     if (full) { image.w = cw; image.h = ch; cx = cy = 0; }
     VkOffset3D offsets[2] = {{cx, bottom_up ? cy + ch : cy, 0}, {cx+cw, bottom_up ? cy : cy+ch, 1}};
-    VkImage midpoint = npu && generated ? 3 : VK_NULL_HANDLE;
-    VkImageView midpoint_view = npu && generated ? 2 : VK_NULL_HANDLE;
+    VkImage midpoint = vela && generated ? 3 : VK_NULL_HANDLE;
+    VkImageView midpoint_view = vela && generated ? 2 : VK_NULL_HANDLE;
     int capture = generated, cb = 0, k = 0, ticket = 1; double period = 1.0/30; uint64_t early_slot = 0;
 ''' + csrc.between(src, '    VkImage source = im->img;', '    int external = dm_external_active();') + csrc.between(
             src, '    int sr = ', '    VkImageLayout lay;') + r'''
@@ -109,7 +109,7 @@ static void present(int generated, int bottom_up, int npu) {
     assert(pc.vp[0] == 1.f / pc.vp[2] && pc.vp[1] == 1.f / pc.vp[3]);
     assert(pc.uv[0] == (generated ? 0 : cx / pc.vp[2]) && pc.uv[1] == (generated ? 0 : cy / pc.vp[3]));
     assert(pc.uv[2] == (generated ? 1 : (cx+cw) / pc.vp[2]) && pc.uv[3] == (generated ? 1 : (cy+ch) / pc.vp[3]));
-    assert(pc.flip == ((!generated || npu) && bottom_up) && pc.sharp == sharpness / 100.f);
+    assert(pc.flip == ((!generated || vela) && bottom_up) && pc.sharp == sharpness / 100.f);
 }
 int main(void) {
     for (int i = 0; i < 16; ++i) present(i % 2, (i / 2) % 2, (i / 4) % 2);
@@ -183,7 +183,9 @@ static void dm_overlay_redraw(void) {}
 static void check_backends(void) {
     assert(fg_saved_mode(0) == FG_OFF && fg_saved_mode(1) == FG_LSFG);
     assert(fg_saved_mode(2) == FG_MLFI_FG2 && fg_saved_mode(3) == FG_MLFI_FG2);
-    assert(fg_saved_mode(-1) == -1 && fg_saved_mode(4) == -1);
+    assert(fg_saved_mode(-1) == -1 && fg_saved_mode(4) == -1 && fg_saved_mode(5) == -1);
+    assert(fg_saved_mode(6) == FG_FAST_HARDWARE && fg_persisted_mode(FG_FAST_HARDWARE) == 6);
+    assert(fg_persisted_mode(fg_saved_mode(3)) == 2 && !fg_is_npu(FG_FAST_HARDWARE));
     review_mask = 15; available = 1;
     npu_available = 1 << FG_MLFI_FG2;
     g_set_framegen = FG_OFF;
@@ -194,6 +196,16 @@ static void check_backends(void) {
         assert(menu_target() == native * 2 && g_set_fg_target == native * 2);
         menu_set_backend(FG_MLFI_FG2);
         assert(menu_target() == native * 2);
+        menu_set_backend(FG_FAST_HARDWARE);
+        assert(g_set_framegen == FG_MLFI_FG2);  // unavailable
+        npu_available |= 1 << FG_FAST_HARDWARE;
+        menu_set_backend(FG_FAST_HARDWARE);
+        assert(dm_framegen_backend() == FG_FAST_HARDWARE && menu_target() == native * 2);
+        npu_available = 1 << FG_MLFI_FG2;
+        assert(dm_framegen_backend() == FG_MLFI_FG2 && g_set_framegen == FG_FAST_HARDWARE);
+        npu_available = 0;
+        assert(dm_framegen_backend() == FG_OFF && menu_target() == native);
+        npu_available = 1 << FG_MLFI_FG2;
         menu_set_backend(FG_OFF);
         assert(menu_target() == native && g_set_fg_target == native);
     }
@@ -305,6 +317,15 @@ int main(void) {
     // A 20 FPS pan must not be forced onto the steady 30 -> 60 timeline.
     present_game_frame(NULL, NULL, 1.0/30, 22, g_fg_cadence.last_ns + 50000000, 0);
     assert(last_outcome == FG_PAIR && !g_fg_cadence.fixed);
+    npu_available |= 1 << FG_FAST_HARDWARE; g_set_framegen = fg_saved_mode(6);
+    before_switch = forgets;
+    run_frames();
+    assert(present_backend == FG_FAST_HARDWARE && forgets > before_switch);
+    assert(captures > 0 && followups == captures && usable_rate == 60 && g_fg_cadence.fixed);
+    npu_available = 1 << FG_MLFI_FG2;
+    before_switch = forgets;
+    run_frames();
+    assert(present_backend == FG_MLFI_FG2 && forgets > before_switch && captures > 0 && usable_rate == 60);
     npu_window = 0; run_frames(); assert(!captures && !usable_rate);
     npu_available = 0; npu_window = 1; g_set_framegen = FG_LSFG; available = 1;
     retry_pending = 1; run_frames(); assert(captures == 0 && real_period == 1.0/30 && usable_rate == 0);

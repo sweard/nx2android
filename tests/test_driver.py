@@ -191,6 +191,8 @@ class DriverTest(unittest.TestCase):
             parse = cli._parser().parse_args
             self.assertFalse(parse(cmd).no_lsfg_dll)
             self.assertTrue(parse(cmd + ['--no-lsfg-dll']).no_lsfg_dll)
+            self.assertFalse(parse(cmd).no_vela_stage)
+            self.assertTrue(parse(cmd + ['--no-vela-stage']).no_vela_stage)
         with patch.object(sys, 'path', [str(APK), *sys.path]):
             import apkdriver
         dll = self.t / 'Lossless.dll'

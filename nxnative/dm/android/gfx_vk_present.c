@@ -602,6 +602,10 @@ static int checkpoint_saving(int st) {
            (st >> OVM_CHECKPOINT_SHIFT & 7) == DM_CHECKPOINT_SAVING;
 }
 
+static const char *ov_fast_label(float width) {
+    return cv_text_w(FG_FAST_NAME, 1) <= width - 2 ? FG_FAST_NAME : TR("Fast HW", "硬件 2×");
+}
+
 static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpoint_phase) {
     float p[4] = {0, 0, (float)cv->w, (float)cv->h}, r[4]; ov_menu_view_rowrect(p, 0, r);
     float rh = r[3], rw = r[2], gap = rh * 0.35f, sh = rh * 0.40f, sw = sh * 1.85f;
@@ -764,17 +768,19 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                     fps_labels[k] = labels[k];
                 }
             }
-            const char *backends[] = {TR("Off", "关"), "LSFG 2×", FG_MLFI_NAME};
+            const char *backends[] = {TR("Off", "关"), "LSFG 2×", FG_MLFI_NAME, FG_FAST_NAME};
             const char **seg = it == OVM_FRAMEGEN ? backends : fps_labels;
             int available = it == OVM_FRAMEGEN ? 1 | ((st >> OVM_LSFG_AVAILABLE_BIT & 1) << FG_LSFG) |
-                                                     ((st >> OVM_NPU_AVAILABLE_BIT & 1) << FG_MLFI_FG2) : (1 << FPS_RATE_COUNT) - 1;
+                                                     ((st >> OVM_NPU_AVAILABLE_BIT & 1) << FG_MLFI_FG2) |
+                                                     (dm_framegen_modes() & (1 << FG_FAST_HARDWARE)) : (1 << FPS_RATE_COUNT) - 1;
             int cur = it == OVM_FRAMEGEN ? (st >> OVM_FG_MODE_SHIFT & 3) : st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
             if (it == OVM_FG_TARGET && dm_fps_review_mask())
                 cur = (st >> OVM_FG_90_BIT & 1) | (st >> OVM_FG_UNCAPPED_BIT & 1) << 1 | (st & 1) << 2;
             for (int k = 0; k < count; k++) {
                 float box[4]; ov_menu_choice_rect(r, it, k, box);
                 float x = box[0], y = box[1], w = box[2], h = box[3];
-                if (!k || (it == OVM_FRAMEGEN && fg_is_npu(k)))
+                if (it == OVM_FRAMEGEN && k == FG_FAST_HARDWARE) backends[k] = ov_fast_label(w);
+                if (!k || (it == OVM_FRAMEGEN && k == FG_MLFI_FG2))
                     cv_rrect(target, x, y, x1, y + h, h / 2, C_OFF);
                 if (k == cur) cv_rrect(target, x, y, x + w, y + h, h / 2, C_ACCENT);
                 int ts = is;
@@ -1983,9 +1989,9 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     if (!retire_present_slot(k, wt)) return PRESENT_FAILED;
     VkFormat want = im->fmt == VK_FORMAT_R8G8B8A8_SRGB || im->fmt == VK_FORMAT_B8G8R8A8_SRGB || im->fmt == VK_FORMAT_A8B8G8R8_SRGB_PACK32 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     if (want != g_want) { g_want = want; swap_destroy(); if (!swap_make()) return 0; }
-    // FG2 reads the game window and writes private storage. Start its pack and HTP
-    // execution while the compositor still owns the next FIFO buffer.
-    int defer_slot = fg_is_npu(present_backend) && mode == PRESENT_CAPTURE;
+    // Both Vela modes read the game window and write private storage, so start
+    // the midpoint while the compositor still owns the next FIFO buffer.
+    int defer_slot = fg_is_vela(present_backend) && mode == PRESENT_CAPTURE;
     int rebuilt = 0;
     uint32_t idx;
     VkResult r;
@@ -2003,19 +2009,19 @@ prepare_picture:;
     if (vk_window_bottom_up()) { offsets[0].y = cy + ch; offsets[1].y = cy; }   // the window image is stored bottom-up (gfx_vk_exec.c)
     int queued_history = mode == PRESENT_QUEUED_HISTORY;
     int wants_history = mode == PRESENT_CAPTURE || mode == PRESENT_HISTORY || mode == PRESENT_EARLY || queued_history;
-    int npu = fg_is_npu(present_backend);
-    int previous = npu && vk_vela_has_history(ticket, window_format, offsets);
-    int capture = wants_history && (npu ? (!queued_history || previous) :
+    int vela = fg_is_vela(present_backend);
+    int previous = vela && vk_vela_has_history(ticket, window_format, offsets);
+    int capture = wants_history && (vela ? (!queued_history || previous) :
         vk_lsfg_prepare((VkExtent2D){(uint32_t)cw, (uint32_t)ch}, offsets, !queued_history));
     if (queued_history && !capture) framegen_forget();
-    int has_history = capture && (npu ? previous : vk_lsfg_has_history());
+    int has_history = capture && (vela ? previous : vk_lsfg_has_history());
     uint64_t early_slot = mode == PRESENT_EARLY && has_history ? pace_early_midpoint(mono_ns()) : 0;
     int generated = (mode == PRESENT_CAPTURE && has_history) || early_slot;
     VkImage midpoint = VK_NULL_HANDLE;
     VkImageView midpoint_view = VK_NULL_HANDLE;
-    if (capture && npu) {
+    if (capture && vela) {
         if (V.fg_trace) fg_send.begin = lat_now();
-        capture = vk_vela_frame(im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
+        capture = vk_vela_frame(present_backend, im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
         if (V.fg_trace) fg_send.end = lat_now();
         if (!midpoint) { generated = 0; early_slot = 0; }
     }
@@ -2036,11 +2042,11 @@ prepare_picture:;
     vk_img_barrier_all(cb);   // after everything submitted before on this queue
     if (im->layout == VK_IMAGE_LAYOUT_UNDEFINED) { barrier(cb, im->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); im->layout = VK_IMAGE_LAYOUT_GENERAL; }   // an imported frame buffer, first shown (gl_android.c)
     VkImage source = im->img;
-    if (capture && !npu) midpoint = vk_lsfg_record(cb, source, generated, &midpoint_view);
+    if (capture && !vela) midpoint = vk_lsfg_record(cb, source, generated, &midpoint_view);
     if (generated) {
         source = midpoint;
         // Vela takes positive crop bounds and preserves the source orientation.
-        int flip = npu && offsets[0].y > offsets[1].y;
+        int flip = vela && offsets[0].y > offsets[1].y;
         offsets[0] = (VkOffset3D){0, flip ? ch : 0, 0};
         offsets[1] = (VkOffset3D){cw, flip ? 0 : ch, 1};
         if (!early_slot) period *= 0.5;
@@ -2175,7 +2181,7 @@ prepare_picture:;
     uint64_t q2 = detail ? lat_now() : 0;
     uint64_t drain1 = detail ? vk_dq_wait_ns() : 0;
     g_pinflight[k] = 1;
-    if (capture && !npu) vk_lsfg_submitted();
+    if (capture && !vela) vk_lsfg_submitted();
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, NULL, 1, &g_done_sem[idx], 1, &g_swap, &idx, NULL};
     uint32_t pid = ++g_pace_id;
     VkPresentTimeGOOGLE ptm = {pid, period >= 0 ? pace_desired(period, generated, mode == PRESENT_AFTER_MIDPOINT, early_slot) : 0};
@@ -2224,7 +2230,7 @@ prepare_picture:;
     }
     if (r < 0) return PRESENT_FAILED;
     if (generated) return PRESENT_GENERATED;
-    if (npu && capture == VK_VELA_IDLE) return PRESENT_IDLE;
+    if (vela && capture == VK_VELA_IDLE) return PRESENT_IDLE;
     if (wants_history && !capture && !queued_history) return PRESENT_SETUP_FAILED;
     if (mode == PRESENT_CAPTURE) return PRESENT_NO_HISTORY;
     return PRESENT_SUBMITTED;
@@ -2290,7 +2296,7 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
         double seconds = (now - g_fg_sample_ns) / 1e9;
         VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, %s)",
               real / seconds, (real + generated) / seconds, measured ? "on display" : "submitted (no display feedback)",
-              (unsigned long long)generated, seconds, fg_is_npu(present_backend) ? FG_MLFI_NAME : "Lossless Scaling");
+              (unsigned long long)generated, seconds, fg_is_vela(present_backend) ? fg_vela_name(present_backend) : "Lossless Scaling");
         VKLOG("[fg] refresh %.2f Hz, input %.2f ms, pairs %u, generated submitted %llu, late presents %llu, pair wall avg/max %.2f/%.2f ms; "
               "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u; early pairs=%u, double_short=%u short_resets=%u idle=%u",
               refresh_ns ? 1e9 / refresh_ns : 0, g_fg_cadence.interval_ns / 1e6, count[FG_PAIR],
@@ -2361,7 +2367,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     int enabled = present_backend != FG_OFF, goal = dm_framegen_target();
     int held = dm_game_held() || dm_menu_state() >= 0;
     int wants_fg = ready_ns && g_pace_on && enabled && !movie && !held &&
-                   (!fg_is_npu(present_backend) || vk_vela_accepts(im, window_format));
+                   (!fg_is_vela(present_backend) || vk_vela_accepts(im, window_format));
     int external = dm_external_active();
     int driver_clock = framegen_display_clock();
     int reviewed = dm_fps_review_mask();
@@ -2428,7 +2434,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
             step = 0;
         }
     }
-    if (fg_is_npu(present_backend))
+    if (fg_is_vela(present_backend))
         step = framegen_target_step(&g_fg_cadence, step, output_fps, elapsed, g_fg_fixed);
     if (mode == PRESENT_REAL) { framegen_forget(); g_fg_cpu_present_ns = 0; }
 

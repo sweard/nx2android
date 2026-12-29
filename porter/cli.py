@@ -29,7 +29,7 @@ def _parser():
     po.add_argument('--export-preset', default='', help="version-bound export recipe from the game's export_presets.json (for example x9u)")
     po.add_argument('--package', default='', help="the app's package instead of the profile's (a test install beside another build of the game)")
     vela = po.add_mutually_exclusive_group()
-    vela.add_argument('--vela-stage', type=Path, help='override the Vela stage for SM8850 MLFI FG2 2x (NVN defaults to tools/vela-stage when available)')
+    vela.add_argument('--vela-stage', type=Path, help='override the Vela stage for MLFI FG2 and Fast Hardware 2x (NVN defaults to tools/vela-stage when available)')
     vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and the MLFI FG2 model')
     po.add_argument('--no-lsfg-dll', action='store_true', help='omit tools/lsfg/Lossless.dll from the APK')
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
@@ -109,6 +109,7 @@ def _parser():
     hs = sub.add_parser('host', help="a port on the device brought to this version's host, without the game files: its libdmhost.so is built again from the profile (the saves and the game's data stay)")
     hs.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
                     help='enable or disable runtime checkpoints (default: preserve the installed host setting)')
+    hs.add_argument('--no-vela-stage', action='store_true', help='keep the existing Vela bridge and assets on host update')
     hs.add_argument('--no-lsfg-dll', action='store_true', help='remove the APK default DLL and keep manual imports')
     hs.add_argument('--package', default='', help='the app (default: the only ported game installed)')
     hs.add_argument('--device', default='', help='adb serial (default: the configured device, else the only one)')
@@ -295,7 +296,7 @@ def cmd_driver(a):   # porter driver and porter host: the installed APK rebuilt 
             lock = adb.hold(paths.user_dir())   # they reinstall the APK: not while porter install runs on the device
             try:
                 out = driver.swap(adb, saves.pick_app(adb, a.package), None if a.system else a.library) if a.cmd == 'driver' else \
-                      host.update(adb, saves.pick_app(adb, a.package), a.jobs, field_checkpoint=a.field_checkpoint, no_lsfg_dll=a.no_lsfg_dll)
+                      host.update(adb, saves.pick_app(adb, a.package), a.jobs, field_checkpoint=a.field_checkpoint, no_lsfg_dll=a.no_lsfg_dll, no_vela_stage=a.no_vela_stage)
             finally:
                 if lock: lock.close()
     except (BuildError, AdbError) as e:   # AdbError: the device went away on the way (a pulled cable, adb killed)

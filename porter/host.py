@@ -210,7 +210,7 @@ def materialize_host_profile(g, recipe, root, name, main, env_text):
     return export_presets.materialize(g, recipe, root, name)
 
 
-def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None, no_lsfg_dll=False):
+def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None, no_lsfg_dll=False, no_vela_stage=False):
     """package's libdmhost.so built again from this checkout and installed. → {'package', 'title_id', 'debug', 'host', 'field_checkpoint'}"""
     files = datapack.files_folder(package)
     try: manifest = json.loads(adb.read_text(f'{files}/nx2a-data.json') or '{}')
@@ -266,7 +266,10 @@ def update(adb, package, jobs=os.cpu_count() or 8, *, field_checkpoint=None, no_
         if r.returncode or not so.is_file(): raise BuildError(f'{package}: the host did not build: ' + ((r.stderr.strip() or r.stdout.strip()).splitlines() or ['no output'])[-1])
         from porter.pipeline import ui_font_assets   # the overlay's font: an APK ported before it came has none, and the new host looks for it
         fonts = [a for n, f in ui_font_assets().items() for a in ('--asset', f'{n}={f}')]
+        stage = paths.LOCAL_TOOLS / 'vela-stage'
+        if not stage.exists(): stage = paths.player_tools() / 'vela-stage'
         r = subprocess.run([sys.executable, str(DM / 'android/apk/apkdriver.py'), str(src), str(out), str(paths.signing_key()), '--host', str(so)] + fonts
+                           + (['--vela-stage', str(stage.resolve())] if not no_vela_stage and stage.exists() else [])
                            + (['--no-lsfg-dll'] if no_lsfg_dll else []),
                            capture_output=True, text=True, errors='replace')
         if r.returncode: raise BuildError((r.stderr.strip() or r.stdout.strip()).splitlines()[-1])

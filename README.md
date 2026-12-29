@@ -10,7 +10,7 @@
 Build this checkout to use these additions to [upstream nx2android](https://github.com/shirai91/nx2android). [Build from source](docs/DEVELOPMENT_GUIDE.md)
 
 - **Runtime checkpoints** are enabled by default for NVN/Vulkan ports using the system keyboard, including the default external-display build. Save the running game and resume it after closing the app. Unregistered builds use experimental support tied to the game's main Build ID. Use `--no-field-checkpoint` to opt out. [Checkpoint options](docs/DEVELOPMENT_GUIDE.md#runtime-checkpoints)
-- **2× frame generation** adds one intermediate frame between game frames. Choose **LSFG 2×** on the GPU or **MLFI FG2** on the NPU in **Game → Frame generation**. FG2 is the only NPU model and targets NVN/Vulkan games on the OPPO Find X9 Ultra (SM8850, HTP v81). [Setup and upgrades](#setting-up-frame-generation) · [Vela build instructions](docs/DEVELOPMENT_GUIDE.md#x9u-npu-frame-generation-local-prototype)
+- **2× frame generation** adds one intermediate frame between game frames. Choose **LSFG 2×** or **Fast Hardware 2×** on the GPU, or **MLFI FG2** on the NPU in **Game → Frame generation**. FG2 is the only NPU model and targets NVN/Vulkan games on the OPPO Find X9 Ultra (SM8850, HTP v81). [Setup and upgrades](#setting-up-frame-generation) · [Vela build instructions](docs/DEVELOPMENT_GUIDE.md#x9u-npu-frame-generation-local-prototype)
 - **45 FPS frame step for Tears of the Kingdom 1.4.3.** With the display at 90 Hz, selecting the 90 FPS limit and a 2× mode targets 45 game-rendered frames per second. In 30-second tests from the same docked Emergency Shelter view on the X9 Ultra, the earlier MLFI NPU build averaged 39.03 FPS rendered and 78.05 FPS on screen. LSFG averaged 40.22 FPS rendered and 80.49 FPS on screen. [Test configuration and measurements](nxnative/dm/games/0100F2C0115B6000/android.tsv#L27-L29)
 - **Per-game Vulkan driver selection** accepts arm64 `.so` files and driver ZIPs from the pause menu. Keep multiple drivers for a game and select one at the next launch. [Driver import](#for-players-port-a-game-without-programming)
 - **Android Unicode keyboard** is the default for new ports, with non-Latin input through the system IME. Use `--no-native-keyboard` for the controller keyboard. [System keyboard](docs/DEVELOPMENT_GUIDE.md#pause-menu-and-system-keyboard)
@@ -123,6 +123,7 @@ To try another Android Vulkan driver, open **Game → Vulkan driver → Import .
 
 Open the pause menu and select **Game → Frame generation**. The default is **Off**.
 
+- **Fast Hardware 2×** uses Qualcomm GPU block matching and the Vela 0.35.0 hardware stage. The active Vulkan driver must expose the required block matching features. A saved hardware selection falls back to FG2 if available, then to original frames. Switching back to a supported driver restores the preference on restart. Small native menus shorten the label to **Fast HW**.
 - **MLFI FG2** requires the Vela runtime and model in the APK. Both previous RIFE selections carry over to FG2. When the scene is still, FG2 skips interpolation, so the displayed FPS can match the game's render rate. Try a slow camera pan to check it. At a scene cut, FG2 can show the current frame instead of blending the two scenes.
 - **LSFG 2×** uses the shaders in your own `Lossless.dll`. A private APK with the bundled 4.0 default needs no import. To override it, use **Game → Lossless.dll → Import** or place a DLL beside `settings.txt` in `Android/data/<package>/files/`. The host automatically selects **LSFG 4.0** for the recognized Lossless Scaling 3.3.0.0 shader set or **LSFG 3.1 Performance** for compatible older files such as 3.2.2. Each successful import replaces the previous import. Removing the imported file restores the APK default if present.
 
@@ -130,7 +131,7 @@ LSFG 4.0 generates one SDR midpoint at 50% flow resolution and requires a compat
 
 **Private builds.** With the recognized 4.0 DLL at `tools/lsfg/Lossless.dll`, both `porter port` and `porter host` include it automatically. Anyone with the APK can extract the file. Use `--no-lsfg-dll` on either command to omit it, including removal of a previously bundled copy on a host update. This leaves manual imports intact.
 
-**Upgrading from RIFE or an older Vela build.** Use a complete FG2 APK built for the same game data, package name and signing key. A host-only update keeps the old menu, bridge and shaders. Finish saving, close the game and [update in place](#saves).
+**Upgrading Vela.** With a local Fast Hardware stage, `porter host` updates the Vela libraries and shaders in ports that already include Vela. Use `porter host --no-vela-stage` to keep the installed stage. The native menu updates with the host. To see the fourth option in an older Compose drawer, rebuild the APK with the same game data, package name and signing key. Finish saving, close the game and [update in place](#saves).
 
 ### FPS limits and frame pacing
 
@@ -158,7 +159,7 @@ The new rates are targets awaiting device validation. For example, 90 FPS with w
 
 For ports using the original **Game → FPS limit** menu, **60 FPS** and **90 FPS** request the corresponding display mode and target that native render rate. With working **2× Frame generation**, the game targets half the usable output rate (30 → 60 or 45 → 90). **No limit** requests the highest refresh rate the phone supports at its current resolution. The X9U export of *Tears of the Kingdom* prefers 120 Hz when the current resolution supports it. It requests the selected rate for both the window and the game Surface before the first frame and disables automatic frame-step downshifts in No limit. The phone and external game window request the same target. Native rendering is capped by that target and the active output’s refresh rate. With 2× generation it targets half the measured refresh rate (60 → 120 on a 120 Hz display). Device performance, engine limits and game logic tied to fixed ticks can limit the result. Higher native rates can speed up frame-counted logic.
 
-Once rendering stabilizes, FG2 spaces frames at the usable output rate. A 60 FPS target gives about 16.7 ms per image. If the game slows to 20 FPS, FG2 can deliver about 40 FPS at 25 ms per image. Changing the limit or display restarts the timing estimate. Both modes skip interpolation during long stalls or when the display cannot fit both frames.
+Once rendering stabilizes, both Vela modes space frames at the usable output rate. A 60 FPS target gives about 16.7 ms per image. If the game slows to 20 FPS, FG2 can deliver about 40 FPS at 25 ms per image. Changing the limit or display restarts the timing estimate. All modes skip interpolation during long stalls or when the display cannot fit both frames.
 
 **Show FPS** reports the game's render rate and `DISPLAY` when the driver provides actual presentation times. When the driver exposes display timing but provides no usable timing feedback, single-screen ports can pace presents with Android's refresh rate and report `PRESENT` for submitted frames.
 
@@ -204,7 +205,7 @@ For ports with runtime checkpoint support, select **Save checkpoint** in the pau
 
 ## For developers
 
-Porter automatically includes the local `tools/vela-stage` in NVN ports. The Vela 0.32.1 stage adds camera pan estimation and two Edge Snap passes to MLFI FG2. Keep its bridge, model and shaders together. Complete older FG2 stages still work. Select another stage with `--vela-stage <stage>` or omit it with `--no-vela-stage`. [Stage setup](docs/DEVELOPMENT_GUIDE.md#x9u-npu-frame-generation-local-prototype)
+Porter automatically includes the local `tools/vela-stage` in NVN ports. The Vela 0.35.0 hardware stage adds GPU block matching and retains FG2 camera pan estimation and both Edge Snap passes. Keep its bridge, model and shaders together. Complete older FG2 stages still work. Select another stage with `--vela-stage <stage>` or omit it with `--no-vela-stage`. [Stage setup](docs/DEVELOPMENT_GUIDE.md#x9u-npu-frame-generation-local-prototype)
 
 To investigate uneven frame timing, enable `DM_VK_FG_TRACE=1` for one session and run `python devtools/fg_trace.py game.log --csv frames.csv`. The [timing guide](docs/DEVELOPMENT_GUIDE.md#fg2-timing-and-diagnostics) explains how to compare game-thread waits, replay, GPU completion and actual display intervals. Leave tracing off for normal play and power measurements.
 

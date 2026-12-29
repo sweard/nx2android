@@ -1,4 +1,4 @@
-// Vela v0.32.1 SDR 2x with the Package 40 MLFI FG2 graph. The optional Android bridge owns the graph and its buffers.
+// Vela 0.35.0 SDR 2x. The bridge runs QCOM block matching or the Package 40 MLFI FG2 graph.
 #include "gfx_vk_vela.h"
 #include "gfx_vk_lsfg.h"
 #include <android/asset_manager.h>
@@ -18,7 +18,7 @@ extern AAssetManager *dm_front_assets(void);
 extern const char *dm_front_private_dir(void) __attribute__((weak));
 
 // BananaNative vela.h uses graph ID 1 for FG2, independent of the saved menu value.
-enum { VELA_FG_MLFI_FG2 = 1 };
+enum { VELA_FG_MLFI_FG2 = 1, VELA_FG_FAST_HARDWARE = 6 };
 typedef struct {
     VkImage source;
     VkOffset3D crop[2];
@@ -35,7 +35,7 @@ typedef struct {
     uint64_t htp_overlaps;
     int busy;
 } vela_fg_output;
-// BananaNative 966fb4c1 through b13ff793 share this dispatch ABI and stats layout.
+// BananaNative 966fb4c1 through 68994943 share this dispatch ABI and stats layout.
 typedef struct {
     int active;
     unsigned inputs, pairs, generated, busy, cuts, errors, rejected, fg_calls, sr_calls;
@@ -56,6 +56,8 @@ static VkFormat history_fmt;
 static const char *const files[] = {"activity.spv", "mlfi/mlfi_fg2_192_s160_3lvl_u8.bin",
     "mlfi/pack_mlfi_qrgb.spv", "mlfi/pack_mlfi_fused.spv", "mlfi/decode_mlfi_s1.spv",
     "mlfi/decode_mlfi_s3.spv", "mlfi/warp_mlfi.spv", NULL};
+static const char *const hardware_files[] = {"mlfi/qcom_bm_luma.spv", "mlfi/qcom_bm_motion.spv",
+    "mlfi/warp_mlfi_bm.spv", NULL};
 static const char *const old_files[] = {"edge_snap480.spv", NULL};
 static const char *const pan_files[] = {"activity_detail.spv",
     "mlfi/edge_snap480_1.spv", "mlfi/edge_snap480_2.spv",
@@ -71,10 +73,13 @@ static int has_asset(AAssetManager *manager, const char *name) {
     return 1;
 }
 
-int vk_vela_packaged(void) {
+static int vk_vela_npu_supported(void) {
     char soc[PROP_VALUE_MAX] = "";
     __system_property_get("ro.soc.model", soc);
-    if (strcasecmp(soc, "SM8850")) return 0;
+    return !strcasecmp(soc, "SM8850");
+}
+// Return candidate modes. The HTP graph is SoC-specific, the GPU path is driver-specific.
+int vk_vela_packaged(void) {
     AAssetManager *manager = dm_front_assets();
     if (!manager) return 0;
     for (unsigned i = 0; files[i]; i++) if (!has_asset(manager, files[i])) return 0;
@@ -82,11 +87,15 @@ int vk_vela_packaged(void) {
     pan_stage = !has_asset(manager, old_files[0]);
     for (unsigned i = 0; pan_files[i]; i++)
         if (has_asset(manager, pan_files[i]) != pan_stage) return 0;
-    return 1;
+    int modes = vk_vela_npu_supported() ? 1 << FG_MLFI_FG2 : 0;
+    if (!pan_stage) return modes;
+    for (unsigned i = 0; hardware_files[i]; i++)
+        if (!has_asset(manager, hardware_files[i])) return modes;
+    return modes | (1 << FG_FAST_HARDWARE);
 }
-void vk_vela_configure(PFN_vkGetInstanceProcAddr loader) {
+void vk_vela_configure(PFN_vkGetInstanceProcAddr loader, int modes) {
     get_instance = loader;
-    atomic_store(&available, 1 << FG_MLFI_FG2);
+    atomic_store(&available, modes);
 }
 int vk_vela_modes(void) { return atomic_load(&available); }
 void vk_vela_forget(void) { history_ticket = 0; }
@@ -133,14 +142,19 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL bridge_proc(VkDevice device, con
     if (!strcmp(name, "vkWaitForFences")) return (PFN_vkVoidFunction)time_fence;
     return vkGetDeviceProcAddr(device, name);
 }
-static void profile_frame(const vela_fg_output *out, double elapsed) {
+static void profile_frame(int backend, const vela_fg_output *out, double elapsed) {
+    static int last;
     static unsigned n;
     static double pack, fence, lock, htp, total;
+    if (last != backend) {
+        last = backend;
+        n = 0; pack = fence = lock = htp = total = 0;
+    }
     if (!out->image) return;
     pack += out->pack_ms; fence += fence_ms; lock += out->htp_queue_ms; htp += out->htp_ms; total += elapsed;
     if (++n == 120) {
-        VKLOG("[fg] Vela %u midpoints, ms/frame: pack %.2f (GPU fence %.2f), HTP lock %.2f, graphExecute %.2f, bridge total %.2f",
-              n, pack / n, fence / n, lock / n, htp / n, total / n);
+        VKLOG("[fg] Vela %s %u midpoints, ms/frame: pack %.2f (GPU fence %.2f), HTP lock %.2f, graphExecute %.2f, bridge total %.2f",
+              fg_vela_name(backend), n, pack / n, fence / n, lock / n, htp / n, total / n);
         n = 0; pack = fence = lock = htp = total = 0;
     }
 }
@@ -157,6 +171,13 @@ static int open_bridge(void) {
     const char *const *extra = pan_stage ? pan_files : old_files;
     for (unsigned i = 0; files[i]; i++) if (!unpack(fg, files[i])) return 0;
     for (unsigned i = 0; extra[i]; i++) if (!unpack(fg, extra[i])) return 0;
+    if (vk_vela_modes() & (1 << FG_FAST_HARDWARE)) {
+        for (unsigned i = 0; hardware_files[i]; i++) if (!unpack(fg, hardware_files[i])) {
+            VKLOG("[fg] Fast Hardware unavailable: cannot unpack %s", hardware_files[i]);
+            atomic_fetch_and(&available, ~(1 << FG_FAST_HARDWARE));
+            break;
+        }
+    }
     void *lib = dlopen("libbanana_vela.so", RTLD_NOW | RTLD_LOCAL);
     if (!lib) { VKLOG("[RED] Vela bridge: %s", dlerror()); return 0; }
     init_fn init = (init_fn)dlsym(lib, "vela_init");
@@ -172,7 +193,7 @@ static int open_bridge(void) {
     if (pan_stage) {
         const char *flow = getenv("DM_VELA_FLOW"), *pan = getenv("DM_VELA_PAN");
         const char *motion = getenv("DM_VELA_LOW_MOTION"), *power = getenv("DM_VELA_POWER");
-        VKLOG("[fg] Vela 0.32.1 FG2 requested: dispatch=%d flow=%s pan=%s low_motion=%s power=%s",
+        VKLOG("[fg] Vela FG2 settings: dispatch=%d flow=%s pan=%s low_motion=%s power=%s",
               dispatch_plan, flow ? flow : "1", pan ? pan : "1", motion ? motion : "0", power ? power : "0");
     } else VKLOG("[fg] Vela 0.28 FG2 bridge: dispatch=%d", dispatch_plan);
     return 1;
@@ -219,14 +240,18 @@ int vk_vela_accepts(const vkimg_t *im, VkFormat fmt) {
            im->samples == 1 && im->layers == 1 && im->d == 1 && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT &&
            (im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 }
-int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t ticket,
+int vk_vela_frame(int backend, vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t ticket,
                   int interpolate, VkImage *image, VkImageView *view) {
-    // Only NVN color windows are offered to FG2. GL imports may lack transfer usage.
+    // Only NVN color windows are offered to Vela. GL imports may lack transfer usage.
     int x = crop[0].x, x1 = crop[1].x, y = crop[0].y, y1 = crop[1].y;
     if (y > y1) { int tmp = y; y = y1; y1 = tmp; }
     if (!ticket || !vk_vela_accepts(im, fmt) || x < 0 || y < 0 || x1 <= x || y1 <= y ||
         (uint32_t)x1 > im->w || (uint32_t)y1 > im->h) { vk_vela_forget(); return 0; }
-    if (!interpolate_dispatch && !open_bridge()) goto fail;
+    if (!interpolate_dispatch && !open_bridge()) {
+        atomic_store(&available, 0);
+        goto fail;
+    }
+    if (!(atomic_load(&available) & (1 << backend))) goto fail;
     VkExtent2D extent = {(uint32_t)(x1 - x), (uint32_t)(y1 - y)};
     if (!output_size(extent)) goto fail;
     vela_fg_input input = {.source = im->img, .crop = {{x, y, 0}, {x1, y1, 1}}, .ticket = ticket,
@@ -235,12 +260,13 @@ int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t 
     vela_fg_output out = {0};
     // b13ff793 owns optional thermal-aware DCVS/HMX votes. A host TURBO vote
     // would override both its thermal limits and the default OEM policy.
-    if (input.interpolate && !pan_stage) vk_vela_power(1);
+    if (input.interpolate && fg_is_npu(backend) && !pan_stage) vk_vela_power(1);
     double begin = clock_ms();
     fence_ms = 0;
     VkFormat copy = fmt != im->fmt ? fmt : VK_FORMAT_UNDEFINED;
     vela_dispatch_stats stats;
-    int result = interpolate_dispatch(VELA_FG_MLFI_FG2, &input, copy, submit, &out, &stats);
+    int id = backend == FG_FAST_HARDWARE ? VELA_FG_FAST_HARDWARE : VELA_FG_MLFI_FG2;
+    int result = interpolate_dispatch(id, &input, copy, submit, &out, &stats);
     if (!result) goto fail;
     if (V.fg_trace)
         VKLOG("fgtrace graph game=%llu pair=%d idle=%d pack=%llu fence=%llu htp_wait=%llu inference=%llu",
@@ -248,13 +274,13 @@ int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t 
               (unsigned long long)(fence_ms * 1e6), (unsigned long long)(out.htp_queue_ms * 1e6), (unsigned long long)(out.htp_ms * 1e6));
     if (stats.inputs == 120)
         VKLOG("[fg] Vela %s 120 inputs: eligible %u, generated %u, cuts %u, busy %u, graph calls %u",
-              FG_MLFI_NAME, stats.pairs, stats.generated, stats.cuts, stats.busy, stats.fg_calls);
-    profile_frame(&out, clock_ms() - begin);
+              fg_vela_name(backend), stats.pairs, stats.generated, stats.cuts, stats.busy, stats.fg_calls);
+    profile_frame(backend, &out, clock_ms() - begin);
     static int reported;
-    if (out.image && !reported) {
+    if (out.image && reported != backend) {
         VKLOG("[fg] Vela %s first midpoint %ux%u: pack %.2f ms, HTP queue %.2f ms, inference %.2f ms",
-              FG_MLFI_NAME, extent.width, extent.height, out.pack_ms, out.htp_queue_ms, out.htp_ms);
-        reported = 1;
+              fg_vela_name(backend), extent.width, extent.height, out.pack_ms, out.htp_queue_ms, out.htp_ms);
+        reported = backend;
     }
     history_ticket = ticket;
     history_fmt = fmt;
@@ -263,8 +289,9 @@ int vk_vela_frame(vkimg_t *im, VkFormat fmt, const VkOffset3D crop[2], uint64_t 
     return result;
 fail:
     vk_vela_power(0);
-    VKLOG("[RED] Vela %s could not prepare or submit a frame; resuming real frames", FG_MLFI_NAME);
-    atomic_store(&available, 0);
+    atomic_fetch_and(&available, ~(1 << backend));
+    VKLOG("[RED] Vela %s could not prepare or submit a frame, falling back to %s", fg_vela_name(backend),
+          backend == FG_FAST_HARDWARE && (atomic_load(&available) & (1 << FG_MLFI_FG2)) ? FG_MLFI_NAME : "real frames");
     vk_vela_forget();
     return 0;
 }

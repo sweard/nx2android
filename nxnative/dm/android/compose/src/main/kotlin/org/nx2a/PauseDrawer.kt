@@ -287,7 +287,7 @@ private fun SettingRow(
             Column(Modifier.fillMaxWidth()) {
                 Text(label, style = MaterialTheme.typography.bodyLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(GameUi.tr("Off", "关闭"), "LSFG 2×", "MLFI FG2").forEachIndexed { mode, text ->
+                    listOf(GameUi.tr("Off", "关闭"), "LSFG 2×", "MLFI FG2", "Fast Hardware 2×").forEachIndexed { mode, text ->
                         val selected = (value and 3) == mode
                         FilterChip(selected = selected, enabled = enabled && (value and (4 shl mode)) != 0,
                             onClick = { if (!selected) act(item, mode + 1) }, label = { Text(text) })

@@ -30,6 +30,7 @@ class MenuScroll(unittest.TestCase):
 #include <string.h>
 #include "overlay_layout.h"
 int dm_framegen_backend(void) { return FG_OFF; }
+int dm_framegen_modes(void) { return (1 << FG_MODE_COUNT) - 1; }
 #include "pixel_font.h"
 static uint8_t *font;
 static int chinese;
@@ -70,7 +71,9 @@ int main(int argc,char **argv) {
         float fg2[4];
         ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_MLFI_FG2,fg2);
         assert(cv_text_w(FG_MLFI_NAME,1)<=fg2[2]);
-        assert(ov_menu_choice_count(OVM_FRAMEGEN)==3);
+        assert(ov_menu_choice_count(OVM_FRAMEGEN)==4);
+        float fast[4]; ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_FAST_HARDWARE,fast);
+        assert(cv_text_w(ov_fast_label(fast[2]),1)<=fast[2]-2 && fast[0]>=fg2[0]+fg2[2]-.01f);
         // Compare the actual body label to a reference drawn at the intended scale in this language.
         uint8_t *expected=calloc((size_t)w*h,4);assert(expected);
         ov_canvas reference={expected,w,0,0,w,h};

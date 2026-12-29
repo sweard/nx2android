@@ -335,7 +335,7 @@ static void settings_save(void) {
     fps_opt_write(f);
     if (atomic_load(&g_set_labels) >= 0) fprintf(f, "labels=%d\n", atomic_load(&g_set_labels));   // (only once the player chose: until then env.txt decides)
     int backend = atomic_load(&g_set_framegen);
-    fprintf(f, "framegen=%d\nframegen_mode=%d\nframegen_target=%d\n", backend == FG_LSFG, backend, atomic_load(&g_set_fg_target));
+    fprintf(f, "framegen=%d\nframegen_mode=%d\nframegen_target=%d\n", backend == FG_LSFG, fg_persisted_mode(backend), atomic_load(&g_set_fg_target));
     fprintf(f, "touch=%d\n", atomic_load(&g_set_touch));
     fprintf(f, "menu_autohide=%d\n", atomic_load(&g_set_menu_autohide));
     fprintf(f, "lan=%d\n", atomic_load(&g_set_lan));
@@ -367,7 +367,11 @@ int dm_framegen_modes(void) {
 }
 int dm_framegen_backend(void) {
     int selected = atomic_load(&g_set_framegen);
-    return dm_framegen_modes() & (1 << selected) ? selected : FG_OFF;
+    int modes = dm_framegen_modes();
+    if (modes & (1 << selected)) return selected;
+    // Keep the saved hardware preference across driver changes and transient failures.
+    if (selected == FG_FAST_HARDWARE && (modes & (1 << FG_MLFI_FG2))) return FG_MLFI_FG2;
+    return FG_OFF;
 }
 int dm_framegen_enabled(void) {
     return dm_framegen_backend() != FG_OFF;

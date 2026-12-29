@@ -366,7 +366,7 @@ static inline int ov_menu_item(int tab, int row) {
 // Bit 16: text entry; bit 17: layout editor (OVE_ST_*); bit 18: save picker (OVS_ST)
 #define OVM_CHECKPOINT_FOCUS_BIT 19
 #define OVM_CHECKPOINT_SHIFT 24
-#define OVM_FG_MODE_SHIFT 29   // two bits: Off, LSFG, MLFI FG2
+#define OVM_FG_MODE_SHIFT 29   // two bits: Off, LSFG, MLFI FG2, Fast Hardware
 // Only the Game tab displays a frame generator. Elsewhere bits 29 and 30 carry
 // rumble and the LAN tab flag. Bit 1 extends the highlight to include row 15.
 #define OVM_RUMBLE_BIT 29
@@ -491,14 +491,14 @@ static inline int ov_menu_choice_count(int item) {
     int rates[FPS_RATE_COUNT];
     return item == OVM_FRAMEGEN ? FG_MODE_COUNT : ov_fps_list(rates);
 }
-// Off and LSFG share the top row with the label. FG2 spans the lower row.
+// Off and LSFG share the top row with the label. The two Vela modes share the lower row.
 static inline void ov_menu_choice_rect(const float row[4], int item, int choice, float box[4]) {
     float right = row[0] + row[2] - row[3] * .15f;
     if (item == OVM_FRAMEGEN) {
         float span = row[2] - row[3] * .30f;
-        box[2] = fg_is_npu(choice) ? span : span * .25f;
-        box[0] = right - (choice == FG_OFF ? 2 : 1) * box[2];
-        box[1] = row[1] + row[3] * (fg_is_npu(choice) ? .52f : .06f);
+        box[2] = span * (fg_is_vela(choice) ? .50f : .25f);
+        box[0] = right - (choice == FG_OFF || choice == FG_MLFI_FG2 ? 2 : 1) * box[2];
+        box[1] = row[1] + row[3] * (fg_is_vela(choice) ? .52f : .06f);
         box[3] = row[3] * .42f;
     } else {
         int count = ov_menu_choice_count(item);

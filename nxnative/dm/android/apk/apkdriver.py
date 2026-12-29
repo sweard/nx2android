@@ -28,6 +28,24 @@ LSFG_LOCAL = Path(__file__).resolve().parents[4] / 'tools/lsfg/Lossless.dll'
 LSFG4_SHA256 = '91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540'
 
 
+def update_vela(entries, stage):
+    # Preserve a port's opt-out and never downgrade its bridge to a pre-hardware stage.
+    if not stage or not any(name == ABI + 'libbanana_vela.so' for name, _, _ in entries):
+        return entries
+    from vela_stage import validated_stage
+    try:
+        libraries, assets = validated_stage(stage)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if 'vela/fg/mlfi/warp_mlfi_bm.spv' not in assets:
+        return entries
+    replace = {ABI + p.name for p in libraries}
+    kept = [e for e in entries if e[0] not in replace and not e[0].startswith('assets/vela/fg/')]
+    kept.extend((ABI + p.name, p.read_bytes(), 16384) for p in libraries)
+    kept.extend(('assets/' + n, data, 4) for n, data in assets.items())
+    return kept
+
+
 def package_lsfg(entries, omit):
     # A host update without a local DLL keeps the APK's existing default unless explicitly omitted.
     if not omit and not LSFG_LOCAL.exists():
@@ -124,7 +142,8 @@ def rebuild_entries(z, src, driver, host, assets, previous_driver):
     if 'libdmhost.so' not in libs: raise SystemExit(f'{src}: not an nx2android port (no {ABI}libdmhost.so)')
     if driver not in (KEEP, None) and not NEEDS <= libs:
         raise SystemExit(f'{src} has no libadrenotools (it was ported without --vulkan-driver): port the game again with --vulkan-driver once; later driver changes need no game files')
-    candidates = libs - OWN
+    from vela_stage import LIBRARIES
+    candidates = libs - OWN - set(LIBRARIES)
     if previous_driver is not None:
         candidates &= {previous_driver}
     elif len(candidates) > 1:
@@ -166,15 +185,19 @@ def main():
     g = p.add_mutually_exclusive_group(); g.add_argument('--driver', help='the driver library (.so, such as Mesa\'s Turnip)'); g.add_argument('--system', action='store_true', help='no driver library: the device\'s own')
     p.add_argument('--previous-driver', help='installed DM_VK_DRIVER library name (empty for the system driver)')
     p.add_argument('--host', help='libdmhost.so built again from this checkout (porter host); the driver stays unless --driver / --system is given')
+    p.add_argument('--vela-stage', type=Path, help='upgrade an existing Vela installation with a Fast Hardware stage on --host')
     p.add_argument('--no-lsfg-dll', action='store_true', help='remove the bundled Lossless.dll on a host update')
     p.add_argument('--asset', action='append', default=[], metavar='NAME=FILE', help='FILE as assets/NAME, replacing an entry of that name (porter host: the overlay font)')
     a = p.parse_args()
+    if a.vela_stage and not a.host: p.error('--vela-stage requires --host')
     if a.no_lsfg_dll and not a.host: p.error('--no-lsfg-dll requires --host')
     if not (a.driver or a.system or a.host or a.asset): p.error('give --driver, --system, --host or --asset')
     if any('=' not in x or x.startswith('=') for x in a.asset): p.error('--asset takes NAME=FILE')
     assets = {n: f for n, _, f in (x.partition('=') for x in a.asset)}
     entries, dropped, added = rebuild(a.src, None if a.system else a.driver or KEEP, a.host, assets, a.previous_driver)
-    if a.host: entries = package_lsfg(entries, a.no_lsfg_dll)
+    if a.host:
+        entries = update_vela(entries, a.vela_stage)
+        entries = package_lsfg(entries, a.no_lsfg_dll)
     kj = json.load(open(a.key)); k = {n: int(v) for n, v in kj.items() if n != 'cert'}; crt = bytes.fromhex(kj['cert'])
     z, cd, eocd = build_zip(entries)
     open(a.out, 'wb').write(sign_v2(z, cd, eocd, k, crt))
