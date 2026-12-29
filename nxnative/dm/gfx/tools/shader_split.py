@@ -211,6 +211,30 @@ def lcd1_inflate(path):
     except zlib.error: return None
     return z if len(d) >= 8 and len(z) == struct.unpack_from('<I', d, 4)[0] else None
 
+def gsc_shaders(d, label, strict=True):
+    """Atlus GFD shader records (Persona 5 Royal): each record is 'HNSHV002' and a big-endian header (+8 u32 record length), then one or more whole GLSLC control sections (a little-endian
+    CTL_MAGIC section), each with its code area right behind it, not aligned. The .GSC files ('GFS0', BASE/GFDNXHHPRESET*.GSC in ALL_USEU.CPK) hold one stage per record; main holds records
+    of up to 121 stages (its built-in shaders, read in every game's main). Every control section inside the record's length is read. strict off (main): a marker whose length does not fit is not a record
+    and is passed over without a [RED] line"""
+    out, pos = [], 0
+    while (m := d.find(b'HNSHV002', pos)) >= 0:
+        size = struct.unpack_from('>I', d, m + 8)[0] if m + 12 <= len(d) else 0
+        if not 0x10 < size <= len(d) - m:
+            if strict: red(f'{label} GSC record @{m:#x}: length {size:#x} does not fit the file')
+            pos = m + 8; continue
+        end, n0 = m + size, len(out)
+        c = d.find(CTL_MAGIC, m, end)
+        while c >= 0:
+            nctl, ncode = struct.unpack_from('<I', d, c + 0x20)[0], struct.unpack_from('<I', d, c + 0x704)[0] if c + 0x708 <= end else 0
+            ctl, code = d[c:c + nctl], d[c + nctl:c + nctl + ncode]
+            st = glslc_stage(ctl, code) if ncode and c + nctl + ncode <= end else None
+            why = check(label, st, ctl, code) if st else 'past the record end'
+            if why: print(f'[RED] {label} GSC @{c:#x} {st}: {why}', flush=True); c = d.find(CTL_MAGIC, c + 4, end); continue
+            out.append((f'{label}#GSC@{c:#x}', st, ctl, code)); c = d.find(CTL_MAGIC, c + nctl + ncode, end)
+        if len(out) == n0 and strict: red(f'{label} GSC record @{m:#x}: no control section')
+        pos = end
+    return out
+
 # DrinkBox container reader adapted from seedds/nxnative df20cc2.
 DBX = b'SHADERS\0'
 DBX_UNIFORM = 127   # fixed-size uniform descriptor: char name[124] + 3 binding bytes (Guacamelee! 2 main +0x62e1c / +0x67518)
@@ -1107,6 +1131,22 @@ def adrp_targets(d, lo, hi):
                 break
     return out
 
+def phyre_shaders(d, label):
+    """Phyre's NVN code immediately precedes its control section, unaligned in RYHP effects; loose blobs also prefix their two lengths (FFX/X-2)."""
+    out = []
+    for m in re.finditer(re.escape(CTL_MAGIC), d):
+        c = m.start()
+        if c + 0x708 > len(d): continue
+        cn = struct.unpack_from('<I', d, c + 0x20)[0]
+        kn = struct.unpack_from('<I', d, c + 0x704)[0]
+        k = c - kn
+        if k < 0 or kn < 0x80 or cn < 0x760 or c + cn > len(d) or d[k:k + 4] != GFX_MAGIC: continue
+        ctl, code = d[c:c + cn], d[k:c]
+        st = sph_stage(code)
+        if st and not check(label, st, ctl, code): out.append((f'{label}#PHYRE@{k:#x}', st, ctl, code))
+    return out
+
+
 def raw_shaders(d, label, known=()):
     """Control sections in main that are in no GLSLC output and no BNSH file: a shader compiled offline whose control section and code area the code hands to nvnShaderData itself (Advance Wars 1+2:
     Re-Boot Camp, Unity 2020.2 with Bink 2: the movie player's 32: 2 vertex, 22 pixel and 8 compute shaders; without them its movies drew white). Most are 0x20-byte records in data {code area
@@ -1401,6 +1441,7 @@ def ard_shaders(path, rel, ents, out):
                     if b'\x91\x68\x86\x19' in z: out.extend(glslc_shaders(z, lab, need=False))
 
 UE_LEGACY = 'UE legacy pak'
+UE_IOSTORE = 'UE inline IoStore'
 def ue_legacy_jobs(files, parts=64):
     """Legacy Unreal paks (version 4, DRAGON QUEST XI S: pakchunk0-Switch.pak and pakchunk1-Switch.pak, 13.8 GB, and the update's *_0_P.pak): the engine mounts them all as one view, and a patch pak
     (name ending in _P.pak) wins over the others for the same path. Version 8 reads shader archives (Unreal 4.22, Minecraft Dungeons) and the shaders a game keeps inline instead
@@ -1433,9 +1474,25 @@ def ue_legacy_jobs(files, parts=64):
         cur[(p, r)].append(name); size += raw
         if size >= step: jobs += [(p_, r_, (UE_LEGACY, tuple(ns))) for (p_, r_), ns in cur.items()]; cur, size = collections.defaultdict(list), 0
     jobs += [(p_, r_, (UE_LEGACY, tuple(ns))) for (p_, r_), ns in cur.items()]
-    return jobs, {p for _, _, p in paks}
+    # Unreal 4.26's IoStore beside an inline pak (Ender Lilies): the material shaders are in the ExportBundleData chunks of its TOC (Zlib), in jobs of about equal raw size
+    done = set(); rels = {p: r for p, r in files}
+    for folder in sorted({os.path.dirname(p) for _, _, p in paks if p in inline}):
+        for tp in uepak.io_inline_tocs(folder):
+            t = uepak.Toc(tp); rel = rels.get(tp) or os.path.basename(tp); chunks = t.of_type_any(uepak.IO_EXPORT_BUNDLE)
+            step, cur, size = max(1, sum(t.ranges[i][1] for i in chunks) // parts), [], 0
+            for i in chunks:
+                cur.append(i); size += t.ranges[i][1]
+                if size >= step: jobs.append((tp, rel, (UE_IOSTORE, tuple(cur)))); cur, size = [], 0
+            if cur: jobs.append((tp, rel, (UE_IOSTORE, tuple(cur))))
+            done.add(tp)
+    return jobs, {p for _, _, p in paks} | done
 
 _PAKS = {}
+def ue_iostore_shaders(path, rel, chunks, out):
+    """Chunks of an Unreal 4.26 IoStore container (ue_legacy_jobs): the cooked packages, scanned for the inline shader records"""
+    t = uepak.Toc(path)
+    for i in chunks: ue_inline_shaders(t.read(i), f'/{rel}#{t.ids[i].hex()}', out)
+
 def ue_legacy_shaders(path, rel, names, out):
     """Decode the selected Unreal pak entries and scan their inline shader records."""
     pk = _PAKS.get(path) or _PAKS.setdefault(path, uepak.Pak(path, uepak.file_key(path)))
@@ -1714,6 +1771,7 @@ def scan_blob(d, label, out):
     if d[:4] == b'BAHS': out.extend(bahs_shaders(d, label)); return
     if d[:4] == b'MSHD': out.extend(mshd_shaders(d, label)); return
     if NMPL in d: out.extend(nmpl_shaders(d, label)); return
+    if d[:4] == b'GFS0' and b'HNSHV002' in d: out.extend(gsc_shaders(d, label)); return
     if d[:8] == DBX: out.extend(dbx_shaders(d, label)); return
     if d[:4] == PGDAT and len(d) >= 0x1c and (mem := pgdat_members(d, label)) is not None:   # PlatinumGames
         for nm, m in mem: scan_blob(m, f'{label}/{nm}', out)
@@ -1737,7 +1795,7 @@ def ps_inputs(code):
     """Generic attributes a pixel shader reads: SPH words 6–13 are the input map, 8 bits for each of the 32 attributes (Ryujinx ShaderHeader.ImapTypes), non-zero = read; the translated MSL inputs are exactly user(locn<attribute>)"""
     return {i for i in range(32) if struct.unpack_from('<I', code, 0x30 + 4 * (6 + (i >> 2)))[0] >> ((i & 3) * 8) & 0xff}
 
-SINGLE_STAGE = ('#TTDAT@', '#GLSLC@', '#TFXO@', '#ZLIB@', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#OCT@', '#SHDR#')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#TTDAT@', '#GLSLC@', '#TFXO@', '#ZLIB@', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#RAW@', '#OCT@', '#SHDR#', '#PHYRE@')   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); and control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs
@@ -2290,7 +2348,7 @@ def scan_file(args):
         try: blocks = ue3.shader_blocks(path)
         except ValueError as e: red(f'/{rel}: {str(e).removeprefix(f"{path}: ")}')
         if blocks is not None: red(f'/{rel}: UE3 shader cache has not been decoded')
-    if not (len(args) > 2 and args[2][0] == UE_LEGACY) and ue_modern_pack(path):   # (an inline version 11 pak's jobs go the legacy way: uepak.inline_set) an Unreal modern pak or an IoStore container: its shaders are in the shader code archives (ue_shaders), not in the file — reading it whole finds nothing and fills the device's memory
+    if not (len(args) > 2 and args[2][0] in (UE_LEGACY, UE_IOSTORE)) and ue_modern_pack(path):   # (an inline version 11 pak's jobs go the legacy way: uepak.inline_set) an Unreal modern pak or an IoStore container: its shaders are in the shader code archives (ue_shaders), not in the file — reading it whole finds nothing and fills the device's memory
         print(f'skipped {rel}: {os.path.getsize(path):,} bytes, an Unreal modern pak or an IoStore container (the shaders are in the shader code archives)', flush=True)
         return rel, {}, set(), {}
     found = []; trees = {}
@@ -2331,6 +2389,9 @@ def scan_file(args):
         return rel, uniq_keys(found), var_pairs(found), trees
     if len(args) > 2 and args[2][0] == MONO_ARD:   # files of a Monolith archive (ard_jobs)
         ard_shaders(path, rel, args[2][1], found)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if len(args) > 2 and args[2][0] == UE_IOSTORE:   # chunks of an Unreal 4.26 IoStore container (ue_legacy_jobs)
+        ue_iostore_shaders(path, rel, args[2][1], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if len(args) > 2 and args[2][0] == UE_LEGACY:   # files of a legacy Unreal pak (ue_legacy_jobs)
         ue_legacy_shaders(path, rel, args[2][1], found)
@@ -2392,6 +2453,14 @@ def scan_file(args):
     if head[:8] == GFPAK:   # a Game Freak archive (gfpak_members): each entry scanned as a file of its own (the shaders are BNSH entries)
         for nm, m in gfpak_members(open(path, 'rb').read(), '/' + rel): scan_blob(m, f'/{rel}{nm}', found)
         return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:4] == b'SRYK':   # a Virtuos VBF archive (FFX/X-2)
+        import vbf
+        with open(path, 'rb') as f:
+            for entry in vbf.entries(path):
+                # Compiled effects and loose GPU programs; texture and sound members carry no shader programs.
+                if '.fx' in entry[0] or '/shaders/' in entry[0] or entry[0].endswith(('.vs.bin', '.ps.bin', '.fs.bin')):
+                    found += phyre_shaders(vbf.read(f, entry), f'/{rel}/{entry[0]}')
+        return rel, uniq_keys(found), var_pairs(found), trees
     if head[:8] == b'UnityFS\0':   # a UnityFS bundle: mapped, not read, and unpacked one node at a time (unityfs.bundle_nodes); Ori and the Will of the Wisps' 822 MB data_1.unity3d, read and unpacked whole, ran a 6 GB phone out of memory
         import mmap, unityfs
         with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
@@ -2419,13 +2488,16 @@ def scan_file(args):
     if head[:2] == b'\x1f\x8b' and (z := gunzip(d)) is not None: d = z   # a whole-file gzip stream (gunzip), before the shader prefilter
     if head[:4] != ZSTD_MAGIC and head[4:8] in (ZSTD_MAGIC, LZ4_FRAME_MAGIC): d = unsized(d, '/' + rel)   # a size-prefixed frame (unsized): Kirby and the Forgotten Land keeps its BNSH in 7,201 .cmp files; read raw, the split found 121 of its 27,297 shaders
     if d[:4] == b'Yaz0': d = yaz0(d)
+    if d[:4] == b'RYHP' or d[8:12] == GFX_MAGIC:   # a loose Phyre effect or GPU program
+        found += phyre_shaders(d, '/' + rel)
+        return rel, uniq_keys(found), var_pairs(found), trees
     if d[:8] == DBX:   # whole-file DrinkBox SHADERS container (also after decompression)
         found += dbx_shaders(d, '/' + rel)
     elif d[:8] == b'UnityFS\0' or (d[8:11] == b'\0\0\0' and __import__('unityfs').is_serialized(d)):
         import unityfs
         try: unity_shaders(d, '/' + rel, found, trees if not TREES else dict(TREES))
         except unityfs.NoTree: return rel, {}, set(), 'defer'
-    elif b'BNSH\0\0\0\0' not in d and b'BAHS' not in d and d[:4] != b'MSHD' and not (d[:4] == b'SARC' and b'Yaz0' in d) and b'\x91\x68\x86\x19' not in d and MGFX not in d and NMPL not in d: return rel, {}, set(), {}   # a SARC may hold Yaz0 members
+    elif b'BNSH\0\0\0\0' not in d and b'BAHS' not in d and d[:4] not in (b'MSHD', b'GFS0') and not (d[:4] == b'SARC' and b'Yaz0' in d) and b'\x91\x68\x86\x19' not in d and MGFX not in d and NMPL not in d: return rel, {}, set(), {}   # a SARC may hold Yaz0 members
     else:
         scan_blob(d, '/' + rel, found)
         # whole GLSLC outputs in a file no other reader takes (FINAL FANTASY TACTICS - The Ivalice Chronicles: its engine's technique files, resources_nx/…/shader/*.tec, 261 outputs beside
@@ -2482,6 +2554,7 @@ def main():
             except ValueError: common = None   # not a Unity game
         main_label = 'main' + ('@' + tag if tag else '')
         found = []; scan_blob(img, main_label, found)
+        found += gsc_shaders(img, main_label, strict=False)   # Atlus GFD records in main (Persona 5 Royal's built-in shaders, gsc_shaders); none in a main without 'HNSHV002'
         found += glslc_shaders(img, main_label, need=False)
         found += embedded_nx_shaders(img, main_label)
         found += zlib_shaders(img, main_label)

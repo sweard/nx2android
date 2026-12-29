@@ -233,14 +233,15 @@ class FpsRates(unittest.TestCase):
 #define DM_ANDROID_FPS_REVIEWS \
     {"test", FPS_WAREHOUSE, 63, 4, 2, 0, 0, 0}, \
     {"paired", FPS_INTERVAL, 9, 2, 0, 0x4000, 0x4040, 6}, \
-    {"native", FPS_LOCKS, 15, 5, 0, 0, 0, 0}
-#define DM_GAME_FPS_LOCKS_N 5
+    {"native", FPS_LOCKS, 15, 6, 0, 0, 0, 0}
+#define DM_GAME_FPS_LOCKS_N 6
 #define DM_GAME_FPS_LOCKS \
-    {"native","limit",32,0,FPS_F32,2,0}, \
-    {"native","vsync",40,0,VSYNCS_I32,2,0}, \
-    {"native","Unity",0,48,FPS_I32,1,0}, \
-    {"native","seconds",0,52,SEC_F32,1,0}, \
-    {"native","ms",56,4,MS_F32,1,8}
+    {"native","limit",32,0,FPS_F32,2,0,0}, \
+    {"native","vsync",40,0,VSYNCS_I32,2,0,0}, \
+    {"native","Unity",0,48,FPS_I32,1,0,0}, \
+    {"native","seconds",0,52,SEC_F32,1,0,0}, \
+    {"native","ms",56,4,MS_F32,1,8,0}, \
+    {"native","singleton",64,4,FPS_I32,1,8,1}
 static uint8_t base[0x8000], *dm_fps_state;
 typedef struct {
     const char *name, *build_id;
@@ -306,6 +307,7 @@ static void built_in_rows(void) {
     store_i32(104, 2); store_i32(108, 2);
     store_i32(48, 30); store_f32(52, 1.f/30); store_f32(132, 1000.f/30);
     link_ptr(32, 96); link_ptr(40, 104); link_ptr(56, 112); link_ptr(120, 128);
+    link_ptr(64, 144); link_ptr(152, 160); link_ptr(160, 176); store_i32(180, 30);
     for (int i=0; i<8; ++i) {
         int hz = fps_rates[i%4];
         enabled = i >= 4;
@@ -314,6 +316,7 @@ static void built_in_rows(void) {
         dm_fps_lock_tick();
         assert(dm_vi_vsync_hz() == (hz == 30 ? 60 : hz));
         assert(f32(96) == hz && f32(100) == hz && i32(48) == hz);
+        assert(i32(180) == hz);
         assert(i32(104) == (hz == 30 ? 2 : 1) && i32(108) == i32(104));
         float ms = 1000.f / hz - (hz == 60 ? 0.5f : 0.f);
         assert(fabs(f32(52) * 1000 - ms) < .001 && fabs(f32(132) - ms) < .001);

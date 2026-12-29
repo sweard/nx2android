@@ -49,7 +49,7 @@ typedef struct {
     struct { uint64_t buffer, pcm, size; } blocks[QMAX];
 } checkpoint_audio_queue;
 
-static int audio_range(uint64_t address, size_t bytes) {
+int dm_checkpoint_audio_range(uint64_t address, size_t bytes) {
     if (dm_checkpoint_memory_committed(address, bytes)) return 1;
     module_t *m = module_of((void *)(uintptr_t)address);
     if (!m) return 0;
@@ -60,8 +60,8 @@ static int audio_range(uint64_t address, size_t bytes) {
 static int valid_checkpoint_queue(const checkpoint_audio_queue *q, uint32_t released) {
     if (q->count > QMAX || q->count + released > RELMAX || q->position > q->blocks[0].size) return 0;
     for (unsigned j = 0; j < q->count; ++j) {
-        if (!audio_range(q->blocks[j].buffer, sizeof(gbuf)) ||
-            (q->blocks[j].pcm && q->blocks[j].size && !audio_range(q->blocks[j].pcm, q->blocks[j].size)))
+        if (!dm_checkpoint_audio_range(q->blocks[j].buffer, sizeof(gbuf)) ||
+            (q->blocks[j].pcm && q->blocks[j].size && !dm_checkpoint_audio_range(q->blocks[j].pcm, q->blocks[j].size)))
             return 0;
     }
     return 1;
@@ -119,12 +119,12 @@ int dm_checkpoint_audio_outputs(int fd, int restore) {
         table.crc != crc) return -EBADMSG;
     for (unsigned i = 0; i < table.count; ++i) {
         const checkpoint_audio_out *r = &table.out[i];
-        if (!audio_range(r->key, 4) || (r->event && !audio_range(r->event, 0x30)) ||
+        if (!dm_checkpoint_audio_range(r->key, 4) || (r->event && !dm_checkpoint_audio_range(r->event, 0x30)) ||
             (r->channels != 2 && r->channels != 6) || r->state > STATE_STOPPED || r->count > RELMAX) return -ERANGE;
         void *key = (void *)(uintptr_t)r->key;
         if (objmap_get(key)) return -EEXIST;
         for (unsigned j = 0; j < r->count; ++j)
-            if (!audio_range(r->released[j], sizeof(gbuf))) return -ERANGE;
+            if (!dm_checkpoint_audio_range(r->released[j], sizeof(gbuf))) return -ERANGE;
         const checkpoint_audio_queue *q = &queues[i];
         if (!valid_checkpoint_queue(q, r->count)) return -ERANGE;
         uint32_t param[2] = {RATE, r->channels};

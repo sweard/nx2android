@@ -145,7 +145,7 @@ class GameMode(unittest.TestCase):
                 p.o = pipeline.Options(folder=t, out=t, external_display=False, native_keyboard=False, vulkan_driver=None, debug=True)
                 p.o.no_lsfg_dll = gl is True
                 if gl is False: p.o.vela_stage = t/'vela'
-                p.ap = SimpleNamespace(landscape=False); p.so = t/'host.so'; p.logs = t; p.env = {}; p.result = {}
+                p.ap = SimpleNamespace(landscape=False, env=[]); p.so = t/'host.so'; p.logs = t; p.env = {}; p.result = {}
                 p.icon = p.theme = p.ui_font = lambda: []
                 if gl is not None: p.gl = gl
                 calls = []

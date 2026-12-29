@@ -42,8 +42,12 @@ int dm_menu_driver_available(void) { return 0; }
 int dm_menu_external_size_available(void) { return 0; }
 int dm_menu_audio_available(void) { return 0; }
 int dm_menu_lossless_import_available(void) { return 1; }
+int dm_menu_mode_available(void) { return 1; }
 int dm_menu_btn_available(void) { return 1; }
 int dm_menu_btn_autohide(void) { return 0; }
+int dm_menu_exit_armed(void) { return 0; }   // gfx_vk_present.c's bottom row asks it (the armed Exit game)
+int dm_menu_lan_available(void) { return 0; }   // local play off: no Multiplayer tab
+int dm_menu_lan_text(int i, char *o, int c) { (void)i; if (c > 0) o[0] = 0; return 0; }
 int dm_overlay_stick_zone(void) { return 0; }   // (the Stick area row's segments)
 int dm_overlay_display(void) { return 0; }   // (the Display row's segments)
 int dm_touch_passthrough(void) { return 0; }
@@ -156,8 +160,12 @@ int dm_menu_audio_available(void) { return 0; }
 int dm_menu_lossless_import_available(void) { return 1; }
 static int checkpoint_state = DM_CHECKPOINT_IDLE;
 int dm_checkpoint_state(void) { return checkpoint_state; }
+int dm_menu_mode_available(void) { return 1; }
 static int menu_btn_available = 1;
 int dm_menu_btn_available(void) { return menu_btn_available; }
+static int lan, kicked;
+int dm_menu_lan_available(void) { return lan; }
+int dm_menu_lan_text(int i, char *o, int c) { (void)i; if (c > 0) o[0] = 0; return 0; }
 enum { AMOTION_EVENT_ACTION_DOWN, AMOTION_EVENT_ACTION_UP, AMOTION_EVENT_ACTION_MOVE,
        AMOTION_EVENT_ACTION_CANCEL, AMOTION_EVENT_ACTION_POINTER_DOWN, AMOTION_EVENT_ACTION_POINTER_UP };
 #define AMOTION_EVENT_ACTION_MASK 255
@@ -182,6 +190,8 @@ static void dm_overlay_redraw(void) {}
 static void dm_haptics_android_tap(void) {}
 static void settings_save(void) {}
 static int dm_framegen_target(void) { return atomic_load(&g_set_fg_target); }
+static int dm_lan_kick(int node) { kicked = node; return 1; }
+static void lan_refresh(void) {}
 static int ctl_at(float x,float y,float W,float H) { (void)x;(void)y;(void)W;(void)H;return -1; }
 static void menu_do(int item) { actions++; last_action=item; }
 static void menu_close(void) {}
@@ -196,6 +206,15 @@ int main(void) {
     for (unsigned n=0;n<sizeof screens/sizeof *screens;n++) {
         float W=screens[n][0], H=screens[n][1], p[4], r[4]; ov_menu_rect(W,H,p);
         assert(p[0]>=0 && p[1]>=0 && p[2]<=W && p[3]<=H);
+        // Scrolled to the bottom of a full room, then all but the host and player 2 leave.
+        lan = 1 | 4 | (255 << 4); kicked = -1;
+        g_menu_tab = OVM_TAB_LAN; g_menu_scroll = ov_menu_scroll_limit(OVM_TAB_LAN)*OVM_SCROLL_UNITS;
+        lan = 1 | 4 | (5 << 4);
+        float kick[4]; ov_menu_view_rowrect(p,OVM_VISIBLE,r); ov_menu_kick_rect(r,kick);
+        for (int a=AMOTION_EVENT_ACTION_DOWN;a<=AMOTION_EVENT_ACTION_UP;a++)
+            touch(a,kick[0]+kick[2]/2,kick[1]+kick[3]/2,W,H);
+        assert(kicked==2);
+        lan = 0;
         atomic_store(&g_menu_tab,1); atomic_store(&g_menu_scroll,0); g_menu_ptr=-1; actions=0;
         assert(ov_menu_body_count(1)==10 && ov_menu_scroll_limit(1)==5);
         g_menu_hi=5; mode=0; menu_key(DM_BTN_RIGHT); assert(mode==1);

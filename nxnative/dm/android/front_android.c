@@ -123,6 +123,57 @@ JNIEXPORT void JNICALL Java_org_nx2a_GameFiles_losslessImported(JNIEnv *e, jclas
 static jmethodID g_external_size_menu_method;
 int dm_menu_external_size_available(void) { return g_external_size_menu_method != NULL; }
 const char *dm_front_private_dir(void) { return g_act ? g_act->internalDataPath : NULL; }
+// ---- the pause menu's Multiplayer tab (overlay_layout.h OVM_LAN_*): local play over the LAN as hle_ldn.c runs it, for a game whose profile sets DM_LAN=1.
+// lan_refresh copies hle_ldn.c's view while the tab is open; the panel reads the copy, so a draw takes no lock of the game's ----
+int dm_lan_on(void); void dm_lan_hold(int held); int dm_lan_held(void);   // hle_ldn.c
+int dm_lan_view(int *state, int *count, int *max, uint32_t *ip, char names[8][33], uint32_t ips[8]);
+void dm_lan_set_name(const char *name); void dm_lan_name_cut(char *s); int dm_lan_kick(int node);
+static pthread_mutex_t g_lan_mu = PTHREAD_MUTEX_INITIALIZER;
+static int g_lan_state; static uint32_t g_lan_ip, g_lan_ips[8]; static char g_lan_names[8][33];
+static char g_lan_name[33];   // the User Name row (settings.txt lan_name=): "" until the player types one, then the game's own name (DM_NICK) is not used
+static _Atomic int g_lan_ver, g_lan_rows;
+static _Atomic int g_set_lan_ps;   // the Multiplayer tab's Wi-Fi power save (settings.txt lan_ps=): off by default, so the Wi-Fi lock is held while Local Play is on
+static void lan_refresh(void) {
+    int st, n, mx; uint32_t ip, ips[8]; char names[8][33];
+    int v = (dm_lan_view(&st, &n, &mx, &ip, names, ips) * 2 + dm_lan_held()) * 2 + atomic_load(&g_set_lan_ps), rows = 0;
+    for (int k = 0; k < 8; k++) rows |= (names[k][0] != 0) << k;
+    pthread_mutex_lock(&g_lan_mu);
+    g_lan_state = st; g_lan_ip = ip; memcpy(g_lan_ips, ips, sizeof ips); memcpy(g_lan_names, names, sizeof names);
+    pthread_mutex_unlock(&g_lan_mu);
+    atomic_store(&g_lan_rows, rows | (st == 3) << 8 | (st == 5) << 9); atomic_store(&g_lan_ver, v);
+}
+// bit 0: the tab shows; bit 1: Local Play is on; bit 2: this device hosts a room; bit 3: it joined one; bits 4..11: the players' rows that hold a player;
+// bit 12: Wi-Fi power save is on
+int dm_menu_lan_available(void) {
+    if (!dm_lan_on()) return 0;
+    int r = atomic_load(&g_lan_rows);
+    return 1 | !dm_lan_held() << 1 | (r >> 8 & 1) << 2 | (r >> 9 & 1) << 3 | (r & 255) << 4 | atomic_load(&g_set_lan_ps) << 12;
+}
+static void lan_ip_text(uint32_t ip, char *out, int cap) { const uint8_t *b = (const uint8_t *)&ip; snprintf(out, (size_t)cap, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]); }   // (network byte order)
+// The name the row shows: the typed User Name, else DM_NICK, else Player, cut to 10 characters as the game's nickname (hle_account.c)
+static const char *lan_name_shown(void) {
+    static char nick[33]; const char *e = getenv("DM_NICK");
+    if (g_lan_name[0]) return g_lan_name;
+    snprintf(nick, sizeof nick, "%s", e && *e ? e : "Player"); dm_lan_name_cut(nick); return nick;
+}
+int dm_menu_lan_text(int item, char *out, int cap) {
+    if (cap <= 0) return 0;
+    out[0] = 0;
+    pthread_mutex_lock(&g_lan_mu);
+    if (item == OVM_LAN_IP) {
+        if (g_lan_ip) lan_ip_text(g_lan_ip, out, cap);
+        else snprintf(out, (size_t)cap, "%s", TR("No Wi-Fi", "没有 Wi-Fi"));
+    } else if (item == OVM_LAN_NAME) snprintf(out, (size_t)cap, "%s", lan_name_shown());
+    else if (item == OVM_LAN_ROOM) {   // the row's label: the host's address once this device joined a room (node 0 is the host)
+        if (g_lan_state == 5 && g_lan_ips[0]) { char a[20]; lan_ip_text(g_lan_ips[0], a, sizeof a); snprintf(out, (size_t)cap, TR("Room (Connected: %s)", "房间（已连接：%s）"), a); }
+        else snprintf(out, (size_t)cap, "%s", TR("Room", "房间"));
+    } else if (item >= OVM_LAN_P0 && item <= OVM_LAN_P7) {
+        int k = item - OVM_LAN_P0;
+        if (g_lan_names[k][0]) { char a[20]; lan_ip_text(g_lan_ips[k], a, sizeof a); snprintf(out, (size_t)cap, "%s (%s)", g_lan_names[k], a); }
+    }
+    pthread_mutex_unlock(&g_lan_mu);
+    return (int)strlen(out);
+}
 AAssetManager *dm_front_assets(void) { return g_act ? g_act->assetManager : NULL; }   // the APK's assets (overlay_theme.c: the gamepad's theme)
 static pthread_mutex_t g_win_mu = PTHREAD_MUTEX_INITIALIZER;
 static ANativeWindow *g_win, *g_external_win;
@@ -161,6 +212,7 @@ static _Atomic int g_set_touch;   // touch passthrough: every touch is the game'
 static _Atomic int g_set_opacity = 60;   // the gamepad's opacity, percent (OV_OPACITY_MIN..MAX: the menu's Opacity slider)
 static _Atomic int g_set_sr;   // Super resolution: the game's picture upscaled into a larger window by the present pass (gfx_vk_present.c sr_ready)
 static _Atomic int g_set_sharp;   // its Sharpness, percent by 25 (the menu's slider, settings.txt sharpness=)
+static _Atomic int g_set_lan = 1;   // the Multiplayer tab's Local Play (settings.txt lan=): on at start in a DM_LAN=1 game, as on main, until the player turns it off; then off in the next run too, until turned on again
 static _Atomic int g_set_grid;   // the layout editor's Snap to grid
 static _Atomic int g_set_zone;   // the sticks' touch area: 0 their circles, 1 half the screen each (overlay_layout.h dm_overlay_stick_zone)
 static _Atomic int g_set_display;   // Display: how the picture takes the window, OV_FIT (the default), OV_FILL or OV_STRETCH (overlay_layout.h ov_fit, gfx_vk_present.c)
@@ -174,6 +226,11 @@ static int g_menu_reveal_ptr = -1;                // pointer id that tapped the 
 #define MENU_REVEAL_NS 4000000000ll
 #define MENU_FADE_NS    500000000ll
 int dm_menu_btn_available(void) { return atomic_load(&g_menu_btn) != 0; }
+// A game that works in one operation mode only (Perky Little Things: its touch panel is 1280x720 in both modes and Defold takes it as window pixels, so docked taps land at
+// two thirds of where they are made) pins it: DM_OPMODE_LOCK=1 (a profile's env row) keeps the mode env.txt and the profile give (DM_OPMODE, op_mode), takes no settings.txt
+// docked= over it, and leaves the pause menu's Mode row out
+static int opmode_locked(void) { const char *e = getenv("DM_OPMODE_LOCK"); return e && e[0] == '1'; }
+int dm_menu_mode_available(void) { return !opmode_locked(); }
 int dm_menu_btn_autohide(void) { return atomic_load(&g_set_menu_autohide); }
 static _Atomic int g_set_labels = -1;   // a controller's face buttons by their label (1) or their position (0); -1: as env.txt says (pad_labels)
 // the player's own layout (overlay_layout.h dm_overlay_custom): [0] the saved one (settings.txt ui= rows), [1] the layout editor's while it is open; per layout
@@ -237,6 +294,7 @@ static void settings_load(const char *checkpoint) {
         else if (sscanf(line, "sr=%d", &v) == 1) atomic_store(&g_set_sr, v != 0);
         else if (sscanf(line, "sharpness=%d", &v) == 1) atomic_store(&g_set_sharp, v < 0 ? 0 : v > 100 ? 100 : v / 25 * 25);
         else if (sscanf(line, "docked=%d", &v) == 1) {
+            if (opmode_locked()) continue;
             if (checkpoint) dm_set_opmode(v != 0);
             else setenv("DM_OPMODE", v ? "1" : "0", 1);
         }
@@ -246,6 +304,9 @@ static void settings_load(const char *checkpoint) {
         else if (sscanf(line, "display=%d", &v) == 1) atomic_store(&g_set_display, v >= 0 && v < OV_DISPLAY_N ? v : OV_FIT);
         else if (sscanf(line, "labels=%d", &v) == 1) atomic_store(&g_set_labels, v != 0);
         else if (sscanf(line, "menu_autohide=%d", &v) == 1) atomic_store(&g_set_menu_autohide, v != 0);
+        else if (sscanf(line, "lan=%d", &v) == 1) atomic_store(&g_set_lan, v != 0);
+        else if (sscanf(line, "lan_ps=%d", &v) == 1) atomic_store(&g_set_lan_ps, v != 0);
+        else if (!strncmp(line, "lan_name=", 9)) { pthread_mutex_lock(&g_lan_mu); snprintf(g_lan_name, sizeof g_lan_name, "%.*s", 32, line + 9); g_lan_name[strcspn(g_lan_name, "\r\n")] = 0; dm_lan_name_cut(g_lan_name); pthread_mutex_unlock(&g_lan_mu); }   // the Multiplayer tab's User Name
         else if (!strncmp(line, "ui=", 3)) {   // ui=<layout>,<control>,<x>,<y>,<size>[,<hidden>]: x, y in 1/10000 of the window (-1 the layout's place), size in 1/1000
             char lay[16], name[32]; int x, y, z, hid = 0, l, i;
             if (sscanf(line + 3, "%15[^,],%31[^,],%d,%d,%d,%d", lay, name, &x, &y, &z, &hid) < 5 || (i = ctl_named(name)) < 0) continue;
@@ -277,18 +338,26 @@ static void settings_save(void) {
     fprintf(f, "framegen=%d\nframegen_mode=%d\nframegen_target=%d\n", backend == FG_LSFG, backend, atomic_load(&g_set_fg_target));
     fprintf(f, "touch=%d\n", atomic_load(&g_set_touch));
     fprintf(f, "menu_autohide=%d\n", atomic_load(&g_set_menu_autohide));
+    fprintf(f, "lan=%d\n", atomic_load(&g_set_lan));
+    fprintf(f, "lan_ps=%d\n", atomic_load(&g_set_lan_ps));
+    pthread_mutex_lock(&g_lan_mu); if (g_lan_name[0]) fprintf(f, "lan_name=%s\n", g_lan_name); pthread_mutex_unlock(&g_lan_mu);
     for (int l = 0; l < 2; l++) for (int i = 0; i < OV_N; i++) {
         _Atomic int *c = g_cust[0][l][i]; int x = atomic_load(&c[0]), y = atomic_load(&c[1]), z = atomic_load(&c[2]), hid = atomic_load(&c[3]);
         if ((x && y) || z || hid) fprintf(f, "ui=%s,%s,%d,%d,%d,%d\n", LAYOUT_NAMES[l], OV_LAYOUTS[0][i].name, x && y ? x - 1 : -1, x && y ? y - 1 : -1, z ? z : 1000, hid);
     }
     fclose(f); rename(tmp, p);
 }
-void dm_lan_android_start(ANativeActivity *act);   // lan_android.c: the Wi-Fi multicast lock for local play over the LAN (DM_LAN=1)
+void dm_lan_android_start(ANativeActivity *act);   // lan_android.c: the Wi-Fi multicast lock for local play over the LAN (taken when Local Play is first turned on)
+void dm_lan_android_power_save(int on);   // lan_android.c: on, the Wi-Fi lock is released (Android's Wi-Fi power save); off, it is held again
+void dm_lan_android_hold(int held);   // lan_android.c: Local Play off releases the Wi-Fi locks, on takes them again
+void dm_lan_android_background(int bg);   // lan_android.c: the Wi-Fi lock is released in the background, taken again in front
 void dm_haptics_android_start(ANativeActivity *act, int on); void dm_haptics_android_tap(void); void dm_haptics_android_device(int id); void dm_haptics_android_set(int on);
 void dm_haptics_suspend(unsigned reason, int suspended);
 __attribute__((weak)) void dm_overlay_redraw(void) {}   // the backend presents the last frame again (the pause menu changed while the game is held)
 
-// ---- holding the game: in the background and while the pause menu is open. Its clock reads wait (reason 1) and its audio goes to the silent sink ----
+// ---- holding the game: in the background, while the pause menu is open, during text entry and while saves are copied or picked. Its clock reads wait (reason 1) and its
+// audio goes to the silent sink. With Local Play on, the pause menu does not hold it, so local play with others goes on while one player has the menu open (a held game
+// sends nothing to the other players, and they drop it); to hold it then too, drop the lan_play() test from hold_sync's want ----
 enum { MENU_CLOSED, MENU_LEGACY, MENU_DRAWER };
 static _Atomic int g_running, g_bg, g_menu;
 __attribute__((weak)) int vk_lsfg_available(void) { return 0; }   // the null renderer has no LSFG
@@ -328,13 +397,20 @@ void dm_fps_window_mode(int hz) {
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); LOG("[perf] window mode request failed"); }
     if (attached) (*vm)->DetachCurrentThread(vm);
 }
-int dm_game_held(void) { return atomic_load(&g_bg) || atomic_load(&g_menu); }
+static _Atomic int g_save_hold;   // 1: Export save copying, 2: the save picker open (a save is not copied while the game writes it)
 static pthread_mutex_t g_hold_mu = PTHREAD_MUTEX_INITIALIZER; static int g_held;
 static _Atomic int g_ime_on;
 static _Atomic int g_tx_on;   // text entry open (front_text_input): the game is held as by the menu
+// 1 while the pause menu's User Name entry is open: that entry does not hold the game. A held game sends nothing to the other players, and Pokemon Sword ended the
+// local play (application error, the room left) after the 14 s the name took to type
+static _Atomic int g_tx_free;
+static int lan_play(void) { return dm_lan_on() && !dm_lan_held(); }   // Local Play is on in the pause menu
+int dm_game_held(void) {
+    return atomic_load(&g_bg) || atomic_load(&g_save_hold) || (atomic_load(&g_menu) && !lan_play()) || ((atomic_load(&g_tx_on) || atomic_load(&g_ime_on)) && !atomic_load(&g_tx_free));
+}
 static void hold_sync(void) {
     pthread_mutex_lock(&g_hold_mu);
-    int want = atomic_load(&g_bg) || atomic_load(&g_menu) || atomic_load(&g_tx_on) || atomic_load(&g_ime_on);
+    int want = dm_game_held();
     if (want != g_held) { g_held = want; if (want) { dm_movie_hold(1); dm_audio_suspend(1); guest_clock_freeze_for(1, 1); } else { guest_clock_freeze_for(1, 0); dm_audio_suspend(0); dm_movie_hold(0); } }
     pthread_mutex_unlock(&g_hold_mu);
 }
@@ -363,7 +439,7 @@ static void go_foreground(void) {
 }
 void dm_perf_gpu_release(void);   // perf_android.c: the GPU's clock control back to its governor (DM_GPU_TURBO)
 // The clock control goes back after go_background: its dm_gfx_suspend waits for the presents in progress, and one of them could otherwise set the GPU's power control again
-static void on_pause(ANativeActivity *a) { (void)a; go_background(); dm_perf_gpu_release(); }
+static void on_pause(ANativeActivity *a) { (void)a; go_background(); dm_perf_gpu_release(); dm_lan_android_background(1); }
 // Back in front, the game is out of focus until the window has the input focus again (Android sends it after onResume): without this it stayed OutOfFocus for good,
 // and Blasphemous 2's Unity, which asks for focus notifications, kept its title paused and ignored every press after a trip to another app. A window losing focus while in
 // front (a system dialog, the notification shade) is OutOfFocus as on the Switch's HOME overlay
@@ -443,6 +519,7 @@ static void on_resume(ANativeActivity *a) {
     immersive(a);
     activity_game_mode(a);
     go_foreground();
+    dm_lan_android_background(0);
 }
 static void on_destroy(ANativeActivity *a) { (void)a; dm_perf_gpu_release(); _exit(0); }   // one game per process
 
@@ -889,11 +966,18 @@ int dm_menu_state(void) {
     if (atomic_load(&g_sp_on)) return OVS_ST | (atomic_load(&g_sp_hi) + 1) << 4 | (atomic_load(&g_sp_ver) & 255) << 20;
     if (mode == MENU_DRAWER) return -1;   // the Android dialog draws the main drawer
     int modes = dm_framegen_modes(), tab = atomic_load(&g_menu_tab);
-    return (tab == OV_TAB_GAME && dm_fps_review_mask() ? 0 : atomic_load(&g_set_overlay)) | atomic_load(&g_set_rumble) << 1 | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 | (atomic_load(&g_menu_hi) + 1) << 4 |
-           (tab & 1) << 8 | (tab >> 1) << 15 | (tab == 1 ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 : atomic_load(&g_set_opacity) - OV_OPACITY_MIN) << 9 | atomic_load(&g_sv_st) << 20 | ((tab == 0 ? atomic_load(&g_set_zone) : tab == 1 ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
-           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT | (tab == OV_TAB_GAME ? !!(modes & (1 << FG_MLFI_FG2)) : pad_labels()) << OVM_NPU_AVAILABLE_BIT |
-           (tab == OV_TAB_GAME && (modes & (1 << FG_LSFG))) << OVM_LSFG_AVAILABLE_BIT | dm_framegen_backend() << OVM_FG_MODE_SHIFT |
-           ov_fps_choice_bits(dm_framegen_target(), tab);
+    if (tab == OVM_TAB_LAN && !dm_lan_on()) atomic_store(&g_menu_tab, tab = 0);
+    if (tab == OVM_TAB_LAN) lan_refresh();
+    int slider = tab == OVM_TAB_LAN ? atomic_load(&g_lan_ver) & 63 :
+                 tab == OV_TAB_GAME ? atomic_load(&g_set_sr) | (atomic_load(&g_set_sharp) / 25) << 1 :
+                 atomic_load(&g_set_opacity) - OV_OPACITY_MIN;
+    int backend = tab == OV_TAB_GAME ? dm_framegen_backend() << OVM_FG_MODE_SHIFT : atomic_load(&g_set_rumble) << OVM_RUMBLE_BIT;
+    return (tab == OV_TAB_GAME && dm_fps_review_mask() ? 0 : atomic_load(&g_set_overlay)) | (dm_opmode() != 0) << 2 | atomic_load(&g_set_fps) << 3 |
+           ov_menu_selection(tab, atomic_load(&g_menu_hi)) | slider << 9 | atomic_load(&g_sv_st) << 20 |
+           ((tab == OV_TAB_GAMEPAD ? atomic_load(&g_set_zone) : tab == OV_TAB_GAME ? atomic_load(&g_sv_n) : atomic_load(&g_fps_ver)) & 1) << 23 |
+           atomic_load(&g_menu_checkpoint_focus) << OVM_CHECKPOINT_FOCUS_BIT | dm_checkpoint_state() << OVM_CHECKPOINT_SHIFT |
+           (tab == OV_TAB_GAME ? !!(modes & (1 << FG_MLFI_FG2)) : pad_labels()) << OVM_NPU_AVAILABLE_BIT |
+           (tab == OV_TAB_GAME && (modes & (1 << FG_LSFG))) << OVM_LSFG_AVAILABLE_BIT | backend | ov_fps_choice_bits(dm_framegen_target(), tab);
 }
 int dm_touch_passthrough(void) { return atomic_load(&g_set_touch) != 0; }   // gfx_vk_present.c: the Touch input row reads it; hle_touch.c takes the docked mapping from DM_TOUCH_DOCKED alone
 int dm_ui_zh(void) {
@@ -919,7 +1003,7 @@ int dm_overlay_fps(void) {
     int mode = atomic_load(&g_menu);
     if (mode == MENU_CLOSED) return atomic_load(&g_set_fps);
     int tab = mode == MENU_DRAWER ? atomic_load(&g_drawer_tab) : atomic_load(&g_menu_tab);
-    return tab >= OV_TAB_COUNTER && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on);
+    return (tab == OV_TAB_COUNTER || tab == OV_TAB_STYLE) && !atomic_load(&g_edit) && !atomic_load(&g_sp_on) && !atomic_load(&g_tx_on);
 }
 int dm_overlay_sr(void) { return atomic_load(&g_set_sr); }   // gfx_vk_present.c: the present pass upscales with SGSR 1.0 when the picture grows
 int dm_overlay_sharp(void) { return atomic_load(&g_set_sharp); }   // its Sharpness, percent
@@ -938,7 +1022,7 @@ static int menu_open_as(int hi, int mode) {
     g_menu_reveal_ptr = -1;
     dm_haptics_suspend(4, 1);   // (bits 1 and 2 are the iOS front end's reasons)
     hold_sync(); dm_overlay_redraw();
-    LOG("[menu] opened: the game is paused");
+    LOG("[menu] opened: %s", lan_play() ? "the game goes on behind it (Local Play is on)" : "the game is paused");
     return 1;
 }
 static void menu_open(int hi) {
@@ -968,7 +1052,7 @@ static void menu_opacity(int v) {   // the slider: a new value is drawn at once 
     if (atomic_exchange(&g_set_opacity, v) != v) { dm_haptics_android_tap(); dm_overlay_redraw(); }
 }
 static void menu_mode(int v) {
-    if (v < 0 || v > 1 || v == dm_opmode()) return;
+    if (opmode_locked() || v < 0 || v > 1 || v == dm_opmode()) return;
     dm_set_opmode(v);
     settings_save();
     dm_haptics_android_tap();
@@ -978,7 +1062,7 @@ static void menu_display(int v) {   // Display: the next present places the pict
     v = v < 0 ? 0 : v >= OV_DISPLAY_N ? OV_DISPLAY_N - 1 : v;
     if (atomic_exchange(&g_set_display, v) != v) { atomic_fetch_add(&g_fps_ver, 1); settings_save(); dm_haptics_android_tap(); dm_overlay_redraw(); }   // (the change count draws the panel again)
 }
-static void menu_tab(int t) { t = (t % OVM_TABS + OVM_TABS) % OVM_TABS; if (atomic_exchange(&g_menu_tab, t) != t) { atomic_store(&g_menu_scroll, 0); dm_haptics_android_tap(); } dm_overlay_redraw(); }
+static void menu_tab(int t) { int n = ov_menu_tabs(); t = (t % n + n) % n; if (atomic_exchange(&g_menu_tab, t) != t) { atomic_store(&g_menu_scroll, 0); dm_haptics_android_tap(); } dm_overlay_redraw(); }
 static void menu_set_backend(int mode) {
     if (mode < FG_OFF || mode >= FG_MODE_COUNT || !(dm_framegen_modes() & (1 << mode))) return;
     int old = atomic_load(&g_set_framegen);
@@ -1049,6 +1133,23 @@ static void menu_exit(void) {
     if (attached) (*g_act->vm)->DetachCurrentThread(g_act->vm);
     if (!failed) { atomic_store(&g_quit, 1); LOG("[menu] exit game: the activity finishes"); }   // g_quit and the success line only when finish() went through, or the log contradicts the [RED] one
 }
+// The User Name row: the text entry on its own thread (front_text_input waits for the player; the game is not held while it shows). The name goes to
+// hle_ldn.c at once, which sends it to the room in one packet, and to settings.txt for the next runs
+static void *lan_name_entry(void *a) {
+    (void)a; char cur[33], buf[33];
+    pthread_mutex_lock(&g_lan_mu); snprintf(cur, sizeof cur, "%s", lan_name_shown()); pthread_mutex_unlock(&g_lan_mu);
+    atomic_store(&g_tx_free, 1);   // the game goes on while the name is typed (hold_sync)
+    int r = front_text_input(TR("User Name", "用户名"), TR("The name other players see", "其他玩家看到的名字"), "", cur, 10, buf, sizeof buf);
+    atomic_store(&g_tx_free, 0);
+    if (r <= 0) return NULL;
+    char *b = buf; while (*b == ' ') b++;
+    size_t n = strlen(b); while (n && b[n - 1] == ' ') b[--n] = 0;
+    if (!n) return NULL;
+    dm_lan_name_cut(b);   // (the entry takes 10 characters: this keeps a name from the overlay keyboard to the same limit)
+    pthread_mutex_lock(&g_lan_mu); snprintf(g_lan_name, sizeof g_lan_name, "%s", b); pthread_mutex_unlock(&g_lan_mu);
+    dm_lan_set_name(b); settings_save(); lan_refresh(); dm_overlay_redraw();
+    return NULL;
+}
 static void menu_do(int item) {
     if (dm_checkpoint_state() == DM_CHECKPOINT_SAVING) return;
     if (item != OVM_EXIT) atomic_store(&g_menu_exit_armed, 0);   // any other row's press takes an armed Exit game back to plain
@@ -1081,6 +1182,14 @@ static void menu_do(int item) {
         if (atomic_exchange(&g_menu_exit_armed, 1)) menu_exit();
         dm_haptics_android_tap(); dm_overlay_redraw(); return;
     }
+    else if (item == OVM_LAN_ON) {   // saved (settings.txt lan=): the next run starts with Local Play as the player left it. On, the game finds a room or creates one (a game that hosts when none is found)
+        int on = dm_lan_held(); if (on) dm_lan_android_start(g_act);
+        dm_lan_hold(!on); dm_lan_android_hold(!on);   // (off ends the network in progress and releases the Wi-Fi locks)
+        atomic_store(&g_set_lan, on); settings_save(); lan_refresh(); hold_sync();   // (the open menu holds the game only with Local Play off)
+    } else if (item == OVM_LAN_PS) {   // saved (settings.txt lan_ps=); takes effect at once, also during a game
+        int on = !atomic_load(&g_set_lan_ps); atomic_store(&g_set_lan_ps, on); dm_lan_android_power_save(on); settings_save(); lan_refresh();
+    } else if (item == OVM_LAN_NAME) { pthread_t t; if (!pthread_create(&t, NULL, lan_name_entry, NULL)) pthread_detach(t); }
+    else if (item > OVM_LAN_ON && item <= OVM_LAN_P7) return;   // (rows that only show)
     if (item >= 0 && item < OVM_N) dm_haptics_android_tap();
     if (item == OVM_RESUME) menu_close(); else dm_overlay_redraw();
 }
@@ -1091,7 +1200,10 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
     int act = AMotionEvent_getAction(e) & AMOTION_EVENT_ACTION_MASK, ai = AMotionEvent_getAction(e) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
     int i = act == AMOTION_EVENT_ACTION_DOWN || act == AMOTION_EVENT_ACTION_UP ? 0 : ai, id = AMotionEvent_getPointerId(e, (size_t)i) & 31;
     float x = AMotionEvent_getX(e, (size_t)i), y = AMotionEvent_getY(e, (size_t)i), p[4], vr[4]; ov_menu_rect(W, H, p); ov_menu_view_rowrect(p, 0, vr);
-    int tab = atomic_load(&g_menu_tab); float offset = ov_menu_scroll_rows(atomic_load(&g_menu_scroll));
+    int tab = atomic_load(&g_menu_tab), scroll = atomic_load(&g_menu_scroll);
+    // Players can leave while the menu is open. Match the renderer's current scroll limit.
+    if (tab == OVM_TAB_LAN) scroll = ov_menu_scroll_drag(tab, scroll, 0);
+    float offset = ov_menu_scroll_rows(scroll);
     int c = ctl_at(x, y, W, H), row = c >= 0 && OV_CTLS[c].kind == OV_MENU ? -3 : ov_menu_scroll_row_at(x, y, W, H, tab, offset);
     float slot = ov_menu_scroll_slot(tab, offset, row);
     int item = row >= 0 ? ov_menu_item(tab, row) : -1;
@@ -1101,7 +1213,7 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
         if (g_menu_ptr >= 0) return;
         if (item != OVM_EXIT) atomic_store(&g_menu_exit_armed, 0);
         g_menu_ptr = id; g_menu_row = row;
-        g_menu_down_y = y; g_menu_down_scroll = atomic_load(&g_menu_scroll); g_menu_scrolled = 0;
+        g_menu_down_y = y; g_menu_down_scroll = scroll; g_menu_scrolled = 0;
         g_menu_can_scroll = row > 0 && row < OVM_ROWS - 1 && item != OVM_OPACITY && item != OVM_SHARP && ov_menu_scroll_limit(tab) > 0;
         g_menu_choice = ov_menu_fg_choice(item) ? ov_menu_fg_choice_at(x, y, p, slot, item) : -1;
         if (row == OVM_ROWS - 1) g_menu_choice = item;
@@ -1138,6 +1250,11 @@ static void menu_touch(AInputEvent *e, float W, float H) {   // a press on a row
                 if (item == OVM_FRAMEGEN) menu_set_backend(choice);
                 else menu_set_fg_choice(choice);
             }
+            dm_overlay_redraw();
+        }
+        else if (row == down && item >= OVM_LAN_P1 && item <= OVM_LAN_P7 && dm_menu_lan_available() >> 2 & 1) {   // the host's Kick button on a player's row
+            float r[4], k[4]; ov_menu_view_rowrect(p, slot, r); ov_menu_kick_rect(r, k);
+            if (x >= k[0] && x <= k[0] + k[2] && y >= k[1] && y <= k[1] + k[3] && dm_lan_kick(item - OVM_LAN_P0)) { dm_haptics_android_tap(); lan_refresh(); }
             dm_overlay_redraw();
         }
         else if (row == down && item >= 0 && item != OVM_TAB && (row != OVM_ROWS - 1 || item == g_menu_choice)) menu_do(item);
@@ -1195,12 +1312,12 @@ int dm_save_note(char *out, int cap) { pthread_mutex_lock(&g_sp_mu); snprintf(ou
 static void *export_run(void *a) {
     (void)a; char name[64], err[600]; int r = dm_saves_export("", name, sizeof name, err, sizeof err);
     pthread_mutex_lock(&g_sp_mu); snprintf(g_sv_note, sizeof g_sv_note, "%s", r ? err : name); pthread_mutex_unlock(&g_sp_mu);
-    atomic_store(&g_sv_st, !r ? OVX_DONE : r == -ENOENT ? OVX_NOSAVE : OVX_FAILED); atomic_fetch_add(&g_sv_n, 1); dm_overlay_redraw();
+    atomic_store(&g_sv_st, !r ? OVX_DONE : r == -ENOENT ? OVX_NOSAVE : OVX_FAILED); atomic_fetch_add(&g_sv_n, 1); atomic_fetch_and(&g_save_hold, ~1); hold_sync(); dm_overlay_redraw();
     return NULL;
 }
 static void save_export(void) {
-    pthread_t t; atomic_store(&g_sv_st, OVX_BUSY); dm_overlay_redraw();
-    if (pthread_create(&t, NULL, export_run, NULL)) { atomic_store(&g_sv_st, OVX_FAILED); LOG("[RED] [saves] cannot start the export"); } else pthread_detach(t);
+    pthread_t t; atomic_store(&g_sv_st, OVX_BUSY); atomic_fetch_or(&g_save_hold, 1); hold_sync(); dm_overlay_redraw();
+    if (pthread_create(&t, NULL, export_run, NULL)) { atomic_store(&g_sv_st, OVX_FAILED); atomic_fetch_and(&g_save_hold, ~1); hold_sync(); LOG("[RED] [saves] cannot start the export"); } else pthread_detach(t);
 }
 static void sp_changed(void) { atomic_fetch_add(&g_sp_ver, 1); dm_overlay_redraw(); }
 static int sp_on_page(void) { int k = g_sp.n - g_sp.page * SP_PER; return k < 0 ? 0 : k > SP_PER ? SP_PER : k; }   // the caller holds g_sp_mu
@@ -1213,7 +1330,7 @@ static void sp_open(void) {
     pthread_mutex_lock(&g_sp_mu);
     int n = g_sp.n = dm_saves_list(g_sp.e, SP_MAX); g_sp.page = g_sp.confirm = g_sp.closing = 0; g_sp.ptr = -1;
     pthread_mutex_unlock(&g_sp_mu);
-    atomic_store(&g_sp_hi, n ? 1 : OVM_VIEW_ROWS - 1); atomic_store(&g_sp_on, 1); sp_changed();
+    atomic_store(&g_sp_hi, n ? 1 : OVM_VIEW_ROWS - 1); atomic_store(&g_sp_on, 1); atomic_fetch_or(&g_save_hold, 2); hold_sync(); sp_changed();
     LOG("[saves] picker opened: %d saves in %s", n, dm_saves_dir());
 }
 static void sp_back(void) {   // the confirmation → the list → the menu (nothing once the import is under way)
@@ -1221,7 +1338,7 @@ static void sp_back(void) {   // the confirmation → the list → the menu (not
     if (closing) return;
     dm_haptics_android_tap();
     if (confirm) { atomic_store(&g_sp_hi, 1); sp_changed(); return; }
-    atomic_store(&g_sp_on, 0); atomic_store(&g_menu_hi, -1); dm_overlay_redraw();
+    atomic_store(&g_sp_on, 0); atomic_fetch_and(&g_save_hold, ~2); hold_sync(); atomic_store(&g_menu_hi, -1); dm_overlay_redraw();
 }
 static void *sp_end(void *a) {   // the panel's note shows for a moment, then the app ends; the next start imports the save (saves_android.c dm_saves_start)
     (void)a; sleep(3); LOG("[saves] the app ends for the import"); _exit(0);
@@ -2151,7 +2268,10 @@ static void start_game(ANativeActivity *act) {
     // ColorOS can choose the window's refresh rate before the first Vulkan present.
     int hz = dm_framegen_target();
     if (hz > 0) dm_fps_window_mode(dm_fps_review_mask() && dm_framegen_enabled() ? dm_fg_refresh_hz(hz) : hz);
-    dm_haptics_android_start(act, atomic_load(&g_set_rumble)); dm_lan_android_start(act);
+    dm_haptics_android_start(act, atomic_load(&g_set_rumble));
+    if (g_lan_name[0]) dm_lan_set_name(g_lan_name);   // the User Name the player typed in an earlier run: the name other players see
+    dm_lan_android_power_save(atomic_load(&g_set_lan_ps));   // (before the Wi-Fi lock is first taken)
+    if (atomic_load(&g_set_lan) && dm_lan_on()) { dm_lan_android_start(act); dm_lan_hold(0); }   // a DM_LAN=1 game: Local Play on from the start, as on main, unless the player turned it off in an earlier run (lan=0) (the Wi-Fi lock, and no hold)
     pthread_t t;
     { pthread_t w; if (!pthread_create(&w, NULL, pad_watch, act->vm)) pthread_detach(w); }
     { pthread_t w; if (!pthread_create(&w, NULL, temp_watch, act->vm)) pthread_detach(w); }
@@ -2233,6 +2353,22 @@ __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActi
     snprintf(p, sizeof p, "%s/shaders.dmsv", g_root); setenv("DM_VK_SHADERS", p, 0);
     snprintf(p, sizeof p, "%s/env.txt", g_root); env_file(p);
     select_game_language(env);
+    // DM_UID=auto (a profile's env row): this install's own user, a random Uid low word made once and kept in internal storage (uid.txt), so two phones in
+    // local play are two users (hle_account.c reads DM_UID as hex)
+    { const char *e = getenv("DM_UID");
+      if (e && !strcmp(e, "auto")) {
+          char path[720], hex[24] = ""; snprintf(path, sizeof path, "%s/uid.txt", act->internalDataPath);
+          FILE *f = fopen(path, "r"); if (f) { if (!fgets(hex, sizeof hex, f)) hex[0] = 0; fclose(f); }
+          hex[strcspn(hex, "\r\n")] = 0; char *end = hex; unsigned long long v = hex[0] ? strtoull(hex, &end, 16) : 0;
+          if (!v || *end) {
+              v = 0; if ((f = fopen("/dev/urandom", "rb"))) { if (fread(&v, sizeof v, 1, f) != 1) v = 0; fclose(f); }
+              if (!v) v = (unsigned long long)time(NULL) * 2654435761ull ^ (unsigned long long)getpid();
+              v |= 1; snprintf(hex, sizeof hex, "%016llx", v);
+              if ((f = fopen(path, "w"))) { fprintf(f, "%s\n", hex); fclose(f); }
+              LOG("[account] DM_UID=auto: made this install's user %s (%s)", hex, path);
+          }
+          setenv("DM_UID", hex, 1);
+      } }
     { const char *e = getenv("DM_MENU_BUTTON"); if (e && *e && !atoi(e)) { atomic_store(&g_menu_btn, 0); LOG("[overlay] DM_MENU_BUTTON=0: no menu button (Back opens the menu)"); } }
 #ifdef DM_RELEASE
     unsetenv("DM_CTL");   // a release build takes no remote key presses (the control file is a development tool)

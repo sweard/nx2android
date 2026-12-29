@@ -1,12 +1,14 @@
 // Sections implemented by the filesystem, audio and graphics subsystems.
 // Called while the corresponding guest workers are quiescent.
 #pragma once
+#include <stddef.h>
 #include "checkpoint_wait_cpu.h"
 
 int dm_checkpoint_files(int fd, int restore);
 int dm_checkpoint_mounts(int fd, const char *scene, int restore);
 int dm_checkpoint_audio_begin(void);
 void dm_checkpoint_audio_end(void);
+int dm_checkpoint_audio_range(uint64_t address, size_t bytes);
 int dm_checkpoint_audio_outputs(int fd, int restore);
 int dm_checkpoint_renderer(int fd, int restore, dm_checkpoint_wait_cpu *worker);
 int dm_checkpoint_attach_audio(dm_checkpoint_wait_cpu *worker);

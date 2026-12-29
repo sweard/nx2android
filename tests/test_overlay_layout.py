@@ -25,7 +25,7 @@ static int reviewed, backend;
 #define dm_fps_review_mask() reviewed
 #include "overlay_layout.h"
 int dm_framegen_backend(void) { return backend; }
-static int custom_faces, custom_a, custom_x, hidden_ctl = -1, audio_available, menu_btn_available = 1, ui_zh;
+static int custom_faces, custom_a, custom_x, hidden_ctl = -1, audio_available, menu_btn_available = 1, mode_available = 1, ui_zh;
 int dm_ui_zh(void) { return ui_zh; }
 static int driver_menu;
 int dm_menu_driver_available(void) { return driver_menu; }
@@ -34,7 +34,11 @@ int dm_menu_external_size_available(void) { return extra_available; }
 int dm_menu_audio_available(void) { return audio_available; }
 static int import_available;
 int dm_menu_lossless_import_available(void) { return import_available; }
+int dm_menu_mode_available(void) { return mode_available; }
 int dm_menu_btn_available(void) { return menu_btn_available; }
+static int lan;
+int dm_menu_lan_available(void) { return lan; }
+int dm_menu_lan_text(int i, char *o, int c) { (void)i; if (c > 0) o[0] = 0; return 0; }
 float dm_overlay_scale(void) { return 1; }
 int dm_external_active(void) { return 0; }
 int dm_overlay_dpi(void) { return 0; }
@@ -104,12 +108,36 @@ int main(void) {
     assert(ov_drag_pos(1100, 600, 1013, 50) == 506.5f);
     assert(ov_drag_pos(1100, 505, 1013, 50) == 508);
 
+    // A full LAN roster fills the last body row. Its footer needs a fifth highlight bit.
+    assert(ov_menu_tabs() == 4);
+    lan = 1 | (255 << 4);
+    assert(ov_menu_tabs() == 5 && ov_menu_body_count(OVM_TAB_LAN) == 14);
+    assert(ov_menu_item(OVM_TAB_LAN, 14) == OVM_LAN_P7);
+    float lp[4], tabs[4]; ov_menu_rect(1280,720,lp); ov_menu_view_rowrect(lp,0,tabs);
+    assert(ov_menu_tab_at(tabs[0] + tabs[2] * .9f, lp) == OVM_TAB_LAN);
+    assert(ov_menu_scroll_limit(OVM_TAB_LAN) == 9);
+    for (int tab = 0; tab < ov_menu_tabs(); ++tab)
+        for (int row = -1; row < OVM_ROWS; ++row) {
+            int flags = (tab == OV_TAB_GAME ? FG_MLFI_FG2 << OVM_FG_MODE_SHIFT : 1 << OVM_RUMBLE_BIT);
+            int st = ov_menu_selection(tab, row) | flags | (5 << OVM_CHECKPOINT_SHIFT) | (63 << 9);
+            assert(st >= 0 && !(st & (OVT_ST | OVE_ST | OVS_ST)));
+            assert(ov_menu_state_hi(st) == row && ov_menu_state_tab(st) == tab);
+            assert((st >> OVM_CHECKPOINT_SHIFT & 7) == 5);
+        }
+    lan = 0;
     assert(ov_menu_item(0, OVM_ROWS - 1) == OVM_RESUME);
     assert(ov_menu_item(1, 1) == OVM_FPS && ov_menu_item(1, 2) == OVM_SR && ov_menu_item(1, 3) == OVM_SHARP && ov_menu_item(1, 4) == OVM_DISPLAY && ov_menu_item(1, 7) == OVM_IMPORT && ov_menu_item(1, 12) == -1);
+    assert(ov_menu_item(1, OVM_ROWS - 2) == -1);
     assert(ov_menu_item(0, 1) == OVM_OVERLAY && ov_menu_item(0, 2) == OVM_TOUCH && ov_menu_item(0, 3) == OVM_MENU_BTN && ov_menu_item(0, 4) == OVM_OPACITY && ov_menu_item(0, 5) == OVM_EDIT && ov_menu_item(0, 6) == OVM_ZONE && ov_menu_item(0, 7) == OVM_RUMBLE);
     menu_btn_available = 0;
     assert(ov_menu_item(0, 3) == -1);
     menu_btn_available = 1;
+    // a profile that pins the operation mode (DM_OPMODE_LOCK): the Game tab has no Mode row
+    assert(ov_menu_item(1, 5) == OVM_MODE);
+    mode_available = 0;
+    assert(ov_menu_item(1, 5) == -1 && ov_menu_body_count(1) == 8);
+    assert(ov_menu_body_row(1, 4) == 6 && ov_menu_body_row(1, 7) == 9);
+    mode_available = 1;
     audio_available = 0;
     assert(ov_menu_item(0, 8) == OVM_PAD && ov_menu_item(0, 9) == -1);
     for (int row = 10; row < OVM_ROWS - 1; ++row) assert(ov_menu_item(0, row) < 0);

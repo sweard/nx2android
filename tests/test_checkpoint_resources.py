@@ -21,6 +21,69 @@ class CheckpointResources(unittest.TestCase):
                             '-o', str(exe)], input=source, text=True, check=True)
             subprocess.run([exe], check=True)
 
+    def test_renderer_event_layouts_survive_cold_restore(self):
+        audren = csrc.read('nxnative/dm/host/hle_audren.c')
+        renderer = (ANDROID / 'checkpoint/audio_renderer.inc').read_text()
+        self.run_c(r'''
+#include "checkpoint_io.h"
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#define LOG(...) ((void)0)
+enum { CQ = 4, FRAME_MAX = 8, RS_T = 6 };
+typedef struct { struct { uint64_t pc, x[31]; } cpu; uint32_t handle; } dm_checkpoint_wait_cpu;
+static dm_checkpoint_wait_cpu audio_entry;
+static int g_ev_layout, g_cq_n[CQ], rs_buf[2 * (RS_T - 1)];
+static uint32_t rs_pos;
+static _Atomic uint32_t g_open, g_cq_head, g_cq_tail;
+static int16_t g_cq[CQ][FRAME_MAX * 2];
+static void *g_handle[2], *g_render_tt;
+static uint64_t guest[128];
+static int dm_checkpoint_memory_committed(uint64_t a, size_t n) {
+    return n <= sizeof guest && a - (uintptr_t)guest <= sizeof guest - n;
+}
+#define dm_checkpoint_audio_range dm_checkpoint_memory_committed
+#define dm_checkpoint_wait_cpu_supported(p) 0
+#define objmap_get(p) NULL
+#define objmap_put(p, v) ((void)0)
+#define module_of(p) NULL
+static void render_main(void) {}
+''' + csrc.between(audren, 'static uint8_t g_ev_st0', 'static void ev_check(')
+            + renderer.split('#include "services.h"', 1)[1] + r'''
+int main(void) {
+    FILE *f = tmpfile(); assert(f);
+    const int fd = fileno(f);
+    uint8_t *ev = (uint8_t *)&guest[8];
+    guest[8] = guest[9] = (uintptr_t)ev;
+    ev[0x12] = 1; ev[0x13] = 1;
+    dm_checkpoint_wait_cpu worker = {0};
+    for (int layout = 0; layout <= 3; ++layout) {
+        g_open = 1; g_ev_layout = layout; g_render_tt = guest; audio_entry.handle = 42;
+        guest[0] = (uintptr_t)ev;
+        g_handle[1] = layout == 2 ? (void *)guest : ev;
+        g_ev_st0 = ev[0x28] = layout == 3 ? 2 : 1;
+        memcpy(g_ev_fix0, ev + 0x11, sizeof g_ev_fix0);
+        assert(!dm_checkpoint_renderer(fd, 0, NULL));
+        g_ev_layout = g_open = g_ev_st0 = 0; memset(g_ev_fix0, 0, sizeof g_ev_fix0);
+        g_handle[1] = NULL; audio_entry.handle = 0;
+        assert(!dm_checkpoint_renderer(fd, 1, &worker));
+        assert(g_open && g_ev_layout == layout && worker.handle == 42);
+        if (layout != 2) continue;
+        assert(ev_alive(ev));
+        ev[0x12] ^= 1;
+        assert(!ev_alive(ev) && dm_checkpoint_renderer(fd, 0, NULL) == -ENOTSUP);
+        ev[0x12] ^= 1;
+        guest[0] = 8; // stale pointer from an old process
+        assert(dm_checkpoint_renderer(fd, 1, &worker) == -ESTALE);
+        assert(dm_checkpoint_renderer(fd, 0, NULL) == -ENOTSUP);
+    }
+    fclose(f);
+    return 0;
+}
+''')
+
     def test_shader_key_checkpoint_restores_serials_and_pending_controls(self):
         nvn = (ANDROID.parent / 'gfx/nvn/hle_nvn.c').read_text()
         timeline = (ANDROID / 'checkpoint/graphics_timeline.inc').read_text()

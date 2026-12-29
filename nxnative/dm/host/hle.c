@@ -3,6 +3,7 @@
 #if defined(__ANDROID__) && defined(DM_MANUAL_CHECKPOINT)
 #include "../android/checkpoint_pause.h"
 #endif
+#include "tick_nap.h"
 #include <mach-o/getsect.h>
 #include <mach-o/ldsyms.h>
 #include <dlfcn.h>
@@ -108,6 +109,15 @@ int dm_checkpoint_spin_continuation(uintptr_t pc) {
     return 0;
 }
 #endif
+// DM_TICK_NAP=<µs>: a thread that only waits for the clock sleeps between its reads (tick_nap.h)
+static void tick_nap(uint64_t from) {
+    static int us = -1; if (us < 0) { const char *e = getenv("DM_TICK_NAP"); int v = e ? atoi(e) : 0; us = v < 0 ? 0 : v > 1000 ? 1000 : v; }
+    if (!us) return;
+    static __thread tick_run_t run;
+    if (!tick_nap_due(&run, from, now_ns())) return;
+    static _Atomic int once; if (!atomic_exchange(&once, 1)) LOG("DM_TICK_NAP: a thread waits by reading the clock; it sleeps %d µs between its reads", us);
+    struct timespec ts = {0, us * 1000L}; nanosleep(&ts, 0); run.last = now_ns();
+}
 
 uint64_t gate_dispatch(uint64_t ret_addr, uint64_t *regs) {
     for (unsigned i = gate_h(ret_addr);; i = (i + 1) & ((1u << GATE_BITS) - 1)) {
@@ -126,7 +136,7 @@ uint64_t gate_dispatch(uint64_t ret_addr, uint64_t *regs) {
 #endif
         switch (g->kind) {
             case G_CNTPCT: case G_CNTVCT: {
-                guest_clock_frame_wait(regs, g->orig);
+                guest_clock_frame_wait(regs, g->orig); tick_nap(ret_addr);
                 uint64_t t = guest_ns() * 12 / 625;    // 19.2 MHz system counter; original instruction mrs xN, cntpct_el0, arg = N
                 regs[g->arg] = t;
                 return t;

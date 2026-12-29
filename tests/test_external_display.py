@@ -1,11 +1,14 @@
 """Exercise external-display attach/detach without an Android device."""
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from host_java import needs_jdk  # noqa: E402
 SOURCE = ROOT / 'nxnative/dm/android/java/org/nx2a/ExternalDisplay.java'
 STUBS = {
     'android/content/Context.java': '''package android.content; public class Context { public static final String DISPLAY_SERVICE="display"; public Object getSystemService(String name) { return null; } }''',
@@ -62,6 +65,7 @@ class ExternalDisplayTest(unittest.TestCase):
             self.assertEqual(options.external_display, external)
             self.assertTrue(options.native_keyboard)
 
+    @needs_jdk
     def test_attach_detach_and_stale_surface(self):
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)

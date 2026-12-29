@@ -9,12 +9,32 @@ typedef struct {
     dm_checkpoint_wait_cpu entry;
 } checkpoint_renderer;
 
+// Layout 2 stores a guest slot, not the event itself. The event is already in
+// the guest snapshot. Never follow a replacement owned by the previous host.
+static const uint8_t *checkpoint_renderer_event(uint64_t slot) {
+    uintptr_t event;
+    if ((slot & 7) || !dm_checkpoint_audio_range(slot, sizeof event)) return NULL;
+    memcpy(&event, (const void *)slot, sizeof event);
+    if ((event & 7) || !dm_checkpoint_audio_range(event, 0x30)) return NULL;
+    const uint8_t *ev = (const uint8_t *)event;
+    if (ev[0x28] == 2) return ev;
+    if (ev[0x28] != 1 || !ev[0x13] || !((void *const *)ev)[0] || !((void *const *)ev)[1]) return NULL;
+    return ev;
+}
+
 int dm_checkpoint_renderer(int fd, int restore, dm_checkpoint_wait_cpu *helper) {
     checkpoint_renderer r = {.magic = "NX2AAR1"};
     if (!restore && (r.open = atomic_load(&g_open))) {
         r.handle[0] = (uintptr_t)g_handle[0]; r.handle[1] = (uintptr_t)g_handle[1];
         r.thread_type = (uintptr_t)g_render_tt; r.owned = (uintptr_t)objmap_get(g_handle[0]);
         r.event_layout = g_ev_layout; r.entry = audio_entry;
+        if (r.event_layout == 2) {
+            const uint8_t *ev = checkpoint_renderer_event(r.handle[1]);
+            if (!ev || !ev_alive(ev)) {
+                LOG("[snapshot] renderer event slot is not a live guest event");
+                return -ENOTSUP;
+            }
+        }
         r.head = atomic_load(&g_cq_head); r.tail = atomic_load(&g_cq_tail);
         memcpy(r.lengths, g_cq_n, sizeof r.lengths); memcpy(r.pcm, g_cq, sizeof r.pcm);
         r.phase = rs_pos; memcpy(r.history, rs_buf, sizeof r.history);
@@ -31,7 +51,8 @@ int dm_checkpoint_renderer(int fd, int restore, dm_checkpoint_wait_cpu *helper) 
     if (rc || !restore) return rc;
     struct stat st;
     if (fstat(fd, &st) || st.st_size != io.off || expected != sum || memcmp(r.magic, "NX2AAR1", 8) ||
-        r.open > 1 || r.event_layout > 1 || r.tail - r.head > CQ || r.phase > 2) return -EBADMSG;
+        r.open > 1 || r.event_layout > 3 || (r.event_layout && !r.handle[1]) ||
+        r.tail - r.head > CQ || r.phase > 2) return -EBADMSG;
     if (!r.open) return 0;
     if (!dm_checkpoint_memory_committed(r.thread_type, 0x200) ||
         (r.owned && !dm_checkpoint_memory_committed(r.owned, 1)) ||
@@ -39,6 +60,14 @@ int dm_checkpoint_renderer(int fd, int restore, dm_checkpoint_wait_cpu *helper) 
     for (int i = 0; i < 2; ++i)
         if (r.handle[i] && !dm_checkpoint_memory_committed(r.handle[i], 8) && !module_of((void *)r.handle[i])) return -ESTALE;
     for (int i = 0; i < CQ; ++i) if (r.lengths[i] < 0 || r.lengths[i] > FRAME_MAX) return -ERANGE;
+    // Rebuild ar_open's immutable event fields before the first ev_check.
+    // Layout 3 uses the kernel binding already restored by dm_checkpoint_events_restore.
+    if (r.event_layout == 2) {
+        const uint8_t *ev = checkpoint_renderer_event(r.handle[1]);
+        if (!ev) return -ESTALE;
+        g_ev_st0 = ev[0x28];
+        memcpy(g_ev_fix0, ev + 0x11, sizeof g_ev_fix0);
+    }
     g_handle[0] = (void *)r.handle[0]; g_handle[1] = (void *)r.handle[1]; g_render_tt = (void *)r.thread_type;
     if (r.owned) objmap_put(g_handle[0], (void *)r.owned);
     g_ev_layout = r.event_layout; audio_entry = r.entry; *helper = r.entry;
