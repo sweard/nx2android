@@ -1,0 +1,96 @@
+nxnative/dm/android/front_android.c
+  s_0acd4850429caf::t_3b10ed02be25a1 338,370-374
+nxnative/dm/android/gfx_vk_vela.h
+  s_0acd4850429caf::t_3b10ed02be25a1 15
+  s_1e0da19339e2e1::t_eedeef37b70fdc 7
+nxnative/dm/android/apk/vela_stage.py
+  s_0acd4850429caf::t_c9d0257dba8123 3,10-59,114-115,117,126-130,134-135
+  s_1e0da19339e2e1::t_dc8d341f756495 1-2,4-9,60-113,116,118-125,131-133
+tests/test_overlay_layout.py
+  s_0acd4850429caf::t_682bb62e40c7b9 181
+tests/test_vk_present_commands.py
+  s_0acd4850429caf::t_682bb62e40c7b9 145
+README.md
+  s_0acd4850429caf::t_cc911f38298c4b 13,126,134,162,208
+docs/ARCHITECTURE.md
+  s_0acd4850429caf::t_cc911f38298c4b 371,651,653-656,661
+  s_1e0da19339e2e1::t_55934e5c046ce5 657
+nxnative/dm/android/gfx_vk_vela.c
+  s_1e0da19339e2e1::t_eedeef37b70fdc 1,21,38,59-60,79-82,90-94,96,98,145-146,149-152,156-157,174-180,196,243,245,250-254,263,268-269,277-278,280,282-283,292-294
+  s_0acd4850429caf::t_895dd4528da290 76
+nxnative/dm/android/apk/vela_fg2_0350.sha256
+  s_1e0da19339e2e1::t_d9170b9c254f54 1-20
+porter/host.py
+  s_1e0da19339e2e1::t_dc8d341f756495 213,269-270,272
+tests/test_menu_scroll.py
+  s_1e0da19339e2e1::t_832f8d5f5f7b94 33,74-75
+  s_0acd4850429caf::t_682bb62e40c7b9 76
+tests/test_driver.py
+  s_1e0da19339e2e1::t_bbc055056c1d5a 194-195
+nxnative/dm/android/framegen.h
+  s_0acd4850429caf::t_3b10ed02be25a1 3-4,6,8-9,11-13,15
+nxnative/dm/android/compose/src/main/kotlin/org/nx2a/PauseDrawer.kt
+  s_0acd4850429caf::t_3b10ed02be25a1 290
+nxnative/dm/android/gfx_vk_core.c
+  s_0acd4850429caf::t_895dd4528da290 220-247,355-361,363,526-554,571-574
+porter/cli.py
+  s_1e0da19339e2e1::t_dc8d341f756495 32,112,299
+nxnative/dm/android/gfx_vk_present.c
+  s_0acd4850429caf::t_9698f42ed276df 1992-1993
+  s_0acd4850429caf::t_682bb62e40c7b9 605-608,782
+  s_0acd4850429caf::t_3b10ed02be25a1 771,774-775,783,1994,2012-2014,2017,2022,2024,2045,2049,2184,2233,2299,2370,2437
+docs/DEVELOPMENT_GUIDE.md
+  s_0acd4850429caf::t_92fc584bc883c4 677-678,680
+  s_0acd4850429caf::t_cc911f38298c4b 645,647,653,656,658,660,664-668,681
+  s_1e0da19339e2e1::t_55934e5c046ce5 662
+nxnative/dm/android/apk/apkdriver.py
+  s_0acd4850429caf::t_c9d0257dba8123 45
+  s_1e0da19339e2e1::t_dc8d341f756495 31-44,46-48,145-146,188,192,198-200
+tests/test_vk_vela.py
+  s_1e0da19339e2e1::t_b2462fcc4653bd 335-417
+  s_1e0da19339e2e1::t_55934e5c046ce5 22,25,51
+  s_0acd4850429caf::t_9698f42ed276df 196-204,206-209,211,213-238,240-244
+  s_0acd4850429caf::t_67a23767365488 7,19-21,23-24,26-42,44-50,87,121-123,130,174,177-180,183,185-195,205,210,212,239
+  s_0acd4850429caf::t_93b391ac2e9a08 140
+  s_1e0da19339e2e1::t_832f8d5f5f7b94 285-286,292,298,301-306,310-311,314,326,330-331,453,499-500,504,530,532,534,536,538,540,542,544,557-558,561,564,568,570,573-588
+nxnative/dm/android/overlay_layout.h
+  s_0acd4850429caf::t_3b10ed02be25a1 369,494,499-501
+nxnative/dm/android/apk/mkapk.py
+  s_0acd4850429caf::t_c9d0257dba8123 37,41,211
+  s_1e0da19339e2e1::t_dc8d341f756495 36,39-40,42-43
+docs/VELA_TODO.md
+  s_0acd4850429caf::t_92fc584bc883c4 1,3-5,7-22,40-41
+  s_1e0da19339e2e1::t_55934e5c046ce5 6,23-39
+tests/test_game_mode.py
+  s_0acd4850429caf::t_682bb62e40c7b9 175
+porter/pipeline.py
+  s_1e0da19339e2e1::t_dc8d341f756495 1395,1397
+tests/test_vk_present_timing.py
+  s_1e0da19339e2e1::t_bbc055056c1d5a 320-328
+  s_1e0da19339e2e1::t_832f8d5f5f7b94 186-188,199-208
+  s_0acd4850429caf::t_682bb62e40c7b9 93,99-100,112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1671b3d899eebf438e6ecf7c137874be9529c4d9",
+  "prompts": {},
+  "sessions": {
+    "s_0acd4850429caf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d45-5a46-7d50-9818-06d878cb2ddd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    },
+    "s_1e0da19339e2e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "01a29d45-5a46-7d50-9818-06d878cb2ddd",
+        "model": "unknown"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
