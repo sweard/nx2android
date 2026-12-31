@@ -31,6 +31,7 @@ class OverlayVisibility(unittest.TestCase):
         hit = csrc.between(front, 'static int ctl_at(', '// dragging the menu button:')
         menu = (csrc.between(front, 'int dm_framegen_modes(void)', 'int dm_framegen_target(void)')
                 + csrc.between(front, 'static void menu_set_backend(', 'static void menu_set_fg_choice(') + csrc.function(front, 'static void menu_set_fg_choice(')
+                + csrc.function(front, 'int dm_menu_pacing_hz(')
                 + csrc.function(front, 'static void menu_mode(') + csrc.function(front, 'static void menu_do('))
         zone = csrc.function(front, 'static int zone_stick(')
         swipe = csrc.function(front, 'static void menu_open(') + drawer[drawer.index('static void pause_open_drawer('):]
@@ -41,7 +42,12 @@ class OverlayVisibility(unittest.TestCase):
 #include <assert.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
+#ifdef _WIN32  // MinGW (the Windows release runner) has no setenv; "NAME=" removes the variable
+static int setenv(const char *k, const char *v, int o) { char s[256]; (void)o; snprintf(s, sizeof s, "%s=%s", k, v); return _putenv(s); }
+static int unsetenv(const char *k) { char s[256]; snprintf(s, sizeof s, "%s=", k); return _putenv(s); }
+#endif
 #include "front.h"
 #include "overlay_layout.h"
 #include "pad_slots.h"
@@ -111,6 +117,11 @@ static void menu_close(void) {}
 static int exits;
 static void menu_exit(void) { exits++; }   // front_android.c: the armed Exit game's second press ends the game
 static void dm_overlay_redraw(void) {}
+static int profile_fps_target;
+uint8_t *dm_fps_state;
+static int dm_engine_rate(void) { return 45; }
+static int dm_pacing_ceiling(void) { return getenv("DM_FPS_CEILING") ? atoi(getenv("DM_FPS_CEILING")) : 30; }
+static int dm_pacing_target(const char **src) { const char *e = getenv("DM_FPS_TARGET"); (void)src; return e ? atoi(e) : profile_fps_target; }   // dm_pacing.c
 int dm_menu_state(void) { return atomic_load(&g_edit) ? OVE_ST : -1; }
 ''' + menu_btn + visible + hidden + fade + hit + menu + stick_draw + r'''
 // Synthetic Android events. The production dispatch and touch handlers below consume them.
@@ -775,6 +786,15 @@ int main(int argc, char **argv) {
             menu_next_backend(1); assert(dm_framegen_backend() == FG_MLFI_FG2);
             menu_next_backend(1); assert(!dm_framegen_enabled());
             npu_available = lossless_available = 0;
+            profile_fps_target = 60; assert(dm_overlay_rate60()); profile_fps_target = 0;   // no DM_FPS_TARGET: the profile's fps_target
+            setenv("DM_FPS_TARGET", "30", 1); menu_do(OVM_RATE); assert(!dm_overlay_rate60() && !g_set_rate);   // Frame rate: only where the profile offers it
+            setenv("DM_FPS_CHOICE", "1", 1); menu_do(OVM_RATE); assert(dm_overlay_rate60() && g_set_rate == 60 && !strcmp(getenv("DM_FPS_TARGET"), "60"));
+            assert(dm_menu_pacing_hz() == 60);
+            menu_do(OVM_RATE); assert(!dm_overlay_rate60() && g_set_rate == 30 && dm_menu_pacing_hz() == 30);
+            unsetenv("DM_FPS_TARGET"); atomic_store(&g_set_rate, 0);
+            setenv("DM_FPS_CEILING", "0", 1); assert(dm_overlay_rate60() && dm_menu_pacing_hz() == 60);
+            setenv("DM_FPS_REVIEW", "1", 1); assert(!dm_menu_rate_available());
+            unsetenv("DM_FPS_REVIEW"); unsetenv("DM_FPS_CEILING"); unsetenv("DM_FPS_CHOICE");
             menu_do(OVM_DISPLAY); assert(atomic_load(&g_set_display) == OV_FILL); menu_do(OVM_DISPLAY); menu_do(OVM_DISPLAY);   // a press steps Fit, Fill, Stretch and round
             assert(atomic_load(&g_set_display) == OV_FIT);
             menu_do(OVM_MODE); assert(docked);

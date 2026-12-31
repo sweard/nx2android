@@ -90,14 +90,14 @@ static VkImage vk_lsfg_record(int cb, VkImage source, int generated, VkImageView
     return generated ? 3 : 0;
 }
 ''' + csrc.between(src, 'static int sr_turn_scale(', 'static int sr_on(') + r'''
-static void present(int generated, int bottom_up, int vela) {
+static void present(int generated, int bottom_up, int npu) {
     vkimg_t image = {640, 400, 1, 1, 1, 1, VK_FORMAT_R8G8B8A8_UNORM}, *im = &image;
     int cx = 32, cy = 40, cw = 400, ch = 200, dw = 800, dh = 400, dx = 0, dy = 0;
     if (docked) { cw=1920; ch=1080; g_sext.width=dw=2560; g_sext.height=dh=1440; }
     if (full) { image.w = cw; image.h = ch; cx = cy = 0; }
     VkOffset3D offsets[2] = {{cx, bottom_up ? cy + ch : cy, 0}, {cx+cw, bottom_up ? cy : cy+ch, 1}};
-    VkImage midpoint = vela && generated ? 3 : VK_NULL_HANDLE;
-    VkImageView midpoint_view = vela && generated ? 2 : VK_NULL_HANDLE;
+    VkImage midpoint = npu && generated ? 3 : VK_NULL_HANDLE;
+    VkImageView midpoint_view = npu && generated ? 2 : VK_NULL_HANDLE;
     int capture = generated, cb = 0, k = 0, ticket = 1; double period = 1.0/30; uint64_t early_slot = 0;
 ''' + csrc.between(src, '    VkImage source = im->img;', '    int external = dm_external_active();') + csrc.between(
             src, '    int sr = ', '    VkImageLayout lay;') + r'''
@@ -109,7 +109,7 @@ static void present(int generated, int bottom_up, int vela) {
     assert(pc.vp[0] == 1.f / pc.vp[2] && pc.vp[1] == 1.f / pc.vp[3]);
     assert(pc.uv[0] == (generated ? 0 : cx / pc.vp[2]) && pc.uv[1] == (generated ? 0 : cy / pc.vp[3]));
     assert(pc.uv[2] == (generated ? 1 : (cx+cw) / pc.vp[2]) && pc.uv[3] == (generated ? 1 : (cy+ch) / pc.vp[3]));
-    assert(pc.flip == ((!generated || vela) && bottom_up) && pc.sharp == sharpness / 100.f);
+    assert(pc.flip == ((!generated || npu) && bottom_up) && pc.sharp == sharpness / 100.f);
 }
 int main(void) {
     for (int i = 0; i < 16; ++i) present(i % 2, (i / 2) % 2, (i / 4) % 2);
@@ -147,6 +147,8 @@ int main(void) {
 #define VKLOG(...) ((void)0)
 typedef struct { int unused; } vkimg_t;
 static struct { int has_dtiming; } V;
+enum { VK_PRESENT_MODE_FIFO_KHR = 2 };
+static int g_pm = VK_PRESENT_MODE_FIFO_KHR;
 static uint64_t g_pace_anchor, g_refresh_ns, g_fg_sample_ns, g_fg_cpu_present_ns;
 static uint64_t platform_refresh = 16666667;
 static int refresh_queries, external;
@@ -183,9 +185,7 @@ static void dm_overlay_redraw(void) {}
 static void check_backends(void) {
     assert(fg_saved_mode(0) == FG_OFF && fg_saved_mode(1) == FG_LSFG);
     assert(fg_saved_mode(2) == FG_MLFI_FG2 && fg_saved_mode(3) == FG_MLFI_FG2);
-    assert(fg_saved_mode(-1) == -1 && fg_saved_mode(4) == -1 && fg_saved_mode(5) == -1);
-    assert(fg_saved_mode(6) == FG_FAST_HARDWARE && fg_persisted_mode(FG_FAST_HARDWARE) == 6);
-    assert(fg_persisted_mode(fg_saved_mode(3)) == 2 && !fg_is_npu(FG_FAST_HARDWARE));
+    assert(fg_saved_mode(-1) == -1 && fg_saved_mode(4) == -1 && fg_saved_mode(6) == -1);
     review_mask = 15; available = 1;
     npu_available = 1 << FG_MLFI_FG2;
     g_set_framegen = FG_OFF;
@@ -196,16 +196,6 @@ static void check_backends(void) {
         assert(menu_target() == native * 2 && g_set_fg_target == native * 2);
         menu_set_backend(FG_MLFI_FG2);
         assert(menu_target() == native * 2);
-        menu_set_backend(FG_FAST_HARDWARE);
-        assert(g_set_framegen == FG_MLFI_FG2);  // unavailable
-        npu_available |= 1 << FG_FAST_HARDWARE;
-        menu_set_backend(FG_FAST_HARDWARE);
-        assert(dm_framegen_backend() == FG_FAST_HARDWARE && menu_target() == native * 2);
-        npu_available = 1 << FG_MLFI_FG2;
-        assert(dm_framegen_backend() == FG_MLFI_FG2 && g_set_framegen == FG_FAST_HARDWARE);
-        npu_available = 0;
-        assert(dm_framegen_backend() == FG_OFF && menu_target() == native);
-        npu_available = 1 << FG_MLFI_FG2;
         menu_set_backend(FG_OFF);
         assert(menu_target() == native && g_set_fg_target == native);
     }
@@ -283,6 +273,8 @@ int main(void) {
     available = 0; run_frames(); assert(captures == 0 && histories == 0 && usable_rate == 0);
     available = 1;
     g_pace_anchor = 1; g_refresh_ns = 16666667; platform_refresh = 0;
+    g_pm = 1; assert(!framegen_display_clock());  // mailbox has no FIFO display clock
+    g_pm = VK_PRESENT_MODE_FIFO_KHR;
     run_frames(); assert(captures > 0 && captures == followups);  // actual driver timing
     assert(!refresh_queries);
     g_pace_anchor = 0; run_frames(); assert(captures == 0);       // unknown refresh: no guess
@@ -317,15 +309,6 @@ int main(void) {
     // A 20 FPS pan must not be forced onto the steady 30 -> 60 timeline.
     present_game_frame(NULL, NULL, 1.0/30, 22, g_fg_cadence.last_ns + 50000000, 0);
     assert(last_outcome == FG_PAIR && !g_fg_cadence.fixed);
-    npu_available |= 1 << FG_FAST_HARDWARE; g_set_framegen = fg_saved_mode(6);
-    before_switch = forgets;
-    run_frames();
-    assert(present_backend == FG_FAST_HARDWARE && forgets > before_switch);
-    assert(captures > 0 && followups == captures && usable_rate == 60 && g_fg_cadence.fixed);
-    npu_available = 1 << FG_MLFI_FG2;
-    before_switch = forgets;
-    run_frames();
-    assert(present_backend == FG_MLFI_FG2 && forgets > before_switch && captures > 0 && usable_rate == 60);
     npu_window = 0; run_frames(); assert(!captures && !usable_rate);
     npu_available = 0; npu_window = 1; g_set_framegen = FG_LSFG; available = 1;
     retry_pending = 1; run_frames(); assert(captures == 0 && real_period == 1.0/30 && usable_rate == 0);
@@ -639,7 +622,8 @@ static uint32_t fg_past_count;
 static int g_swap = 1;
 static uint32_t g_nsimg = 4, g_pace_id;
 static uint64_t g_refresh_ns, g_pace_target, g_pace_ideal, g_pace_anchor, g_pace_n, g_pace_resync, g_pace_slip;
-static int g_pace_on = 1;
+enum { VK_PRESENT_MODE_FIFO_KHR = 2 };
+static int g_pm = VK_PRESENT_MODE_FIFO_KHR, g_pace_on = 1;
 static uint64_t now = 10000000000ull;
 static double gpu_ms;
 static uint64_t mono_ns(void) { return now; }
@@ -655,7 +639,7 @@ static int fg_enabled, g_fg_lead_120;
 static struct { int fixed; } g_fg_cadence;
 static int dm_framegen_enabled(void) { return fg_enabled; }
 static int framegen_display_clock(void) { return V.has_dtiming && g_pace_anchor && g_refresh_ns; }
-''' + csrc.between(src, 'typedef struct { uint64_t ideal, target', 'static uint64_t g_refresh_ns') + csrc.function(src, 'static uint64_t pace_snap(') + csrc.function(src, 'static uint64_t pace_cadence(') + csrc.between(src, 'static uint64_t pace_fg_slot(', 'static uint64_t pace_desired(') + csrc.function(src, 'static uint64_t pace_desired(') + r'''
+''' + csrc.between(src, 'typedef struct { uint64_t ideal, target', 'static uint64_t g_refresh_ns') + csrc.function(src, 'static uint64_t pace_snap(') + csrc.function(src, 'static uint64_t pace_cadence(') + csrc.between(src, '// DM_VK_PACE_MEASURE=1', 'static uint64_t pace_desired(') + csrc.function(src, 'static uint64_t pace_desired(') + r'''
 int main(void) {
     const uint64_t refreshes[] = {16666667, 8333333};
     for (unsigned i = 0; i < sizeof refreshes / sizeof refreshes[0]; ++i) {
@@ -1037,6 +1021,55 @@ int main(void) {
 }
 '''
         with tempfile.TemporaryDirectory(prefix='nx2a_present_cadence_') as tmp:
+            c, exe = Path(tmp) / 'check.c', Path(tmp) / 'check'
+            c.write_text(harness, encoding='utf-8')
+            result = subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', str(c), '-o', str(exe)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_measured_vsync(self):
+        """DM_VK_PACE_MEASURE: the panel's vsync from actual present times, and the game's period in it"""
+        cc = shutil.which('cc') or shutil.which('clang')
+        if not cc:
+            self.skipTest('a C compiler is needed for the measured vsync check')
+        src = SOURCE.read_text(encoding='utf-8')
+        cut = (csrc.between(src, 'typedef struct { uint64_t t0, last, n, span, per; } vsync_est;', '\nstatic void vsync_est_add(') + '\n'
+               + csrc.function(src, 'static void vsync_est_add(') + csrc.function(src, 'static uint64_t vsync_period('))
+        harness = r'''
+#include <assert.h>
+#include <stdint.h>
+''' + cut + r'''
+static uint64_t t = 1000000000ull, seed = 1;
+static void feed(vsync_est *e, double vsync, int k, int n, uint64_t nominal) {   // n frames, each k vsyncs after the last, up to 20 us of jitter
+    double at = (double)t;
+    for (int i = 0; i < n; i++) { at += vsync * k; seed = seed * 6364136223846793005ull + 1442695040888963407ull; vsync_est_add(e, (uint64_t)at + (seed >> 33) % 20000, nominal); }
+    t = (uint64_t)at;
+}
+static int near_(uint64_t a, double b, double ppm) { double d = (double)a - b; return (d < 0 ? -d : d) * 1e6 <= b * ppm; }
+int main(void) {
+    const uint64_t n60 = 16666667, n120 = 8333333; const double odin3 = 16758300;
+    vsync_est e = {0};
+    feed(&e, odin3, 2, 60, n60); assert(e.per == 0);   // under 4 s: not known
+    feed(&e, odin3, 2, 100, n60); assert(near_(e.per, odin3, 20));
+    feed(&e, odin3, 2, 4000, n60); assert(near_(e.per, odin3, 25));
+    uint64_t p = e.per;
+    t += 700000000ull; feed(&e, odin3, 2, 20, n60); assert(e.per == p);   // a load: the window starts again, the period stays
+    t += 5000000; feed(&e, odin3, 1, 20, n60); assert(e.per == p);        // a gap that is no whole number of vsyncs
+    vsync_est_add(&e, t - 100000000ull, n60); assert(e.per == p);         // an older time
+    feed(&e, 8379150, 2, 10, n120); assert(e.per == 0);                   // the display went to 120 Hz
+    feed(&e, 8379150, 2, 400, n120); assert(near_(e.per, 8379150, 20));
+    // the game's period follows a panel near 60 Hz, a multiple or a half of it, and no other
+    assert(vsync_period(33333333, 0) == 33333333 && vsync_period(0, 16758300) == 0);
+    assert(near_(vsync_period(33333333, 16758300), 2 * odin3, 1) && near_(vsync_period(16666666, 16758300), odin3, 1));
+    assert(near_(vsync_period(33333333, 8379150), 2 * odin3, 1) && near_(vsync_period(33333333, 33516600), 2 * odin3, 1));
+    assert(vsync_period(33333333, 6944444) == 33333333 && vsync_period(33333333, 11111111) == 33333333 && vsync_period(33333333, 6060606) == 33333333);
+    // a panel at its nominal rate changes nothing that shows
+    assert(near_(vsync_period(33333333, 16666667), 33333333, 1));
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='nx2a_present_vsync_') as tmp:
             c, exe = Path(tmp) / 'check.c', Path(tmp) / 'check'
             c.write_text(harness, encoding='utf-8')
             result = subprocess.run([cc, '-std=gnu11', '-Wall', '-Wextra', '-Werror', str(c), '-o', str(exe)], capture_output=True, text=True)

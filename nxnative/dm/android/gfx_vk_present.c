@@ -159,6 +159,8 @@ __attribute__((weak)) int dm_menu_scroll_position(void) { return 0; }
 __attribute__((weak)) int dm_menu_audio_available(void) { return 0; }
 __attribute__((weak)) int dm_menu_btn_available(void) { return 1; }
 __attribute__((weak)) int dm_menu_mode_available(void) { return 1; }
+__attribute__((weak)) int dm_menu_rate_available(void) { return 0; }
+__attribute__((weak)) int dm_overlay_rate60(void) { return 0; }   // front_android.c: the pause menu's Frame rate, 1 = 60 fps
 __attribute__((weak)) int dm_menu_btn_autohide(void) { return 0; }
 __attribute__((weak)) float dm_menu_btn_fade(int64_t now) { (void)now; return 1.0f; }
 __attribute__((weak)) int dm_fps_opts(void) { return FPSO_DEFAULT; }   // front_android.c: the counter's options, packed (overlay_layout.h fpso_*)
@@ -199,6 +201,7 @@ void dm_perf_window(ANativeWindow *w, double fps);
 // SGSR can instead turn both sets of vertices as it draws into the swapchain. Keep g_rot available for the next frame's fallback.
 // DM_VK_PRETRANSFORM=0 (at the next swapchain) leaves the turn to the compositor; it needs dynamic rendering, else the compositor turns it as before
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
+static VkPresentModeKHR g_pm = VK_PRESENT_MODE_FIFO_KHR;   // the active swapchain's present mode
 static VkExtent2D g_next;   // the swapchain images' extent: the window's (g_sext), or the panel's orientation when pre-rotated
 static struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSetLayout dsl; VkPipelineLayout layout; VkDescriptorPool pool; VkDescriptorSet set;
                 VkSampler samp; VkPipeline pipe; VkFormat pfmt; } g_rot;
@@ -299,17 +302,58 @@ static int swap_make(void) {
     if (g_sfmt != g_want) VKRED_ONCE(95, "the surface offers no format %d for the window texture: its picture is %s", g_want, g_want == VK_FORMAT_R8G8B8A8_SRGB ? "darker" : "lighter");
     g_sext = (VkExtent2D){(uint32_t)ANativeWindow_getWidth(w), (uint32_t)ANativeWindow_getHeight(w)};   // the window as it is now; Android's compositor rotates (identity transform)
     if (!g_sext.width || !g_sext.height) g_sext = caps.currentExtent;
-    uint32_t n = caps.minImageCount < 3 ? 3 : caps.minImageCount; if (caps.maxImageCount && n > caps.maxImageCount) n = caps.maxImageCount;
+    enum { SWAP_MAX_IMAGES = 8 };
+    uint32_t def_n = caps.minImageCount < 3 ? 3 : caps.minImageCount;
+    if (caps.maxImageCount && def_n > caps.maxImageCount) def_n = caps.maxImageCount;
+    if (def_n > SWAP_MAX_IMAGES) def_n = SWAP_MAX_IMAGES;
+    uint32_t n = def_n;
+    { const char *e = getenv("DM_VK_SWAP_IMAGES"); int si_n = e && *e ? atoi(e) : 0;
+      if (si_n > 0) {
+          n = (uint32_t)si_n < caps.minImageCount ? caps.minImageCount : (uint32_t)si_n;
+          if (caps.maxImageCount && n > caps.maxImageCount) n = caps.maxImageCount;
+          if (n > SWAP_MAX_IMAGES) n = SWAP_MAX_IMAGES;
+      }
+    }
+    VkPresentModeKHR pm = VK_PRESENT_MODE_FIFO_KHR;
+    { VkPresentModeKHR pms[16]; uint32_t npm = 16; char avail[96] = "";
+      if (vkGetPhysicalDeviceSurfacePresentModesKHR(V.pd, g_surf, &npm, pms) >= 0) {
+          size_t ao = 0;
+          for (uint32_t i = 0; i < npm && ao + 16 < sizeof avail; i++)
+              ao += (size_t)snprintf(avail + ao, sizeof avail - ao, "%s%d", i ? "," : "", (int)pms[i]);
+          const char *e = getenv("DM_VK_PRESENT_MODE");
+          VkPresentModeKHR want_pm = VK_PRESENT_MODE_FIFO_KHR;
+          if (e && !strcmp(e, "mailbox")) want_pm = VK_PRESENT_MODE_MAILBOX_KHR;
+          else if (e && !strcmp(e, "fifo_relaxed")) want_pm = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+          else if (e && !strcmp(e, "immediate")) want_pm = VK_PRESENT_MODE_IMMEDIATE_KHR;
+          for (uint32_t i = 0; i < npm; i++) if (pms[i] == want_pm) { pm = want_pm; break; }
+      }
+      static int pm_said; if (!pm_said++) VKLOG("present mode %d (available: %s; minImageCount %u max %u, chosen %u)", (int)pm, avail, caps.minImageCount, caps.maxImageCount, n);
+    }
+    g_pm = pm;
     int want = 1; { const char *e = getenv("DM_VK_PRETRANSFORM"); if (e && *e) want = atoi(e) != 0; }
     VkSurfaceTransformFlagBitsKHR turn = (VkSurfaceTransformFlagBitsKHR)(caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR));
     g_pre = want && turn && (caps.supportedTransforms & turn) && V.has_dynrender && rot_setup() ? turn : VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     g_next = g_pre == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR ? g_sext : (VkExtent2D){g_sext.height, g_sext.width};
     VkSwapchainCreateInfoKHR ci = {VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, NULL, 0, g_surf, n, g_sfmt, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, g_next, 1,
         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, g_pre,
-        (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_PRESENT_MODE_FIFO_KHR, 1, VK_NULL_HANDLE};
+        (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR) ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR : VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, pm, 1, VK_NULL_HANDLE};
     VkResult r = vkCreateSwapchainKHR(V.dev, &ci, NULL, &g_swap);
     if (r) { VKLOG("[RED] swapchain creation failed: %d", r); swap_destroy(); return 0; }
-    g_nsimg = 8; vkGetSwapchainImagesKHR(V.dev, g_swap, &g_nsimg, g_simg);
+    uint32_t real_n = 0;
+    vkGetSwapchainImagesKHR(V.dev, g_swap, &real_n, NULL);
+    if (real_n > SWAP_MAX_IMAGES && n != def_n) {
+        VKLOG("swapchain returned %u images (limit %u); retrying with default count %u", real_n, (unsigned)SWAP_MAX_IMAGES, def_n);
+        vkDestroySwapchainKHR(V.dev, g_swap, NULL); g_swap = VK_NULL_HANDLE;
+        ci.minImageCount = def_n;
+        r = vkCreateSwapchainKHR(V.dev, &ci, NULL, &g_swap);
+        if (r) { VKLOG("[RED] swapchain creation failed: %d", r); swap_destroy(); return 0; }
+        real_n = 0; vkGetSwapchainImagesKHR(V.dev, g_swap, &real_n, NULL);
+    }
+    if (real_n > SWAP_MAX_IMAGES) {
+        VKLOG("[RED] swapchain returned %u images (limit %u)", real_n, (unsigned)SWAP_MAX_IMAGES);
+        swap_destroy(); return 0;
+    }
+    g_nsimg = real_n; vkGetSwapchainImagesKHR(V.dev, g_swap, &g_nsimg, g_simg);
     VkSemaphoreCreateInfo sem = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     // A present's wait may outlive the submit fence. Reacquiring the same image releases its semaphore.
     for (uint32_t i = 0; i < g_nsimg; i++) { VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, NULL, 0, g_simg[i], VK_IMAGE_VIEW_TYPE_2D, g_sfmt, {0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
@@ -539,6 +583,7 @@ static const char *ovm_label(int it) {
     case OVM_FG_IMPORT: return "Lossless.dll";
     case OVM_ZONE: return TR("Stick area", "摇杆区域");
     case OVM_DISPLAY: return TR("Display", "画面");
+    case OVM_RATE: return TR("Frame rate", "帧率");
     case OVM_TOUCH: return TR("Touch input", "触控输入");
     case OVM_ROW_FPS: return TR("FPS row", "帧率行");
     case OVM_ROW_SOC: return TR("SOC row", "SoC 行");
@@ -574,8 +619,8 @@ static const char *ovm_pad(int i) { return i ? TR("Label", "标签") : TR("Posit
 static const char *ovm_zone(int i) { return i ? TR("Half", "半屏") : TR("Circle", "圆圈"); }   // the sticks' touch area (dm_overlay_stick_zone); "Half screen" was the widest row, and the widest row sets every label's size (ov_menu_panel)
 static const char *ovm_display(int i) { return i == OV_STRETCH ? TR("Stretch", "拉伸") : i == OV_FILL ? TR("Fill", "填充") : TR("Fit", "适应"); }   // (overlay_layout.h ov_fit)
 static const char *ovm_menu_btn(int i) { return i ? TR("Auto-hide", "自动隐藏") : TR("Shown", "显示"); }   // the on-screen menu button in play (front_android.c dm_menu_btn_autohide)
-static const char *ovm_seg(int it, int i) { return it == OVM_DISPLAY ? ovm_display(i) : it == OVM_MODE ? ovm_mode(i) : it == OVM_PAD ? ovm_pad(i) : it == OVM_ZONE ? ovm_zone(i) : ovm_menu_btn(i); }   // a segmented row's names
-static int ovm_segs(int it) { return it == OVM_DISPLAY ? OV_DISPLAY_N : it == OVM_MODE || it == OVM_PAD || it == OVM_ZONE || it == OVM_MENU_BTN ? 2 : 0; }   // its segments (0: not a segmented row)
+static const char *ovm_seg(int it, int i) { return it == OVM_DISPLAY ? ovm_display(i) : it == OVM_MODE ? ovm_mode(i) : it == OVM_PAD ? ovm_pad(i) : it == OVM_ZONE ? ovm_zone(i) : it == OVM_RATE ? (i ? "60 fps" : "30 fps") : ovm_menu_btn(i); }   // a segmented row's names
+static int ovm_segs(int it) { return it == OVM_DISPLAY ? OV_DISPLAY_N : it == OVM_MODE || it == OVM_PAD || it == OVM_ZONE || it == OVM_MENU_BTN || it == OVM_RATE ? 2 : 0; }   // its segments (0: not a segmented row)
 static float ovm_seg_w(int it, int is) { float w = 0; for (int k = 0; k < ovm_segs(it); k++) w = fmaxf(w, cv_text_w(ovm_seg(it, k), is)); return w; }   // the widest one's text
 static int ov_val_n(int it) { return it == OVM_POS ? FPSO_POS_N : it == OVM_COLOUR ? FPSO_COLOUR_N : it == OVM_OUTLINE ? FPSO_OUTLINE_N : it == OVM_SIZE ? FPSO_SIZE_N : 0; }   // the choice rows' values
 static const char *ov_val_name(int it, int v) {
@@ -600,10 +645,6 @@ static const char *checkpoint_label(int state) {
 static int checkpoint_saving(int st) {
     return st >= 0 && !(st & (OVT_ST | OVE_ST | OVS_ST)) &&
            (st >> OVM_CHECKPOINT_SHIFT & 7) == DM_CHECKPOINT_SAVING;
-}
-
-static const char *ov_fast_label(float width) {
-    return cv_text_w(FG_FAST_NAME, 1) <= width - 2 ? FG_FAST_NAME : TR("Fast HW", "硬件 2×");
 }
 
 static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpoint_phase) {
@@ -750,7 +791,7 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
         } else if (btn) {   // a button
             float bw = cv_text_w(btn, is) + 2 * sh, b[4] = {x1 - bw, cy - rh * 0.30f, bw, rh * 0.60f}; cv_button(target, b, btn, 0, 0);
         } else if (ovm_segs(it)) {   // segments, the current one filled: handheld (performance) | docked (resolution); by position | by label; circle | half screen; fit | fill | stretch; shown | auto-hide
-            int n = ovm_segs(it), cur = it == OVM_DISPLAY ? dm_overlay_display() % OV_DISPLAY_N : it == OVM_MODE ? st >> 2 & 1 : it == OVM_PAD ? st >> 28 & 1 : it == OVM_ZONE ? dm_overlay_stick_zone() != 0 : dm_menu_btn_autohide() != 0;
+            int n = ovm_segs(it), cur = it == OVM_DISPLAY ? dm_overlay_display() % OV_DISPLAY_N : it == OVM_MODE ? st >> 2 & 1 : it == OVM_PAD ? st >> 28 & 1 : it == OVM_ZONE ? dm_overlay_stick_zone() != 0 : it == OVM_RATE ? dm_overlay_rate60() : dm_menu_btn_autohide() != 0;
             float hh = rh * 0.46f, segw = ovm_seg_w(it, is) + sh, x0 = x1 - n * segw;
             cv_rrect(target, x0, cy - hh / 2, x1, cy + hh / 2, hh / 2, C_OFF);
             cv_rrect(target, x0 + cur * segw, cy - hh / 2, x0 + (cur + 1) * segw, cy + hh / 2, hh / 2, C_ACCENT);
@@ -768,19 +809,17 @@ static void ov_menu_panel(const ov_canvas *cv, int st, int position, int checkpo
                     fps_labels[k] = labels[k];
                 }
             }
-            const char *backends[] = {TR("Off", "关"), "LSFG 2×", FG_MLFI_NAME, FG_FAST_NAME};
+            const char *backends[] = {TR("Off", "关"), "LSFG 2×", FG_MLFI_NAME};
             const char **seg = it == OVM_FRAMEGEN ? backends : fps_labels;
             int available = it == OVM_FRAMEGEN ? 1 | ((st >> OVM_LSFG_AVAILABLE_BIT & 1) << FG_LSFG) |
-                                                     ((st >> OVM_NPU_AVAILABLE_BIT & 1) << FG_MLFI_FG2) |
-                                                     (dm_framegen_modes() & (1 << FG_FAST_HARDWARE)) : (1 << FPS_RATE_COUNT) - 1;
+                                                     ((st >> OVM_NPU_AVAILABLE_BIT & 1) << FG_MLFI_FG2) : (1 << FPS_RATE_COUNT) - 1;
             int cur = it == OVM_FRAMEGEN ? (st >> OVM_FG_MODE_SHIFT & 3) : st >> OVM_FG_UNCAPPED_BIT & 1 ? 2 : st >> OVM_FG_90_BIT & 1;
             if (it == OVM_FG_TARGET && dm_fps_review_mask())
                 cur = (st >> OVM_FG_90_BIT & 1) | (st >> OVM_FG_UNCAPPED_BIT & 1) << 1 | (st & 1) << 2;
             for (int k = 0; k < count; k++) {
                 float box[4]; ov_menu_choice_rect(r, it, k, box);
                 float x = box[0], y = box[1], w = box[2], h = box[3];
-                if (it == OVM_FRAMEGEN && k == FG_FAST_HARDWARE) backends[k] = ov_fast_label(w);
-                if (!k || (it == OVM_FRAMEGEN && k == FG_MLFI_FG2))
+                if (!k || (it == OVM_FRAMEGEN && fg_is_npu(k)))
                     cv_rrect(target, x, y, x1, y + h, h / 2, C_OFF);
                 if (k == cur) cv_rrect(target, x, y, x + w, y + h, h / 2, C_ACCENT);
                 int ts = is;
@@ -1551,7 +1590,7 @@ static framegen_cadence g_fg_cadence;
 static int g_fg_fixed = 1, g_fg_lead_120 = 1;
 static uint64_t mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 #include "gfx_vk_fg_trace.inc"
-static int framegen_display_clock(void) { return V.has_dtiming && g_pace_anchor && g_refresh_ns; }
+static int framegen_display_clock(void) { return g_pm == VK_PRESENT_MODE_FIFO_KHR && V.has_dtiming && g_pace_anchor && g_refresh_ns; }
 static void framegen_wait_followup(double half_period) {
     uint64_t deadline = framegen_followup_deadline(g_fg_cpu_present_ns, half_period);
     g_fg_cpu_present_ns = 0;
@@ -1603,6 +1642,33 @@ static uint64_t pace_cadence(pace_cad *c, uint64_t now, uint64_t per, uint64_t r
     c->target = t;
     return t;
 }
+// DM_VK_PACE_MEASURE=1 (start-up, default off): the panel's vsync measured from the frames' actual present times, and the frames paced on it. The AYN Odin 3's
+// 60 Hz mode reports 16.667 ms and shows a vsync every 16.758 (59.67 Hz). Rune Factory 5, paced at 33.333 ms, made 300 frames in the time the panel showed
+// 298.4: the frames piled up in front of the display and one was never shown every ~6 s, a visible jump in a steady camera turn, with no long frame in the log.
+// The first window is 4 s, each next one twice as long (up to 64 s); a gap that is no whole number of vsyncs starts it again
+typedef struct { uint64_t t0, last, n, span, per; } vsync_est;   // per: the measured vsync (ns), 0 = not known
+static void vsync_est_add(vsync_est *e, uint64_t t, uint64_t nominal) {   // t: a frame's actual present time; nominal: the refresh the driver reports
+    if (!nominal || t <= e->last) return;
+    if (e->per && (e->per > nominal ? e->per - nominal : nominal - e->per) * 50 > nominal) *e = (vsync_est){0};   // another display mode
+    uint64_t r = e->per ? e->per : nominal, gap = t - e->last, k = (gap + r / 2) / r, off = gap > k * r ? gap - k * r : k * r - gap;
+    e->last = t;
+    if (!e->t0 || !k || k > 30 || off > r / 4) { e->t0 = t; e->n = 0; if (!e->span) e->span = 4000000000ull; return; }
+    e->n += k;
+    if (t - e->t0 < e->span) return;
+    uint64_t m = (t - e->t0 + e->n / 2) / e->n, d = m > e->per ? m - e->per : e->per - m;
+    if ((m > nominal ? m - nominal : nominal - m) * 50 <= nominal && d * 50000 > m) e->per = m;   // under 20 ppm it stays: each new period starts the pull-in's window again
+    e->t0 = t; e->n = 0; if (e->span < 64000000000ull) e->span *= 2;
+}
+// A period made of 1/60 s ticks, in the panel's own ticks: only for a panel within 1.5% of 60 Hz, a multiple or a half of it (not 90, 144 or 165 Hz)
+static uint64_t vsync_period(uint64_t period, uint64_t vsync) {
+    const uint64_t tick = 16666667; if (!period || !vsync) return period;
+    uint64_t a = vsync, b = tick;
+    if (vsync < tick) a = vsync * ((tick + vsync / 2) / vsync); else b = tick * ((vsync + tick / 2) / tick);
+    if ((a > b ? a - b : b - a) * 200 > b * 3) return period;
+    return (uint64_t)((double)period * (double)a / (double)b + 0.5);
+}
+static vsync_est g_vsync; static uint64_t g_vsync_ns;   // g_vsync: the present thread's; g_vsync_ns: its result, also read by the game's pacer
+uint64_t dm_present_period_panel(uint64_t period) { return vsync_period(period, __atomic_load_n(&g_vsync_ns, __ATOMIC_RELAXED)); }   // hle_nvn.c
 // Preview the same refresh the frame-generation pacer will request, without advancing it.
 static uint64_t pace_fg_slot(uint64_t now, uint64_t period, uint64_t lead, int after_midpoint, int midpoint120, uint64_t *ideal, int *resync) {
     uint64_t r = g_refresh_ns, max_lead = (g_nsimg + 1) * r;
@@ -1660,6 +1726,7 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
     }
     // DM_VK_PACE_LOG=1 (live): per 600 frames, the measured lead (each frame's earliest possible present time after its present call) and the driver's present margin,
     // and each resync with the predicted shortfall
+    static int measure = -1; if (measure < 0) { const char *e = getenv("DM_VK_PACE_MEASURE"); measure = e && atoi(e) > 0; }
     static uint64_t call_ns[64]; static uint32_t call_id[64]; static double lead_min = 1e9, lead_max, marg_min = 1e9, lead_sum; static int lead_n;
     int plog = 0; { const char *e = getenv("DM_VK_PACE_LOG"); plog = e && atoi(e); }
     VkPastPresentationTimingGOOGLE *pt = fg_past; uint32_t np = 16;
@@ -1671,9 +1738,14 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
                 if (l < lead_min) lead_min = l; if (l > lead_max) lead_max = l; if (m < marg_min) marg_min = m; lead_sum += l; lead_n++;
             }
             present_time_record(pt[i].presentID, pt[i].actualPresentTime);
+            if (measure) vsync_est_add(&g_vsync, pt[i].actualPresentTime, g_refresh_ns);
             if (pt[i].actualPresentTime > g_pace_anchor) g_pace_anchor = pt[i].actualPresentTime;
             if (pt[i].desiredPresentTime && pt[i].actualPresentTime > pt[i].desiredPresentTime + g_refresh_ns) g_pace_slip++;   // went out a vsync or more after its own
         }
+    }
+    if (measure && g_vsync.per != g_vsync_ns) {
+        __atomic_store_n(&g_vsync_ns, g_vsync.per, __ATOMIC_RELAXED);
+        VKLOG("[perf] display timing: measured vsync %.4f ms (the driver reports %.4f)", g_vsync.per / 1e6, g_refresh_ns / 1e6);
     }
     g_pace_n++;
     if (plog && g_pace_n % 600 == 0 && lead_n) {
@@ -1684,8 +1756,8 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
     call_ns[g_pace_id % 64] = mono_ns(); call_id[g_pace_id % 64] = g_pace_id;   // this frame's present ID (the caller takes it first)
     if (g_pace_n % 600 == 0) VKLOG("[perf] display timing: %llu frames, %llu resyncs, %llu shown a vsync or more after their time, %llu pulled a vsync earlier, %llu left out (cumulative)%s",
                                    (unsigned long long)g_pace_n, (unsigned long long)g_pace_resync, (unsigned long long)g_pace_slip, (unsigned long long)g_cad.pulls,
-                                   (unsigned long long)g_cad.drops, g_pace_on ? "" : "; off (DM_VK_PACE=0)");
-    if (!g_pace_on || !g_refresh_ns || !g_pace_anchor || period <= 0) { g_pace_target = g_cad.target = 0; g_cad.drop = 0; return 0; }
+                                   (unsigned long long)g_cad.drops, !g_pace_on ? "; off (DM_VK_PACE=0)" : g_pm != VK_PRESENT_MODE_FIFO_KHR ? "; no desired time (non-FIFO)" : "");
+    if (!g_pace_on || g_pm != VK_PRESENT_MODE_FIFO_KHR || !g_refresh_ns || !g_pace_anchor || period <= 0) { g_pace_target = g_cad.target = 0; g_cad.drop = 0; return 0; }
     if (generated || after_midpoint || dm_framegen_enabled()) {
         g_cad.target = 0; g_cad.drop = 0;
         // An admitted early pair takes the unused refresh; its real frame advances by one refresh as usual.
@@ -1723,7 +1795,7 @@ static uint64_t pace_desired(double period, int generated, int after_midpoint, u
     // Limit outlying GPU timestamps to the images the FIFO can actually hold.
     if (gpu > g_nsimg * g_refresh_ns) gpu = g_nsimg * g_refresh_ns;
     static int pull = 1; if (g_pace_n % 30 == 1) { const char *e = getenv("DM_VK_PACE_PULL"); pull = !(e && !atoi(e)); }
-    uint64_t now = mono_ns(), r = g_refresh_ns, per = (uint64_t)(period * 1e9), was = g_cad.target ? pace_snap(g_cad.ideal + per - r / 2, g_pace_anchor, r) : 0; int rs;
+    uint64_t now = mono_ns(), r = g_vsync_ns ? g_vsync_ns : g_refresh_ns, per = dm_present_period_panel((uint64_t)(period * 1e9)), was = g_cad.target ? pace_snap(g_cad.ideal + per - r / 2, g_pace_anchor, r) : 0; int rs;
     if (was > now + (g_nsimg + 1) * r + r * 3 / 2) g_cad.target = 0;   // an old outlier must not keep ordinary frames seconds ahead either
     uint64_t t = pace_cadence(&g_cad, now, per, r, g_pace_anchor, gpu, g_pace_slip, pull, &rs);
     if (rs) { g_pace_resync++; if (plog) VKLOG("[perf] pace log: resync, predicted %.2f ms short (GPU estimate %.2f ms)", ((double)(now + gpu + r) - (double)was) / 1e6, gpu / 1e6); }
@@ -1989,9 +2061,9 @@ static enum present_result present_window(vkimg_t *im, const int crop[4], double
     if (!retire_present_slot(k, wt)) return PRESENT_FAILED;
     VkFormat want = im->fmt == VK_FORMAT_R8G8B8A8_SRGB || im->fmt == VK_FORMAT_B8G8R8A8_SRGB || im->fmt == VK_FORMAT_A8B8G8R8_SRGB_PACK32 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     if (want != g_want) { g_want = want; swap_destroy(); if (!swap_make()) return 0; }
-    // Both Vela modes read the game window and write private storage, so start
-    // the midpoint while the compositor still owns the next FIFO buffer.
-    int defer_slot = fg_is_vela(present_backend) && mode == PRESENT_CAPTURE;
+    // FG2 reads the game window and writes private storage. Start its pack and HTP
+    // execution while the compositor still owns the next FIFO buffer.
+    int defer_slot = fg_is_npu(present_backend) && mode == PRESENT_CAPTURE;
     int rebuilt = 0;
     uint32_t idx;
     VkResult r;
@@ -2009,19 +2081,19 @@ prepare_picture:;
     if (vk_window_bottom_up()) { offsets[0].y = cy + ch; offsets[1].y = cy; }   // the window image is stored bottom-up (gfx_vk_exec.c)
     int queued_history = mode == PRESENT_QUEUED_HISTORY;
     int wants_history = mode == PRESENT_CAPTURE || mode == PRESENT_HISTORY || mode == PRESENT_EARLY || queued_history;
-    int vela = fg_is_vela(present_backend);
-    int previous = vela && vk_vela_has_history(ticket, window_format, offsets);
-    int capture = wants_history && (vela ? (!queued_history || previous) :
+    int npu = fg_is_npu(present_backend);
+    int previous = npu && vk_vela_has_history(ticket, window_format, offsets);
+    int capture = wants_history && (npu ? (!queued_history || previous) :
         vk_lsfg_prepare((VkExtent2D){(uint32_t)cw, (uint32_t)ch}, offsets, !queued_history));
     if (queued_history && !capture) framegen_forget();
-    int has_history = capture && (vela ? previous : vk_lsfg_has_history());
+    int has_history = capture && (npu ? previous : vk_lsfg_has_history());
     uint64_t early_slot = mode == PRESENT_EARLY && has_history ? pace_early_midpoint(mono_ns()) : 0;
     int generated = (mode == PRESENT_CAPTURE && has_history) || early_slot;
     VkImage midpoint = VK_NULL_HANDLE;
     VkImageView midpoint_view = VK_NULL_HANDLE;
-    if (capture && vela) {
+    if (capture && npu) {
         if (V.fg_trace) fg_send.begin = lat_now();
-        capture = vk_vela_frame(present_backend, im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
+        capture = vk_vela_frame(im, window_format, offsets, ticket, generated, &midpoint, &midpoint_view);
         if (V.fg_trace) fg_send.end = lat_now();
         if (!midpoint) { generated = 0; early_slot = 0; }
     }
@@ -2042,11 +2114,11 @@ prepare_picture:;
     vk_img_barrier_all(cb);   // after everything submitted before on this queue
     if (im->layout == VK_IMAGE_LAYOUT_UNDEFINED) { barrier(cb, im->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL); im->layout = VK_IMAGE_LAYOUT_GENERAL; }   // an imported frame buffer, first shown (gl_android.c)
     VkImage source = im->img;
-    if (capture && !vela) midpoint = vk_lsfg_record(cb, source, generated, &midpoint_view);
+    if (capture && !npu) midpoint = vk_lsfg_record(cb, source, generated, &midpoint_view);
     if (generated) {
         source = midpoint;
         // Vela takes positive crop bounds and preserves the source orientation.
-        int flip = vela && offsets[0].y > offsets[1].y;
+        int flip = npu && offsets[0].y > offsets[1].y;
         offsets[0] = (VkOffset3D){0, flip ? ch : 0, 0};
         offsets[1] = (VkOffset3D){cw, flip ? 0 : ch, 1};
         if (!early_slot) period *= 0.5;
@@ -2181,7 +2253,7 @@ prepare_picture:;
     uint64_t q2 = detail ? lat_now() : 0;
     uint64_t drain1 = detail ? vk_dq_wait_ns() : 0;
     g_pinflight[k] = 1;
-    if (capture && !vela) vk_lsfg_submitted();
+    if (capture && !npu) vk_lsfg_submitted();
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, NULL, 1, &g_done_sem[idx], 1, &g_swap, &idx, NULL};
     uint32_t pid = ++g_pace_id;
     VkPresentTimeGOOGLE ptm = {pid, period >= 0 ? pace_desired(period, generated, mode == PRESENT_AFTER_MIDPOINT, early_slot) : 0};
@@ -2230,7 +2302,7 @@ prepare_picture:;
     }
     if (r < 0) return PRESENT_FAILED;
     if (generated) return PRESENT_GENERATED;
-    if (vela && capture == VK_VELA_IDLE) return PRESENT_IDLE;
+    if (npu && capture == VK_VELA_IDLE) return PRESENT_IDLE;
     if (wants_history && !capture && !queued_history) return PRESENT_SETUP_FAILED;
     if (mode == PRESENT_CAPTURE) return PRESENT_NO_HISTORY;
     return PRESENT_SUBMITTED;
@@ -2296,7 +2368,7 @@ static void log_framegen_rate(uint64_t now, enum framegen_outcome outcome, uint6
         double seconds = (now - g_fg_sample_ns) / 1e9;
         VKLOG("frame generation: %.1f real and %.1f total fps %s (%llu generated in %.1fs, %s)",
               real / seconds, (real + generated) / seconds, measured ? "on display" : "submitted (no display feedback)",
-              (unsigned long long)generated, seconds, fg_is_vela(present_backend) ? fg_vela_name(present_backend) : "Lossless Scaling");
+              (unsigned long long)generated, seconds, fg_is_npu(present_backend) ? FG_MLFI_NAME : "Lossless Scaling");
         VKLOG("[fg] refresh %.2f Hz, input %.2f ms, pairs %u, generated submitted %llu, late presents %llu, pair wall avg/max %.2f/%.2f ms; "
               "skipped refresh_limit=%u target_limit=%u queued=%u bunched=%u stall=%u warmup=%u history=%u no_refresh=%u mode_change=%u movie=%u held=%u pace_off=%u setup=%u present=%u; early pairs=%u, double_short=%u short_resets=%u idle=%u",
               refresh_ns ? 1e9 / refresh_ns : 0, g_fg_cadence.interval_ns / 1e6, count[FG_PAIR],
@@ -2367,7 +2439,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
     int enabled = present_backend != FG_OFF, goal = dm_framegen_target();
     int held = dm_game_held() || dm_menu_state() >= 0;
     int wants_fg = ready_ns && g_pace_on && enabled && !movie && !held &&
-                   (!fg_is_vela(present_backend) || vk_vela_accepts(im, window_format));
+                   (!fg_is_npu(present_backend) || vk_vela_accepts(im, window_format));
     int external = dm_external_active();
     int driver_clock = framegen_display_clock();
     int reviewed = dm_fps_review_mask();
@@ -2434,7 +2506,7 @@ static void present_game_frame(vkimg_t *im, const int crop[4], double period, ui
             step = 0;
         }
     }
-    if (fg_is_vela(present_backend))
+    if (fg_is_npu(present_backend))
         step = framegen_target_step(&g_fg_cadence, step, output_fps, elapsed, g_fg_fixed);
     if (mode == PRESENT_REAL) { framegen_forget(); g_fg_cpu_present_ns = 0; }
 
@@ -2804,9 +2876,7 @@ int mtl_fps_target(void) { return DM_GAME_FPS_TARGET > 0 ? DM_GAME_FPS_TARGET : 
 // its holds are the frame step's (Breath of the Wild's VFR override fixes its step at one vsync, which a 30 fps ceiling would run at half speed)
 extern uint8_t *dm_fps_state;
 int dm_fps_ceiling(void) {
-    static int c = -1;
-    if (c < 0) { c = dm_pacing_ceiling(); if (c != 30 || dm_fps_state) c = 0; }   // dm_pacing.c
-    return c;
+    return !dm_fps_state && dm_pacing_ceiling() == 30 ? 30 : 0;   // dm_pacing.c; asked each time: the pause menu's Frame rate row changes it (DM_FPS_CHOICE)
 }
 void mtl_xv_window_tex(uint64_t serial) { (void)serial; }
 void mtl_prog_release(prog_t *p) { (void)p; }

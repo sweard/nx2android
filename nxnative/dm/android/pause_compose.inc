@@ -11,7 +11,7 @@ static const int pause_items[] = {
     OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT,
     OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE,
     -1, -1,   // retired action IDs in installed Compose drawers
-    OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_MENU_BTN,
+    OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_MENU_BTN, OVM_RATE,
 };
 enum { PAUSE_ITEM_COUNT = sizeof pause_items / sizeof *pause_items };
 
@@ -51,6 +51,7 @@ static int pause_value(int item) {
     case OVM_RUMBLE: return atomic_load(&g_set_rumble);
     case OVM_FPS: return atomic_load(&g_set_fps);
     case OVM_MODE: return dm_opmode() != 0;
+    case OVM_RATE: return dm_overlay_rate60();
     case OVM_PAD: return pad_labels();
     case OVM_FRAMEGEN: return vk_lsfg_available() ? dm_framegen_backend() == FG_LSFG : -1;
     case OVM_FG_TARGET: {
@@ -105,6 +106,11 @@ JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readState(JNIEnv *env, jobje
 }
 
 JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readStateV2(JNIEnv *env, jobject self) {
+    (void)self;
+    return pause_read_state(env, 35);
+}
+
+JNIEXPORT jintArray JNICALL Java_org_nx2a_PauseMenu_readStateV3(JNIEnv *env, jobject self) {
     (void)self;
     return pause_read_state(env, PAUSE_ITEM_COUNT);
 }
@@ -194,6 +200,7 @@ static void pause_apply(int index, int value) {
         case OVM_OPACITY: menu_opacity(value); settings_save(); break;
         case OVM_SHARP: menu_sharp(value); settings_save(); break;
         case OVM_MODE: menu_mode(value); break;
+        case OVM_RATE: if (value != dm_overlay_rate60()) menu_do(item); break;
         case OVM_DISPLAY: menu_display(value); break;
         case OVM_FG_TARGET:
             if (!dm_fps_review_mask()) menu_set_fg_choice(value);

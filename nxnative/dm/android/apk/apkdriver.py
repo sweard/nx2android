@@ -29,7 +29,7 @@ LSFG4_SHA256 = '91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540
 
 
 def update_vela(entries, stage):
-    # Preserve a port's opt-out and never downgrade its bridge to a pre-hardware stage.
+    # Replace the entire stage together, only for ports that already bundle Vela.
     if not stage or not any(name == ABI + 'libbanana_vela.so' for name, _, _ in entries):
         return entries
     from vela_stage import validated_stage
@@ -37,8 +37,6 @@ def update_vela(entries, stage):
         libraries, assets = validated_stage(stage)
     except ValueError as e:
         raise SystemExit(str(e))
-    if 'vela/fg/mlfi/warp_mlfi_bm.spv' not in assets:
-        return entries
     replace = {ABI + p.name for p in libraries}
     kept = [e for e in entries if e[0] not in replace and not e[0].startswith('assets/vela/fg/')]
     kept.extend((ABI + p.name, p.read_bytes(), 16384) for p in libraries)
@@ -185,7 +183,7 @@ def main():
     g = p.add_mutually_exclusive_group(); g.add_argument('--driver', help='the driver library (.so, such as Mesa\'s Turnip)'); g.add_argument('--system', action='store_true', help='no driver library: the device\'s own')
     p.add_argument('--previous-driver', help='installed DM_VK_DRIVER library name (empty for the system driver)')
     p.add_argument('--host', help='libdmhost.so built again from this checkout (porter host); the driver stays unless --driver / --system is given')
-    p.add_argument('--vela-stage', type=Path, help='upgrade an existing Vela installation with a Fast Hardware stage on --host')
+    p.add_argument('--vela-stage', type=Path, help='replace an existing Vela installation with the matched FG2 stage on --host')
     p.add_argument('--no-lsfg-dll', action='store_true', help='remove the bundled Lossless.dll on a host update')
     p.add_argument('--asset', action='append', default=[], metavar='NAME=FILE', help='FILE as assets/NAME, replacing an entry of that name (porter host: the overlay font)')
     a = p.parse_args()

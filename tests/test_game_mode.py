@@ -172,7 +172,7 @@ class GameMode(unittest.TestCase):
                 return p.vela_args()
             with patch.object(pipeline.paths, 'LOCAL_TOOLS', local), patch.object(pipeline.paths, 'player_tools', return_value=player), patch.object(pipeline, 'say') as log:
                 self.assertEqual(args(), ['--no-vela-stage'])
-                self.assertIn('without Vela', log.call_args.args[0])
+                self.assertIn('without NPU', log.call_args.args[0])
                 for location in (player, local):
                     stage = location / 'vela-stage'
                     stage.mkdir(parents=True)

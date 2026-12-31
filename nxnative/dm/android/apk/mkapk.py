@@ -33,7 +33,7 @@ if ARGS.lib == 'dmhost' and ARGS.game_mode_performance and not ARGS.no_vela_stag
     if local_stage.exists():
         ARGS.vela_stage = local_stage
     else:
-        print('Vela stage missing. Building without Vela frame generation.', file=sys.stderr)
+        print('Vela stage missing. Building without NPU frame generation.', file=sys.stderr)
 vela_assets = {}
 if ARGS.vela_stage:
     from vela_stage import validated_stage

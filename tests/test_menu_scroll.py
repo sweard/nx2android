@@ -30,7 +30,6 @@ class MenuScroll(unittest.TestCase):
 #include <string.h>
 #include "overlay_layout.h"
 int dm_framegen_backend(void) { return FG_OFF; }
-int dm_framegen_modes(void) { return (1 << FG_MODE_COUNT) - 1; }
 #include "pixel_font.h"
 static uint8_t *font;
 static int chinese;
@@ -44,6 +43,7 @@ int dm_menu_external_size_available(void) { return 0; }
 int dm_menu_audio_available(void) { return 0; }
 int dm_menu_lossless_import_available(void) { return 1; }
 int dm_menu_mode_available(void) { return 1; }
+int dm_menu_rate_available(void) { return 0; }
 int dm_menu_btn_available(void) { return 1; }
 int dm_menu_btn_autohide(void) { return 0; }
 int dm_menu_exit_armed(void) { return 0; }   // gfx_vk_present.c's bottom row asks it (the armed Exit game)
@@ -51,6 +51,7 @@ int dm_menu_lan_available(void) { return 0; }   // local play off: no Multiplaye
 int dm_menu_lan_text(int i, char *o, int c) { (void)i; if (c > 0) o[0] = 0; return 0; }
 int dm_overlay_stick_zone(void) { return 0; }   // (the Stick area row's segments)
 int dm_overlay_display(void) { return 0; }   // (the Display row's segments)
+int dm_overlay_rate60(void) { return 0; }   // (the Frame rate row's segments)
 int dm_touch_passthrough(void) { return 0; }
 int dm_save_note(char *s,int n) { if(n)s[0]=0;return OVX_IDLE; }
 ''' + draw + menu + r'''
@@ -71,9 +72,7 @@ int main(int argc,char **argv) {
         float fg2[4];
         ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_MLFI_FG2,fg2);
         assert(cv_text_w(FG_MLFI_NAME,1)<=fg2[2]);
-        assert(ov_menu_choice_count(OVM_FRAMEGEN)==4);
-        float fast[4]; ov_menu_choice_rect(r,OVM_FRAMEGEN,FG_FAST_HARDWARE,fast);
-        assert(cv_text_w(ov_fast_label(fast[2]),1)<=fast[2]-2 && fast[0]>=fg2[0]+fg2[2]-.01f);
+        assert(ov_menu_choice_count(OVM_FRAMEGEN)==3);
         // Compare the actual body label to a reference drawn at the intended scale in this language.
         uint8_t *expected=calloc((size_t)w*h,4);assert(expected);
         ov_canvas reference={expected,w,0,0,w,h};
@@ -164,6 +163,7 @@ int dm_menu_lossless_import_available(void) { return 1; }
 static int checkpoint_state = DM_CHECKPOINT_IDLE;
 int dm_checkpoint_state(void) { return checkpoint_state; }
 int dm_menu_mode_available(void) { return 1; }
+int dm_menu_rate_available(void) { return 0; }
 static int menu_btn_available = 1;
 int dm_menu_btn_available(void) { return menu_btn_available; }
 static int lan, kicked;

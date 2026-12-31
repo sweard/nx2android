@@ -380,8 +380,8 @@ __attribute__((weak)) uint64_t dm_nvn_interval_changes(void) { return 0; }   // 
 __attribute__((weak)) int dm_opmode(void) { return 0; }   // hle_oe.c: 0 handheld, 1 docked (DM_ADAPT_OPMODE_RESET)
 static int fps_pin(void);
 static int fps_cap_step(void) {
-    static int s = -1;
-    if (s < 0) { s = dm_fps_ceiling() == 30 ? 2 : 0; if (s) LOG("[perf] frame rate capped at 30 fps (the profile's fps_ceiling; porter's --fps60 lifts it)"); }
+    static _Atomic int last; int s = dm_fps_ceiling() == 30 ? 2 : 0;   // (the pause menu's Frame rate row changes it while the game runs, DM_FPS_CHOICE)
+    if (atomic_exchange(&last, s) != s) LOG("%s", s ? "[perf] frame rate capped at 30 fps (the profile's fps_ceiling; porter's --fps60 lifts it)" : "[perf] frame rate cap lifted (the pause menu's Frame rate)");
     return s;
 }
 #ifdef __ANDROID__
@@ -418,7 +418,8 @@ int dm_elapsed_frame_step_hz(void) {
 }
 static uint64_t menu_render_period(int limit, uint64_t fg_period) {
     uint64_t period = atomic_load(&g_display_period);
-    uint64_t selected = fg_period ? fg_period : limit > 0 ? 1000000000ull / (unsigned)limit : 0;
+    uint64_t selected = limit > 0 ? 1000000000ull / (unsigned)limit : 0;
+    if (fg_period > selected) selected = fg_period;   // respect a 30 fps game limit even on a 90 Hz output
     if (fg_period) period *= 2;   // two output slots per real frame, including fractional refresh rates
     if (period > selected) return period;
     return selected ? selected : 16666667;
@@ -452,6 +453,11 @@ static uint64_t period_adapt(uint64_t period) {
         g_step = fps_cap_step();   // the ceiling's present-thread wait is pacing, not work for ADPF load hints
         return g_step && (uint64_t)STEPS[g_step] > period ? (uint64_t)STEPS[g_step] : period;
     }
+    // The cap changed while the game runs (the pause menu's Frame rate): the new rate holds at once and the governor starts again from it, as at launch (g_last_change 0). Left to its steps the
+    // way from 30 to 60 took the usual waits, and with g_game_paces set it never came
+    { static int cap = -1; int c = fps_cap_step();
+      if (cap >= 0 && c != cap && fps_pin() < 0) { g_step = c; g_last_change = g_last_up = 0; g_up_hold = 2000000000; g_try_hold = g_try_frames = g_tried = 0; g_nwork = g_nshown = g_ok_frames = 0; }
+      cap = c; }
     if (g_step < fps_cap_step() && fps_pin() < 0) g_step = fps_cap_step();
     int64_t want = STEPS[g_step];
     return (uint64_t)want > period ? (uint64_t)want : period;   // never faster than the game asks

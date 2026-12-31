@@ -12,6 +12,10 @@ class MenuBits(unittest.TestCase):
         bridge = (ANDROID / 'pause_compose.inc').read_text(encoding='utf-8')
         mapping = bridge.split('static const int pause_items[] = {', 1)[1].split('};', 1)[0]
         slots = re.findall(r'OVM_[A-Z_]+|-1', mapping)
+        self.assertEqual(slots[34:], ['OVM_MENU_BTN', 'OVM_RATE'])
+        for suffix, count in [('', '34'), ('V2', '35'), ('V3', 'PAUSE_ITEM_COUNT')]:
+            method = bridge.split(f'Java_org_nx2a_PauseMenu_readState{suffix}(', 1)[1].split('}', 1)[0]
+            self.assertIn(f'pause_read_state(env, {count})', method)
         self.assertEqual(slots[29:34], ['-1', '-1', 'OVM_TOUCH', 'OVM_EXTERNAL_SIZE', 'OVM_DISPLAY'])
         drawer = (ANDROID / 'compose/src/main/kotlin/org/nx2a/PauseDrawer.kt').read_text(encoding='utf-8')
         items = drawer.split('enum class MenuItem', 1)[1].split('internal enum class MenuSection', 1)[0]

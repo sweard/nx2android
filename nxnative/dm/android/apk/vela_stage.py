@@ -86,17 +86,16 @@ def validated_stage(stage):
         raise ValueError(f'inconsistent Vela bridge entry points: {libraries[0]}')
     # The 0.32.1 pack, decode and warp modules retain their old names but
     # changed interfaces. Numbered pan modules cannot be interchanged either.
-    # 0.35 ships a new warp shader. Its first bridge predates QCOM support.
     current_warp = b'warp_gffe.spv\0' in bridge
-    block = ('qcom_bm_luma.spv', 'qcom_bm_motion.spv', 'warp_mlfi_bm.spv')
-    markers = sum(name.encode() + b'\0' in bridge for name in block)
-    if (current_warp and not pan) or (markers and (not current_warp or markers != len(block))):
-        raise ValueError(f'inconsistent Vela hardware bridge: {libraries[0]}')
+    if current_warp and not pan:
+        raise ValueError(f'inconsistent Vela bridge: {libraries[0]}')
+    if b'_bm.spv\0' in bridge:
+        raise ValueError('use an FG2-only Vela bridge and matching shader set')
     manifest = Path(__file__).with_name('vela_fg2_0350.sha256' if current_warp else 'vela_fg2_0321.sha256')
     current = {assets / name: digest for digest, name in
                (line.split() for line in manifest.read_text(encoding='ascii').splitlines())}
     if pan:
-        shaders = [p for p in current if markers or p.name not in block]
+        shaders = list(current)
     else:
         shaders = [assets / 'activity.spv', assets / 'edge_snap480.spv']
         shaders.extend(assets / 'mlfi' / name for name in ('pack_mlfi_qrgb.spv', 'pack_mlfi_fused.spv',
@@ -106,8 +105,6 @@ def validated_stage(stage):
         # BananaNative also builds a prediction shader. Leave it out of Balanced APKs.
         if pan: expected.add(assets / 'mlfi/warp_predict.spv')
         if current_warp: expected.add(assets / 'mlfi/warp_gffe.spv')
-        if markers:
-            expected.update(assets / 'mlfi' / name for name in ('warp_gffe_bm.spv', 'warp_predict_bm.spv'))
         for asset in assets.rglob('*'):
             if asset.is_file() and asset not in expected:
                 raise ValueError(f'unexpected asset in Vela stage: {asset}')

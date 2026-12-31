@@ -29,7 +29,7 @@ def _parser():
     po.add_argument('--export-preset', default='', help="version-bound export recipe from the game's export_presets.json (for example x9u)")
     po.add_argument('--package', default='', help="the app's package instead of the profile's (a test install beside another build of the game)")
     vela = po.add_mutually_exclusive_group()
-    vela.add_argument('--vela-stage', type=Path, help='override the Vela stage for MLFI FG2 and Fast Hardware 2x (NVN defaults to tools/vela-stage when available)')
+    vela.add_argument('--vela-stage', type=Path, help='override the Vela stage for SM8850 MLFI FG2 2x (NVN defaults to tools/vela-stage when available)')
     vela.add_argument('--no-vela-stage', action='store_true', help='omit the Vela bridge, QNN runtime and the MLFI FG2 model')
     po.add_argument('--no-lsfg-dll', action='store_true', help='omit tools/lsfg/Lossless.dll from the APK')
     po.add_argument('--field-checkpoint', action=argparse.BooleanOptionalAction, default=None,
@@ -53,8 +53,8 @@ def _parser():
     po.add_argument('--mt-replay', action='store_true',
                     help='multithread replay: the game\'s Vulkan commands are recorded on a thread of their own (DM_VK_MT_REPLAY=1 in env.txt), for a game whose replay '
                          'thread holds its frame rate back; it needs a port again (or env.txt edited) to turn off')
-    po.add_argument('--vulkan-driver', default=None, metavar='FILE|system',
-                    help='pack an arm64 Vulkan .so in the APK or use "system" for the device driver. '
+    po.add_argument('--vulkan-driver', default=None, metavar='FILE|DIR|system',
+                    help='pack an arm64 Vulkan .so or driver folder (meta.json) in the APK or use "system" for the device driver. '
                          'Vulkan ports default to the configured library (porter config turnip) or Turnip Gen8 V41 for Adreno 8xx '
                          '(downloaded from GitHub once if missing). The app falls back to the device driver if the library does not load.')
     po.add_argument('--shared-font', default=None, metavar='FILE',
@@ -102,7 +102,7 @@ def _parser():
         if x is not sa: x.add_argument('--package', default='', help='the app (default: the only ported game installed)')
     dr = sub.add_parser('driver', help='another Vulkan driver for a port on the device, without the game files: its APK is rebuilt with the library and signed again (the saves stay)')
     drg = dr.add_mutually_exclusive_group(required=True)
-    drg.add_argument('library', nargs='?', help='the driver library (.so, such as Mesa\'s Turnip); the app must have been ported with --vulkan-driver once')
+    drg.add_argument('library', nargs='?', help='the driver library (.so, such as Mesa\'s Turnip) or its folder (meta.json); the app must have been ported with --vulkan-driver once')
     drg.add_argument('--system', action='store_true', help='no driver library: the device\'s own driver')
     dr.add_argument('--package', default='', help='the app (default: the only ported game installed)')
     dr.add_argument('--device', default='', help='adb serial (default: the configured device, else the only one)'); dr.add_argument('--json', action='store_true')

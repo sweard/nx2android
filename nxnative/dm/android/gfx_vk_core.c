@@ -217,34 +217,6 @@ void vk_driver_frame_shown(void) {
     if (*driver_pending) unlink(driver_pending);
 }
 
-// Fast Hardware uses 8x8 block matching on a filtered R8 storage image.
-// Probe the active Vulkan driver (which can differ from the system driver).
-static int vela_block_match(VkPhysicalDeviceImageProcessingFeaturesQCOM *feature) {
-    PFN_vkGetPhysicalDeviceFormatProperties2 formats = (PFN_vkGetPhysicalDeviceFormatProperties2)
-        p_vkGetInstanceProcAddr(V.inst, "vkGetPhysicalDeviceFormatProperties2");
-    PFN_vkGetPhysicalDeviceImageFormatProperties images = (PFN_vkGetPhysicalDeviceImageFormatProperties)
-        p_vkGetInstanceProcAddr(V.inst, "vkGetPhysicalDeviceImageFormatProperties");
-    if (!formats || !images) return 0;
-    VkPhysicalDeviceFeatures2 probe = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, feature};
-    vkGetPhysicalDeviceFeatures2(V.pd, &probe);
-    if (!feature->textureBlockMatch) return 0;
-    feature->textureBoxFilter = feature->textureSampleWeighted = VK_FALSE;
-    VkPhysicalDevicePushDescriptorPropertiesKHR push = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR};
-    VkPhysicalDeviceImageProcessingPropertiesQCOM limits = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_PROCESSING_PROPERTIES_QCOM, &push};
-    VkPhysicalDeviceProperties2 props = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &limits};
-    vkGetPhysicalDeviceProperties2(V.pd, &props);
-    if (push.maxPushDescriptors < 10 || limits.maxBlockMatchRegion.width < 8 || limits.maxBlockMatchRegion.height < 8) return 0;
-    VkFormatProperties3 fmt = {VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
-    VkFormatProperties2 query = {VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2, &fmt};
-    formats(V.pd, VK_FORMAT_R8_UNORM, &query);
-    VkFormatFeatureFlags2 required = VK_FORMAT_FEATURE_2_BLOCK_MATCHING_BIT_QCOM |
-        VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    VkImageFormatProperties image;
-    return (fmt.optimalTilingFeatures & required) == required &&
-        images(V.pd, VK_FORMAT_R8_UNORM, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLE_BLOCK_MATCH_BIT_QCOM, 0, &image) == VK_SUCCESS;
-}
-
 void vk_init(void) {
     static int done; if (done) return; done = 1;
     // DM_VK_DRIVER=<library>: a Vulkan driver the APK carries (Mesa's Turnip for Adreno; porter --vulkan-driver), loaded through libadrenotools (BSD-2-Clause), which the
@@ -352,15 +324,14 @@ void vk_init(void) {
             }
         }
     }
-    int vela = V.props.apiVersion >= VK_API_VERSION_1_3 && has_ext(ex, ne, "VK_KHR_push_descriptor") ? vk_vela_packaged() : 0;
-    if (vela & (1 << FG_MLFI_FG2)) {
-        if (has_ext(ex, ne, "VK_EXT_queue_family_foreign") && has_ext(ex, ne, "VK_KHR_external_memory_fd") &&
-            has_ext(ex, ne, "VK_EXT_external_memory_dma_buf")) {
-            on[non++] = "VK_KHR_external_memory_fd";
-            on[non++] = "VK_EXT_external_memory_dma_buf";
-        } else vela &= ~(1 << FG_MLFI_FG2);
+    int vela = V.props.apiVersion >= VK_API_VERSION_1_3 && vk_vela_packaged() &&
+        has_ext(ex, ne, "VK_EXT_queue_family_foreign") && has_ext(ex, ne, "VK_KHR_external_memory_fd") &&
+        has_ext(ex, ne, "VK_EXT_external_memory_dma_buf") && has_ext(ex, ne, "VK_KHR_push_descriptor");
+    if (vela) {
+        on[non++] = "VK_KHR_external_memory_fd";
+        on[non++] = "VK_EXT_external_memory_dma_buf";
+        on[non++] = "VK_KHR_push_descriptor";
     }
-    if (vela) on[non++] = "VK_KHR_push_descriptor";
     // NVN vertex streams step per N instances (gfx_vk_exec.c build_pipeline's divisor state): VK_EXT_vertex_attribute_divisor, or the KHR one (core in Vulkan 1.4, the same
     // structures and type values) on a device that offers only that (the Mali-G715). Not enabled before, while pipelines chained its state all the same (invalid usage)
     const char *div_ext = has_ext(ex, ne, "VK_EXT_vertex_attribute_divisor") ? "VK_EXT_vertex_attribute_divisor" : has_ext(ex, ne, "VK_KHR_vertex_attribute_divisor") ? "VK_KHR_vertex_attribute_divisor" : NULL;
@@ -523,35 +494,14 @@ void vk_init(void) {
         db_feature.pNext = enf.pNext; enf.pNext = &db_feature;
         on[non++] = VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME;
         dci.enabledExtensionCount = non;
-    } else V.db = 0;
-    const VkSubgroupFeatureFlags vela_ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
-                                            VK_SUBGROUP_FEATURE_QUAD_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
-    if (!f12.shaderFloat16 || !en.shaderStorageImageExtendedFormats || !en.shaderStorageImageWriteWithoutFormat ||
-        !(V.sg_stages & VK_SHADER_STAGE_COMPUTE_BIT) || (V.sg_ops & vela_ops) != vela_ops) vela = 0;
-    if (!f12.bufferDeviceAddress || !en.shaderInt16) vela &= ~(1 << FG_MLFI_FG2);
-    VkPhysicalDeviceImageProcessingFeaturesQCOM bm = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_PROCESSING_FEATURES_QCOM};
-    if ((vela & (1 << FG_FAST_HARDWARE)) && non < sizeof on/sizeof *on &&
-        has_ext(ex, ne, VK_QCOM_IMAGE_PROCESSING_EXTENSION_NAME) && vela_block_match(&bm)) {
-        bm.pNext = enf.pNext; enf.pNext = &bm;
-        on[non++] = VK_QCOM_IMAGE_PROCESSING_EXTENSION_NAME;
-        dci.enabledExtensionCount = non;
-    } else vela &= ~(1 << FG_FAST_HARDWARE);
-    VkResult created = vkCreateDevice(V.pd, &dci, NULL, &V.dev);
-    if (created != VK_SUCCESS && enf.pNext == &bm) {
-        VKLOG("[fg] Fast Hardware device request rejected (%d), retrying without block matching", created);
-        enf.pNext = bm.pNext;
-        dci.enabledExtensionCount = --non;
-        vela &= ~(1 << FG_FAST_HARDWARE);
-        created = vkCreateDevice(V.pd, &dci, NULL, &V.dev);
-    }
-    if (created != VK_SUCCESS && V.db) {
-        enf.pNext = db_feature.pNext;
-        dci.enabledExtensionCount = --non;
-        V.db = 0;
-        VKLOG("descriptor buffer device creation failed, retrying with standard sets");
-        created = vkCreateDevice(V.pd, &dci, NULL, &V.dev);
-    }
-    VKCHK(created);
+        if (vkCreateDevice(V.pd, &dci, NULL, &V.dev) != VK_SUCCESS) {
+            enf.pNext = db_feature.pNext;
+            dci.enabledExtensionCount = --non;
+            V.db = 0;
+            VKLOG("descriptor buffer device creation failed, retrying with standard sets");
+            VKCHK(vkCreateDevice(V.pd, &dci, NULL, &V.dev));
+        }
+    } else { V.db = 0; VKCHK(vkCreateDevice(V.pd, &dci, NULL, &V.dev)); }
     vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)p_vkGetInstanceProcAddr(V.inst, "vkGetDeviceProcAddr");
 #define VK_LOADD(f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f); if (!f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f "KHR"); if (!f) f = (PFN_##f)vkGetDeviceProcAddr(V.dev, #f "EXT"); if (!f) f = (PFN_##f)p_vkGetInstanceProcAddr(V.inst, #f);   // a promoted function by its extension's name (Vulkan 1.1 / 1.2 devices); EXT too: vkResetQueryPool comes from VK_EXT_host_query_reset, and the instance fallback's loader trampoline for it jumps to NULL on a Vulkan 1.1 driver (Adreno 730)
     VK_DEV_FNS(VK_LOADD)
@@ -568,10 +518,13 @@ void vk_init(void) {
     { void vk_dq_init(void); vk_dq_init(); }   // DM_VK_MT_REPLAY: the vkCmd* calls through the recorder thread (gfx_vk_dq.c)
     vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
     if (calibration) V.fg_clock = (PFN_vkGetCalibratedTimestampsEXT)vkGetDeviceProcAddr(V.dev, calibration);
-    if (vela && vkGetDeviceProcAddr(V.dev, "vkCmdPushDescriptorSetKHR")) {
-        vk_vela_configure(p_vkGetInstanceProcAddr, vela);
-        VKLOG("[fg] Vela MLFI FG2 %d, Fast Hardware %d", !!(vela & (1 << FG_MLFI_FG2)), !!(vela & (1 << FG_FAST_HARDWARE)));
-    }
+    const VkSubgroupFeatureFlags vela_ops = VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_VOTE_BIT |
+                                            VK_SUBGROUP_FEATURE_QUAD_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
+    if (vela && f12.bufferDeviceAddress && f12.shaderFloat16 && en.shaderInt16 &&
+        en.shaderStorageImageExtendedFormats && en.shaderStorageImageWriteWithoutFormat &&
+        (V.sg_stages & VK_SHADER_STAGE_COMPUTE_BIT) && (V.sg_ops & vela_ops) == vela_ops &&
+        vkGetDeviceProcAddr(V.dev, "vkCmdPushDescriptorSetKHR"))
+        vk_vela_configure(p_vkGetInstanceProcAddr);
     size_t dn = pcache_load(); free(ex);
     VKLOG("%s, Vulkan %u.%u, driver %#x; timeline semaphores %s, BC %s, ASTC %s, geometry shaders %s, nullDescriptor %s, custom border colours %s, depth clip control %s, transform feedback %s; pipeline cache %zu bytes",
           V.props.deviceName, VK_API_VERSION_MAJOR(V.props.apiVersion), VK_API_VERSION_MINOR(V.props.apiVersion), V.props.driverVersion, V.has_timeline ? "yes" : "no (fences)",

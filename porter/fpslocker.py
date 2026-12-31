@@ -213,7 +213,10 @@ def _convert(text, image, build_id, source, review):
     return '\n'.join(head + rows) + '\n', cuts
 
 
-def patches_py(build_id, cuts, source='', refs=None):   # the CUTS as a patches file for patch_nso.py (DM_PATCHES_EXTRA)
+def cuts_file(build_id, cuts, source, refs=None):   # the CUTS as a patches file for patch_nso.py (DM_PATCHES_EXTRA)
     extra = f'FPS_AUX = {{{build_id!r}: {refs!r}}}\n' if refs else ''
     body = ''.join(f'    ({o:#x}, {a!r}, {b!r}, {w!r}),\n' for o, a, b, w in cuts)
-    return f'# Written by nx2android\'s porter from the FPSLocker-Warehouse config {source}: its MASTER_WRITE bytes (porter/fpslocker.py)\nCUTS = {{{build_id!r}: [\n{body}]}}\n' + extra
+    return f'# Written by nx2android\'s porter from {source}\nCUTS = {{{build_id!r}: [\n{body}]}}\n' + extra
+
+
+def patches_py(build_id, cuts, source='', refs=None): return cuts_file(build_id, cuts, f'the FPSLocker-Warehouse config {source}: its MASTER_WRITE bytes (porter/fpslocker.py)', refs)

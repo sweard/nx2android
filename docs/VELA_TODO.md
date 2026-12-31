@@ -1,24 +1,6 @@
 # Vela frame generation
 
-## 0.35.0 · Fast Hardware 2× and MLFI FG2 · local checks on 2026-12-29
-
-- [x] Verify BananaNative `68994943` against Vela `e3938d5`. The stripped
-  arm64 bridge starts with SHA-256 `b85c933d56ca`. All 20 input shaders
-  matched a fresh source build. FG2 still uses the Package 40 graph.
-  The new motion shader passed SPIRV-Tools v2026.5 validation and the
-  upstream descriptor and block matching instruction checks.
-- [x] Exercise the active-driver probe and retries with mocked Vulkan calls.
-  Check hardware dispatch ID 6, FG2 dispatch ID 1, backend changes,
-  settings migration, missing assets, failure recovery and 2× timing.
-- [x] Compare host upgrades from 0.28, 0.32.1 and pre-hardware 0.35.0
-  against fresh APK contents. Verify opt-outs, repeated upgrades, signing
-  and 16 KB alignment. Build Release APKs for the OCTOPATH TRAVELER II
-  and Fire Emblem Three Houses X9U presets with checkpoint support,
-  Turnip Gen8 V41 and the local LSFG 4.0 default.
-- [ ] Check Fast Hardware on a device with the system and imported drivers.
-  Confirm a hardware midpoint, zero FG graph calls and separate real and
-  displayed frame counts in moving scenes. Switch to FG2, LSFG and Off.
-  Earlier device results below cover older hosts only.
+## 0.35.0 · MLFI FG2
 
 ### FG2 pan layout repair · local regression
 
@@ -28,10 +10,8 @@
   disassembly and reassembly. Both the NDK and SPIRV-Tools v2026.5
   validators accepted them. Function bodies, buffer layouts, descriptor
   bindings and workgroup sizes stayed unchanged.
-- [x] Validate all 20 shaders extracted from each of the two Release APKs
-  above using SPIRV-Tools v2026.5 for Vulkan 1.2. Only the three pan
-  modules differ from BananaNative. The 17 shaders of both FG2-only
-  layouts also pass. No device measurements were taken.
+- [x] Validate the 17 shaders in each FG2-only layout. Only the three pan
+  modules differ from BananaNative. No device measurements were taken.
 - [x] Check unmodified, partially repaired and fully repaired stages,
   reject swapped modules and verify that packaging leaves the input
   files unchanged. Upgrade signed APKs carrying the original pan shaders

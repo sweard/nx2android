@@ -51,9 +51,18 @@ class Registry(unittest.TestCase):
             for bid, fn in getattr(m, 'FRAME_STEP', {}).items():
                 self.assertTrue(callable(fn), f'{p} {bid}')
             # Profiles also define uppercase instruction words and assembler helpers. Only tables are registered.
-            self.assertFalse({k for k, v in vars(m).items() if k.isupper() and k not in ('CUTS', 'OBS', 'FRAME_STEP')
+            self.assertFalse({k for k, v in vars(m).items() if k.isupper() and k not in ('CUTS', 'OBS', 'FRAME_STEP', 'FPS60')
                               and not isinstance(v, int) and not callable(v)} - set(dir(__import__('nso_asm'))),
                              f'{p}: a table patch_nso.py does not read')
+
+    def test_fps60_tables(self):   # FPS60: the code cuts of `porter port --fps60` (porter/pipeline.py), which the rewriter applies after the CUTS of the same build
+        for p, m in MODS.items():
+            for bid, rows in getattr(m, 'FPS60', {}).items():
+                self.assertEqual(p.name, 'patches.py'); self.assertEqual(builds_of(p.parent.name).get(bid), 'main', f'{p}: FPS60 of {bid}')
+                byte = {off + i: v for off, _, nb, _ in getattr(m, 'CUTS', {}).get(bid, []) for i, v in enumerate(bytes.fromhex(nb))}
+                for off, ob, nb, why in rows:
+                    self.assertTrue(HEX.match(ob) and HEX.match(nb) and len(ob) == len(nb) and len(ob) % 8 == 0 and why, f'{p} {bid} {off:#x}')
+                    for i, v in enumerate(bytes.fromhex(ob)): self.assertEqual(byte.get(off + i, v), v, f'{p} {bid} {off + i:#x}: the original bytes are those the CUTS leave')
 
     def test_game_files_name_their_own_builds(self):
         for p, m in MODS.items():

@@ -279,24 +279,25 @@ static inline int fpso_wrap(const float *width, int count, float room, float gap
 // (x, y, width, height: the window's for touches, the raster's for drawing), so the touches and the drawing agree ----
 enum { OVM_OVERLAY, OVM_OPACITY, OVM_EDIT, OVM_RUMBLE, OVM_FPS, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_PAD, OVM_AUDIO, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_FG_IMPORT, OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, OVM_RESUME, OVM_TAB, OVM_CHECKPOINT, OVM_DRIVER, OVM_SR, OVM_SHARP, OVM_ZONE, OVM_TOUCH, OVM_EXTERNAL_SIZE, OVM_DISPLAY, OVM_MENU_BTN, OVM_EXIT,
        OVM_LAN_ON, OVM_LAN_IP, OVM_LAN_NAME, OVM_LAN_ROOM, OVM_LAN_LIST, OVM_LAN_P0, OVM_LAN_P1, OVM_LAN_P2, OVM_LAN_P3, OVM_LAN_P4, OVM_LAN_P5, OVM_LAN_P6, OVM_LAN_P7, OVM_LAN_PS,
-       OVM_N };   // OVM_TAB: the tabs' row;
+       OVM_RATE, OVM_N };   // OVM_TAB: the tabs' row;
             // OVM_ZONE: the sticks' touch area, their circles or half the screen each (dm_overlay_stick_zone); OVM_DISPLAY: Fit, Fill or Stretch (ov_fit above);
             // OVM_EXIT: the footer shares OVM_RESUME with Exit game and the optional checkpoint button
             // OVM_ROW_*: the counter's rows on or off; OVM_POS .. OVM_SIZE: its corner, colour, outline and size, one value on with each press (fpso_step below);
             // OVM_EDIT: the layout editor; OVM_MODE: handheld (performance) or docked (resolution); OVM_EXPORT, OVM_IMPORT: the save manager (saves_android.c);
             // OVM_SR: Super resolution (the present pass upscales the game's picture into a larger window); OVM_SHARP: its Sharpness slider (0 to 100 percent by 25);
+            // OVM_RATE: 30 or 60 fps, where the profile offers both (DM_FPS_CHOICE; hle_fpslock.c takes it at the next present);
             // OVM_PAD: a controller's face buttons by their position or by their label (front_android.c pad_labels);
             // OVM_TOUCH: every touch is the game's own touch screen and the gamepad is not drawn (front_android.c g_set_touch, settings.txt touch=);
             // OVM_MENU_BTN: the on-screen menu button shown or auto-hidden in play (front_android.c dm_menu_btn_autohide)
             // OVM_LAN_*: the Multiplayer tab (local play over the LAN, hle_ldn.c): Local Play, a switch on by default in LAN profiles; this
             // device's address; the user name the other players see (a tap types a new one); the room joined; then the players in the room, one row each, in a
             // box under its title, with a Kick button for the host (dm_menu_lan_text, dm_menu_lan_available); OVM_LAN_PS: Wi-Fi power save, a switch off by default
-            // (lan_android.c dm_lan_android_power_save), after Local Play in the tab but last in the enum, out of the OVM_LAN_ON .. OVM_LAN_P7 rows that show text
+            // (lan_android.c dm_lan_android_power_save), after Local Play in the tab outside the OVM_LAN_ON .. OVM_LAN_P7 rows that show text
 enum { OV_TAB_GAMEPAD, OV_TAB_GAME, OV_TAB_COUNTER, OV_TAB_STYLE, OVM_TAB_LAN, OVM_TABS };   // the tabs there can be: the fifth, Multiplayer, only when the build has local play (ov_menu_tabs)
 #define OVM_PER_TAB 14   // (a tab's logical row capacity, at most 30: the highlighted row + 1 fits dm_menu_state's 5 bits; the panel keeps OVM_VISIBLE body rows and scrolls)
 static const int OVM_TAB_ITEMS[OVM_TABS][OVM_PER_TAB] = {
     {OVM_OVERLAY, OVM_TOUCH, OVM_MENU_BTN, OVM_OPACITY, OVM_EDIT, OVM_ZONE, OVM_RUMBLE, OVM_PAD, OVM_AUDIO, -1, -1, -1, -1, -1},
-    {OVM_FPS, OVM_SR, OVM_SHARP, OVM_DISPLAY, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_DRIVER, OVM_FG_IMPORT, OVM_EXTERNAL_SIZE, -1, -1},
+    {OVM_FPS, OVM_SR, OVM_SHARP, OVM_DISPLAY, OVM_MODE, OVM_EXPORT, OVM_IMPORT, OVM_FRAMEGEN, OVM_FG_TARGET, OVM_DRIVER, OVM_FG_IMPORT, OVM_EXTERNAL_SIZE, OVM_RATE, -1},
     {OVM_ROW_FPS, OVM_ROW_SOC, OVM_ROW_BAT, OVM_ROW_DRV, OVM_ROW_GRAPH, -1, -1, -1, -1, -1, -1, -1, -1, -1},
     {OVM_POS, OVM_COLOUR, OVM_OUTLINE, OVM_SIZE, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1},
     {OVM_LAN_ON, OVM_LAN_PS, OVM_LAN_IP, OVM_LAN_NAME, OVM_LAN_ROOM, OVM_LAN_LIST, OVM_LAN_P0, OVM_LAN_P1, OVM_LAN_P2, OVM_LAN_P3, OVM_LAN_P4, OVM_LAN_P5, OVM_LAN_P6, OVM_LAN_P7}};
@@ -341,6 +342,7 @@ int dm_menu_audio_available(void);
 int dm_menu_btn_available(void);
 int dm_menu_lossless_import_available(void);
 int dm_menu_mode_available(void);   // (front_android.c: 0 when the profile pins the operation mode, DM_OPMODE_LOCK)
+int dm_menu_rate_available(void);   // (front_android.c: 1 when the profile offers 30 and 60 fps, DM_FPS_CHOICE)
 static inline int ov_menu_item(int tab, int row) {
     int item = row == 0 ? OVM_TAB : row == OVM_ROWS - 1 ? OVM_RESUME : row > 0 && row < OVM_ROWS - 1 && tab >= 0 && tab < OVM_TABS ? OVM_TAB_ITEMS[tab][row - 1] : -1;
     if (item == OVM_EXTERNAL_SIZE && !dm_menu_external_size_available()) return -1;
@@ -353,6 +355,7 @@ static inline int ov_menu_item(int tab, int row) {
     }
     if (item == OVM_LAN_PS && !(dm_menu_lan_available() & 1)) return -1;
     if (item == OVM_MODE && !dm_menu_mode_available()) return -1;
+    if (item == OVM_RATE && !dm_menu_rate_available()) return -1;
     return item == OVM_FG_IMPORT && !dm_menu_lossless_import_available() ? -1 : item;
 }
 #define OV_MENU_ROW 0.115f   // row height, of the window's height
@@ -366,7 +369,7 @@ static inline int ov_menu_item(int tab, int row) {
 // Bit 16: text entry; bit 17: layout editor (OVE_ST_*); bit 18: save picker (OVS_ST)
 #define OVM_CHECKPOINT_FOCUS_BIT 19
 #define OVM_CHECKPOINT_SHIFT 24
-#define OVM_FG_MODE_SHIFT 29   // two bits: Off, LSFG, MLFI FG2, Fast Hardware
+#define OVM_FG_MODE_SHIFT 29   // two bits: Off, LSFG, MLFI FG2
 // Only the Game tab displays a frame generator. Elsewhere bits 29 and 30 carry
 // rumble and the LAN tab flag. Bit 1 extends the highlight to include row 15.
 #define OVM_RUMBLE_BIT 29
@@ -491,14 +494,14 @@ static inline int ov_menu_choice_count(int item) {
     int rates[FPS_RATE_COUNT];
     return item == OVM_FRAMEGEN ? FG_MODE_COUNT : ov_fps_list(rates);
 }
-// Off and LSFG share the top row with the label. The two Vela modes share the lower row.
+// Off and LSFG share the top row with the label. FG2 spans the lower row.
 static inline void ov_menu_choice_rect(const float row[4], int item, int choice, float box[4]) {
     float right = row[0] + row[2] - row[3] * .15f;
     if (item == OVM_FRAMEGEN) {
         float span = row[2] - row[3] * .30f;
-        box[2] = span * (fg_is_vela(choice) ? .50f : .25f);
-        box[0] = right - (choice == FG_OFF || choice == FG_MLFI_FG2 ? 2 : 1) * box[2];
-        box[1] = row[1] + row[3] * (fg_is_vela(choice) ? .52f : .06f);
+        box[2] = fg_is_npu(choice) ? span : span * .25f;
+        box[0] = right - (choice == FG_OFF ? 2 : 1) * box[2];
+        box[1] = row[1] + row[3] * (fg_is_npu(choice) ? .52f : .06f);
         box[3] = row[3] * .42f;
     } else {
         int count = ov_menu_choice_count(item);

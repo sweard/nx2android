@@ -216,6 +216,7 @@ class FpsRates(unittest.TestCase):
         if not cc:
             self.skipTest('a C compiler is needed to run the host policy')
         host = (DM / 'host/hle_fpslock.c').read_text()
+        front = (DM / 'android/front_android.c').read_text()
         perf = (DM / 'android/perf_android.c').read_text()
         nvn = (DM / 'gfx/nvn/hle_nvn.c').read_text()
         harness = r'''
@@ -255,11 +256,13 @@ static _Atomic int g_fg_display_fps;
 static int dm_pacing_target(const char **src) { if (src) *src = "test"; return 60; }
 static int dm_framegen_enabled(void) { return enabled; }
 static int fps_pin(void) { return -1; }
-static int dm_menu_pacing_hz(void) { return dm_engine_rate(); }
+static int dm_pacing_ceiling(void) { return 30; }
 static int dm_framegen_target(void) { return fps_output_goal(dm_fps_review_mask(), enabled, goal); }
 static int rd(uint64_t address, void *out, size_t n) { memcpy(out, (void *)(uintptr_t)address, n); return 1; }
 static void dm_guest_write_prepare(void *p, size_t n) { (void)p; (void)n; }
 ''' + host[host.index('enum { FPS_F32'):host.index('static int rd(')] + host[host.index('enum { T_I8'):host.index('// The Mac\'s DM_CTL')] + \
+            front[front.index('static int fps_choice(void)'):front.index('int dm_menu_btn_autohide(void)')] + \
+            front[front.index('int dm_menu_pacing_hz(void)'):front.index('void dm_fps_window_mode(int hz) {')] + \
             perf[perf.index('int dm_engine_rate(void) {'):perf.index('#endif\nstatic uint64_t fg_render_period')] + \
             perf[perf.index('static uint64_t fg_render_period(void) {'):perf.index('static int64_t g_period_now;')] + \
             nvn[nvn.index('static int dyn_engine_rate('):nvn.index('static void dyn_scale_tick(')] + r'''
@@ -314,6 +317,7 @@ static void built_in_rows(void) {
         goal = hz * (1 + enabled);
         g_fg_display_fps = enabled ? goal : 0;
         dm_fps_lock_tick();
+        assert(dm_menu_pacing_hz() == hz);  // keep 40 and 45 fps with either 1x or 2x output
         assert(dm_vi_vsync_hz() == (hz == 30 ? 60 : hz));
         assert(f32(96) == hz && f32(100) == hz && i32(48) == hz);
         assert(i32(180) == hz);
@@ -326,7 +330,10 @@ static void built_in_rows(void) {
 }
 int main(int argc, char **argv) {
     if (argc == 2) {
+        setenv("DM_FPS_CHOICE", "1", 1);
+        assert(!g_set_rate && dm_menu_rate_available() && dm_menu_pacing_hz() == 60);
         setenv("DM_FPS_REVIEW", "1", 1);
+        assert(!dm_menu_rate_available());
         if (!strcmp(argv[1], "paired")) paired_modes();
         else built_in_rows();
         return 0;

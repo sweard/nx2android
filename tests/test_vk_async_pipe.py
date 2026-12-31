@@ -27,7 +27,7 @@ class AsyncPipeline(unittest.TestCase):
 #define VKLOG(...) ((void)0)
 #define die(...) abort()
 #define NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET 1
-static int g_async_pipe = 1, g_prof_on, vk_perf_detail = 1;
+static int g_async_pipe = 1, g_sync_pipe_flat, g_prof_on, vk_perf_detail = 1;
 static uint64_t g_sync_pipe_span_ns, g_sync_pipe_t0, g_sync_pipe_frame, g_tex_frame = 3;
 static uint64_t g_sync_pipe_ns, g_sync_pipe_ns_used, g_prof_ns[8];
 static uint64_t tick(void) { static _Atomic uint64_t t; return ++t; }
@@ -61,6 +61,12 @@ static VkPipeline draw(int id) {
 }
 int main(void) {
     vkimg_t im = {.rt_frames=4}; P_att[0].im = &im;
+    pkey key = {0};
+    g_sync_pipe_flat = 1;
+    assert(!pipe_may_skip(&key));   // post-processing has no depth attachment
+    P_att[8].im = &im;
+    assert(pipe_may_skip(&key));
+    P_att[8].im = NULL; g_sync_pipe_flat = 0;
     // No workers yet. Keep the FIFO still, with a wrap in the middle.
     pipe_times = 1; g_apq_on = 1; g_apq_h = g_apq_t = APQ-1;
     assert(!draw(4) && !draw(5) && !draw(6) && !draw(5));

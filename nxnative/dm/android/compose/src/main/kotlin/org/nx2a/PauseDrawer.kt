@@ -96,7 +96,8 @@ internal enum class MenuItem(val english: String, val chinese: String, id: Int? 
     TOUCH("Touch input", "触控输入", 31),
     EXTERNAL_SIZE("External resolution", "外屏分辨率", 32),
     DISPLAY("Display", "画面", 33),
-    MENU_BTN("Auto-hide menu button", "自动隐藏菜单按钮", 34);
+    MENU_BTN("Auto-hide menu button", "自动隐藏菜单按钮", 34),
+    RATE("Frame rate", "帧率", 35);
 
     // Keep action IDs stable across host-only updates. Slots 29 and 30 are retired.
     val nativeId = id ?: ordinal
@@ -104,7 +105,7 @@ internal enum class MenuItem(val english: String, val chinese: String, id: Int? 
 
 internal enum class MenuSection(val english: String, val chinese: String, val items: List<MenuItem>) {
     GAMEPAD("Gamepad", "手柄", listOf(OVERLAY, TOUCH, MENU_BTN, OPACITY, EDIT, ZONE, RUMBLE, PAD, AUDIO)),
-    GAME("Game", "游戏", listOf(FPS, SR, SHARP, DISPLAY, MODE, EXPORT, IMPORT, FRAMEGEN, FG_TARGET, DRIVER, FG_IMPORT, EXTERNAL_SIZE)),
+    GAME("Game", "游戏", listOf(FPS, SR, SHARP, DISPLAY, MODE, EXPORT, IMPORT, FRAMEGEN, FG_TARGET, DRIVER, FG_IMPORT, EXTERNAL_SIZE, RATE)),
     COUNTER("Counter", "计数", listOf(ROW_FPS, ROW_SOC, ROW_BAT, ROW_DRV, ROW_GRAPH)),
     STYLE("Style", "样式", listOf(POS, COLOUR, OUTLINE, SIZE));
 }
@@ -287,7 +288,7 @@ private fun SettingRow(
             Column(Modifier.fillMaxWidth()) {
                 Text(label, style = MaterialTheme.typography.bodyLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(GameUi.tr("Off", "关闭"), "LSFG 2×", "MLFI FG2", "Fast Hardware 2×").forEachIndexed { mode, text ->
+                    listOf(GameUi.tr("Off", "关闭"), "LSFG 2×", "MLFI FG2").forEachIndexed { mode, text ->
                         val selected = (value and 3) == mode
                         FilterChip(selected = selected, enabled = enabled && (value and (4 shl mode)) != 0,
                             onClick = { if (!selected) act(item, mode + 1) }, label = { Text(text) })
@@ -369,6 +370,7 @@ private fun choiceLabels(item: MenuItem): List<String> {
         MenuItem.PAD -> localized(listOf("Position", "Label"), listOf("位置", "标签"))
         MenuItem.ZONE -> localized(listOf("Circle", "Half screen"), listOf("圆圈", "半屏"))
         MenuItem.DISPLAY -> localized(listOf("Fit", "Fill", "Stretch"), listOf("适应", "填充", "拉伸"))
+        MenuItem.RATE -> listOf("30 FPS", "60 FPS")
         MenuItem.FG_TARGET -> listOf("60 FPS", "90 FPS", GameUi.tr("No limit", "不限"))
         MenuItem.POS -> localized(listOf("Top left", "Top right", "Bottom left", "Bottom right", "Top row"),
             listOf("左上", "右上", "左下", "右下", "顶部横排"))

@@ -29,6 +29,9 @@ class AdaptiveFrameRate(unittest.TestCase):
             '__attribute__((weak)) int dm_menu_pacing_hz(void) { return -1; }',
             'static int g_test_high_fps = -1; int dm_menu_pacing_hz(void) { return g_test_high_fps; }',
         )
+        ceiling = '__attribute__((weak)) int dm_fps_ceiling(void) { return 0; }'
+        self.assertIn(ceiling, controller)
+        controller = controller.replace(ceiling, 'static int g_test_ceiling; int dm_fps_ceiling(void) { return g_test_ceiling; }')   # the pause menu's Frame rate row, set by the test
         harness = r'''
 #define DM_ANDROID_ELAPSED_FRAME_STEP 1
 static int display_goal = 90;
@@ -132,6 +135,13 @@ int main(int argc, char **argv) {
     adapt_frame(30000000, 40000000000ll);
     assert(g_step == 0);   // no more steps
     assert(dm_present_period_adapt(16666667) == 16666667);
+    // the pause menu's Frame rate row: 30 and back to 60 both hold at the next present, also with g_game_paces set, and the settle starts again
+    g_test_ceiling = 30; assert(dm_present_period_adapt(16666667) == 33333333 && g_step == 2);
+    adapt_frame(5000000, 41000000000ll); assert(g_last_change == 41000000000ll);
+    g_test_ceiling = 0; assert(dm_present_period_adapt(16666667) == 16666667 && g_step == 0 && !g_last_change && !g_nwork && !g_nshown);
+    atomic_store(&g_game_paces, 0);
+    g_test_ceiling = 30; dm_present_period_adapt(16666667); g_test_ceiling = 0; assert(dm_present_period_adapt(16666667) == 16666667);
+    adapt_frame(5000000, 42000000000ll); assert(g_step == 0 && g_last_change == 42000000000ll);
     g_test_high_fps = 60;
     assert(dm_present_period_adapt(33333333) == 16666666);
     dm_perf_framegen_rate(60);
@@ -147,6 +157,9 @@ int main(int argc, char **argv) {
     assert(dm_elapsed_frame_step_hz() == 0);
     g_fps_pin = -1;
     assert(dm_present_period_adapt(33333333) == 22222223 && dm_vi_vsync_hz() == 45);
+    g_test_high_fps = 30;
+    assert(dm_present_period_adapt(16666667) == 33333333 && dm_vi_vsync_hz() == 30);
+    g_test_high_fps = 90;
     dm_perf_framegen_rate(0);
     assert(dm_elapsed_frame_step_hz() == 0);  // interpolation off
     assert(dm_vi_vsync_hz() == 90 && dm_present_period_adapt(16666667) == 11111111);

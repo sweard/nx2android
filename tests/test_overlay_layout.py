@@ -25,7 +25,7 @@ static int reviewed, backend;
 #define dm_fps_review_mask() reviewed
 #include "overlay_layout.h"
 int dm_framegen_backend(void) { return backend; }
-static int custom_faces, custom_a, custom_x, hidden_ctl = -1, audio_available, menu_btn_available = 1, mode_available = 1, ui_zh;
+static int custom_faces, custom_a, custom_x, hidden_ctl = -1, audio_available, menu_btn_available = 1, mode_available = 1, rate_available, ui_zh;
 int dm_ui_zh(void) { return ui_zh; }
 static int driver_menu;
 int dm_menu_driver_available(void) { return driver_menu; }
@@ -35,6 +35,7 @@ int dm_menu_audio_available(void) { return audio_available; }
 static int import_available;
 int dm_menu_lossless_import_available(void) { return import_available; }
 int dm_menu_mode_available(void) { return mode_available; }
+int dm_menu_rate_available(void) { return rate_available; }
 int dm_menu_btn_available(void) { return menu_btn_available; }
 static int lan;
 int dm_menu_lan_available(void) { return lan; }
@@ -138,6 +139,11 @@ int main(void) {
     assert(ov_menu_item(1, 5) == -1 && ov_menu_body_count(1) == 8);
     assert(ov_menu_body_row(1, 4) == 6 && ov_menu_body_row(1, 7) == 9);
     mode_available = 1;
+    // a profile that offers 30 and 60 fps (DM_FPS_CHOICE): the Game tab's last row
+    rate_available = 1;
+    assert(ov_menu_item(1, 9) == OVM_FG_TARGET);
+    assert(ov_menu_item(1, 13) == OVM_RATE && ov_menu_body_count(1) == 10);
+    rate_available = 0;
     audio_available = 0;
     assert(ov_menu_item(0, 8) == OVM_PAD && ov_menu_item(0, 9) == -1);
     for (int row = 10; row < OVM_ROWS - 1; ++row) assert(ov_menu_item(0, row) < 0);
@@ -178,7 +184,7 @@ int main(void) {
             if (ov_menu_fg_choice(ov_menu_item(1, row))) {
                 float r[4]; ov_menu_view_rowrect(p, row, r);
                 int item = ov_menu_item(1, row), count = ov_menu_choice_count(item);
-                assert(count == (item == OVM_FRAMEGEN ? 4 : 3));
+                assert(count == 3);
                 for (int k = 0; k < count; ++k) {
                     float box[4]; ov_menu_choice_rect(r, item, k, box);
                     assert(ov_menu_fg_choice_at(box[0]+box[2]/2, box[1]+box[3]/2, p, row, item) == k);

@@ -142,7 +142,7 @@ static VkResult vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
             csrc.function(SRC, 'static int retire_present_slot(') + csrc.function(SRC, 'static int acquire_present_slot(') + r'''
 static void frame(void) {
     uint32_t k = g_pi++ % 8; slot = k;
-    uint32_t idx; int rebuilt = 0, capture = 0, vela = 0;
+    uint32_t idx; int rebuilt = 0, capture = 0, npu = 0;
     double period = 0;
     VkResult r;
     if (!retire_present_slot(slot, UINT64_MAX)) return;

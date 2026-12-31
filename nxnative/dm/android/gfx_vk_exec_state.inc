@@ -136,6 +136,7 @@ static int g_vb_coalesce = 1;   // DM_VK_VB_COALESCE (see prepare_draw)
 // packaged uploads, the latter also apart), the copied pools' sync before it, shader modules, and the rest
 int g_prof_on; uint64_t g_prof_ns[8]; static uint64_t g_prof_t0, g_prof_pkg0, g_prof_npkg0, g_prof_pipes0;
 static int g_async_pipe = 1;   // DM_VK_ASYNC_PIPE (see async_pipe)
+static int g_sync_pipe_flat;   // DM_VK_SYNC_PIPE_FLAT (see async_pipe)
 static uint64_t g_sync_pipe_ns, g_sync_pipe_ns_used, g_sync_pipe_frame, g_sync_pipe_span_ns, g_sync_pipe_t0;   // DM_VK_SYNC_PIPE_MS budget, the replay thread's builds in present g_sync_pipe_frame; DM_VK_SYNC_PIPE_SPAN_MS (0: per present) and its window start
 static int g_lin_back = 1;   // DM_VK_LIN_BACK (see lin_back)
 static int g_samp_snap = 1;   // DM_NVN_SAMP_SNAP=0 (live): samplers as registered now, not as the bind saw them (gfx_vk_tex.c vk_samp_at)
@@ -267,6 +268,7 @@ static void x_read(void) { cpu_ready_config(); prune_color_config(); { const cha
                            __atomic_load_n(&split_direction, __ATOMIC_RELAXED));
     g_partial_mrt = !(e = getenv("DM_VK_PRUNE_MRT")) || atoi(e) == 1;
     g_vb_coalesce = !((e = getenv("DM_VK_VB_COALESCE")) && !atoi(e));
+    g_sync_pipe_flat = (e = getenv("DM_VK_SYNC_PIPE_FLAT")) && atoi(e);
     g_pack_state = !(e = getenv("DM_VK_PACK_STATE")) || atoi(e) == 1;
     g_setsplit = (e = getenv("DM_VK_SETSPLIT")) && atoi(e); g_x_inflkeep = (e = getenv("DM_VK_UBD_KEEP")) && atoi(e); g_ubd_heap = !((e = getenv("DM_VK_UBD_HEAP")) && !atoi(e)); g_pool_slots = !((e = getenv("DM_VK_POOL_SLOTS")) && !atoi(e)); g_psplit_depth = (e = getenv("DM_VK_PASS_SPLIT_DEPTH")) && atoi(e);
     g_x_rdkeep = (e = getenv("DM_VK_X_RDKEEP")) && atoi(e); g_vbound = !((e = getenv("DM_VK_VBOUND")) && !atoi(e)); g_x_logfs = (e = getenv("DM_VK_LOG_FS")) ? strtoull(e, NULL, 16) : 0; g_x_nflat = 0; if ((e = getenv("DM_VK_X_FLAT_VS"))) for (char *q = (char *)e; *q && g_x_nflat < 8; ) { char *nx; uint64_t v = strtoull(q, &nx, 16); if (nx == q) break; int m = 7; if (*nx == ':') m = (int)strtol(nx + 1, &nx, 10); g_x_flat_mode[g_x_nflat] = m; g_x_flat[g_x_nflat++] = v; q = *nx ? nx + 1 : nx; } g_samp_snap = !((e = getenv("DM_NVN_SAMP_SNAP")) && !atoi(e)); g_lin_back = !((e = getenv("DM_VK_LIN_BACK")) && !atoi(e)); g_async_pipe = !((e = getenv("DM_VK_ASYNC_PIPE")) && !atoi(e)); g_sync_pipe_ns = (e = getenv("DM_VK_SYNC_PIPE_MS")) && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000000ull : 0; g_sync_pipe_span_ns = (e = getenv("DM_VK_SYNC_PIPE_SPAN_MS")) && atoi(e) > 0 ? (uint64_t)atoi(e) * 1000000ull : 0; g_prof_on = (e = getenv("DM_VK_PROF_SLOW")) && atoi(e); { extern volatile int g_vk_samp_log, g_vk_samp_log_boot; static int first = 1;   // the first read sees the start-up value, which mtl_reg_samp (game threads, no setenv there) may have taken already: not armed twice

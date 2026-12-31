@@ -19,7 +19,14 @@ int dm_pacing_target(const char **src) {
     return t;
 }
 
-int dm_pacing_ceiling(void) { const char *e = getenv("DM_FPS_CEILING"); return e ? atoi(e) : DM_GAME_FPS_CEILING; }
+int dm_pacing_ceiling(void) {
+    const char *c = getenv("DM_FPS_CHOICE"), *t = getenv("DM_FPS_TARGET"), *e = getenv("DM_FPS_CEILING");
+    if (c && c[0] == '1' && t) {   // the pause menu can also restore 30 after a --fps60 port
+        if (atoi(t) == 60) return 0;
+        if (atoi(t) == 30) return 30;
+    }
+    return e ? atoi(e) : DM_GAME_FPS_CEILING;
+}
 
 // A front end may disable the profile's hold for its current FPS limit.
 __attribute__((weak)) int dm_menu_disables_frame_hold(void) { return 0; }

@@ -42,7 +42,8 @@ internal class PauseMenu(private val activity: PauseActivity) {
     private external fun framegenOptions(): Int
     private var hasFpsOptions = true
     private external fun fpsOptions(): IntArray?
-    private var legacyState = false
+    private var stateVersion = 3
+    private external fun readStateV3(): IntArray
     private external fun readStateV2(): IntArray
     private external fun readState(): IntArray
     private external fun exportName(): String
@@ -72,21 +73,30 @@ internal class PauseMenu(private val activity: PauseActivity) {
         }
     }
 
+    private fun nativeState(): IntArray {
+        if (stateVersion == 3) {
+            try { return readStateV3() } catch (_: UnsatisfiedLinkError) { stateVersion = 2 }
+        }
+        if (stateVersion == 2) {
+            try { return readStateV2() } catch (_: UnsatisfiedLinkError) { stateVersion = 1 }
+        }
+        return readState()
+    }
+
     fun refresh() {
         handler.removeCallbacks(tick)
         if (!active || activity.isFinishing || activity.isDestroyed) return
         val state = try {
-            if (legacyState) readState() else try {
-                readStateV2()
-            } catch (_: UnsatisfiedLinkError) {
-                legacyState = true
-                readState()
-            }
+            nativeState()
         } catch (error: UnsatisfiedLinkError) {
             Log.d("nx2a-menu", "Native pause bridge is unavailable", error)
             return
         }
-        val lastItem = if (legacyState) MenuItem.DISPLAY else MenuItem.entries.last()
+        val lastItem = when (stateVersion) {
+            1 -> MenuItem.DISPLAY
+            2 -> MenuItem.MENU_BTN
+            else -> MenuItem.entries.last()
+        }
         if (state.size - 4 != lastItem.nativeId + 1) {
             Log.e("nx2a-menu", "Unexpected pause state size ${state.size}")
             hide()

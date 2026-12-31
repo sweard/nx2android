@@ -53,6 +53,7 @@
 #define DM_BUILD_FROM "none"
 #endif
 #include <unistd.h>
+#include "../host/dm_pacing.h"
 
 #ifdef DM_MANUAL_CHECKPOINT
 #include "checkpoint_memory.h"
@@ -231,6 +232,18 @@ int dm_menu_btn_available(void) { return atomic_load(&g_menu_btn) != 0; }
 // docked= over it, and leaves the pause menu's Mode row out
 static int opmode_locked(void) { const char *e = getenv("DM_OPMODE_LOCK"); return e && e[0] == '1'; }
 int dm_menu_mode_available(void) { return !opmode_locked(); }
+// DM_FPS_CHOICE=1 (a profile's env row, for a game whose frame limit hle_fpslock.c writes or whose profile has fps_ceiling 30, which 60 lifts: dm_pacing.c): the pause menu's Frame rate row sets DM_FPS_TARGET to 30 or 60 while the game
+// runs, kept in settings.txt (fps_target=) over env.txt's, which is the default
+static int fps_choice(void) {
+    const char *e = getenv("DM_FPS_CHOICE"), *review = getenv("DM_FPS_REVIEW");
+    return e && e[0] == '1' && !(review && review[0] == '1');
+}
+int dm_menu_rate_available(void) { return fps_choice(); }
+static _Atomic int g_set_rate;   // the rate the player chose, 30 or 60; 0: never, and the profile's pacing decides (settings.txt gets no fps_target= then)
+int dm_overlay_rate60(void) {
+    int target = dm_pacing_target(NULL);
+    return target ? target == 60 : dm_pacing_ceiling() == 0;   // --fps60 can lift the profile's ceiling
+}
 int dm_menu_btn_autohide(void) { return atomic_load(&g_set_menu_autohide); }
 static _Atomic int g_set_labels = -1;   // a controller's face buttons by their label (1) or their position (0); -1: as env.txt says (pad_labels)
 // the player's own layout (overlay_layout.h dm_overlay_custom): [0] the saved one (settings.txt ui= rows), [1] the layout editor's while it is open; per layout
@@ -298,6 +311,7 @@ static void settings_load(const char *checkpoint) {
             if (checkpoint) dm_set_opmode(v != 0);
             else setenv("DM_OPMODE", v ? "1" : "0", 1);
         }
+        else if (sscanf(line, "fps_target=%d", &v) == 1) { if (fps_choice() && (v == 30 || v == 60)) { atomic_store(&g_set_rate, v); setenv("DM_FPS_TARGET", v == 60 ? "60" : "30", 1); } }
         else if (sscanf(line, "opacity=%d", &v) == 1) atomic_store(&g_set_opacity, v < OV_OPACITY_MIN ? OV_OPACITY_MIN : v > OV_OPACITY_MAX ? OV_OPACITY_MAX : v);
         else if (sscanf(line, "grid=%d", &v) == 1) atomic_store(&g_set_grid, v != 0);
         else if (sscanf(line, "stick_zone=%d", &v) == 1) atomic_store(&g_set_zone, v != 0);
@@ -332,10 +346,11 @@ static void settings_save(void) {
     fprintf(f, "overlay=%d\nrumble=%d\ndocked=%d\nfps=%d\nsr=%d\nsharpness=%d\nopacity=%d\ngrid=%d\nstick_zone=%d\n", atomic_load(&g_set_overlay), atomic_load(&g_set_rumble), dm_opmode() != 0,
             atomic_load(&g_set_fps), atomic_load(&g_set_sr), atomic_load(&g_set_sharp), atomic_load(&g_set_opacity), atomic_load(&g_set_grid), atomic_load(&g_set_zone));
     fprintf(f, "display=%d\n", atomic_load(&g_set_display));
+    if (fps_choice() && atomic_load(&g_set_rate)) fprintf(f, "fps_target=%d\n", atomic_load(&g_set_rate));   // (only once the player chose, as labels=)
     fps_opt_write(f);
     if (atomic_load(&g_set_labels) >= 0) fprintf(f, "labels=%d\n", atomic_load(&g_set_labels));   // (only once the player chose: until then env.txt decides)
     int backend = atomic_load(&g_set_framegen);
-    fprintf(f, "framegen=%d\nframegen_mode=%d\nframegen_target=%d\n", backend == FG_LSFG, fg_persisted_mode(backend), atomic_load(&g_set_fg_target));
+    fprintf(f, "framegen=%d\nframegen_mode=%d\nframegen_target=%d\n", backend == FG_LSFG, backend, atomic_load(&g_set_fg_target));
     fprintf(f, "touch=%d\n", atomic_load(&g_set_touch));
     fprintf(f, "menu_autohide=%d\n", atomic_load(&g_set_menu_autohide));
     fprintf(f, "lan=%d\n", atomic_load(&g_set_lan));
@@ -367,11 +382,7 @@ int dm_framegen_modes(void) {
 }
 int dm_framegen_backend(void) {
     int selected = atomic_load(&g_set_framegen);
-    int modes = dm_framegen_modes();
-    if (modes & (1 << selected)) return selected;
-    // Keep the saved hardware preference across driver changes and transient failures.
-    if (selected == FG_FAST_HARDWARE && (modes & (1 << FG_MLFI_FG2))) return FG_MLFI_FG2;
-    return FG_OFF;
+    return dm_framegen_modes() & (1 << selected) ? selected : FG_OFF;
 }
 int dm_framegen_enabled(void) {
     return dm_framegen_backend() != FG_OFF;
@@ -389,7 +400,9 @@ int dm_menu_disables_frame_hold(void) { return dm_framegen_target() == 0; }
 int dm_menu_pacing_hz(void) {
     extern uint8_t *dm_fps_state;
     if (dm_fps_review_mask()) return dm_engine_rate();
-    return dm_fps_state ? -1 : dm_framegen_target();
+    if (dm_fps_state) return -1;
+    if (fps_choice()) return dm_overlay_rate60() ? 60 : 30;
+    return dm_framegen_target();
 }
 void dm_fps_window_mode(int hz) {
     if (!g_fps_window_method) return;
@@ -1166,6 +1179,7 @@ static void menu_do(int item) {
     else if (item == OVM_SR) { atomic_store(&g_set_sr, !atomic_load(&g_set_sr)); settings_save(); }   // the next present draws the frame again through it
     else if (item == OVM_SHARP) return;   // (the slider is dragged, or stepped with left and right, as the opacity's)
     else if (item == OVM_MODE) { menu_mode(!dm_opmode()); return; }
+    else if (item == OVM_RATE && fps_choice()) { int v = dm_overlay_rate60() ? 30 : 60; atomic_store(&g_set_rate, v); setenv("DM_FPS_TARGET", v == 60 ? "60" : "30", 1); atomic_fetch_add(&g_fps_ver, 1); settings_save(); }   // hle_fpslock.c takes it at the next present
     else if (item == OVM_PAD) { atomic_store(&g_set_labels, !pad_labels()); settings_save(); }   // at once (pad_labels)
     else if (item == OVM_DISPLAY) { menu_display((atomic_load(&g_set_display) + 1) % OV_DISPLAY_N); return; }   // a press steps Fit, Fill, Stretch and round
     else if (item == OVM_ZONE) { atomic_store(&g_set_zone, !atomic_load(&g_set_zone)); atomic_fetch_add(&g_fps_ver, 1); settings_save(); }   // (no bit of dm_menu_state is free: the change count draws the panel again)
@@ -2218,6 +2232,28 @@ static void open_access_page(ANativeActivity *act, int sdk) {   // the app's All
         }
     } while (0);
     LOG("[RED] RomFS: Android's All files access page could not be opened: open it by hand (Settings > Apps > the game)");
+}
+// The app ends and starts again (hle_oe.c: a game that goes back to its application's launcher): the launcher intent in a new, cleared task, then this process ends, and Android starts
+// a new one for the activity it was asked for. On a thread of its own: the caller is a guest thread, whose thread register is the game's
+static void *relaunch_body(void *u) {
+    (void)u; JNIEnv *E; if ((*g_act->vm)->AttachCurrentThread(g_act->vm, &E, NULL) != JNI_OK) return NULL;
+    jobject a = g_act->clazz; jclass cA = (*E)->GetObjectClass(E, a); jmethodID mPkg = (*E)->GetMethodID(E, cA, "getPackageName", "()Ljava/lang/String;");
+    jstring pkg = mPkg ? (*E)->CallObjectMethod(E, a, mPkg) : NULL;
+    jmethodID mPm = jx(E) || !pkg ? NULL : (*E)->GetMethodID(E, cA, "getPackageManager", "()Landroid/content/pm/PackageManager;");
+    jobject pm = mPm ? (*E)->CallObjectMethod(E, a, mPm) : NULL;
+    jmethodID mGet = jx(E) || !pm ? NULL : (*E)->GetMethodID(E, (*E)->GetObjectClass(E, pm), "getLaunchIntentForPackage", "(Ljava/lang/String;)Landroid/content/Intent;");
+    jobject it = mGet ? (*E)->CallObjectMethod(E, pm, mGet, pkg) : NULL;
+    if (!jx(E) && it) {
+        jmethodID mFl = (*E)->GetMethodID(E, (*E)->GetObjectClass(E, it), "addFlags", "(I)Landroid/content/Intent;"), mStart = (*E)->GetMethodID(E, cA, "startActivity", "(Landroid/content/Intent;)V");
+        if (mFl) (*E)->CallObjectMethod(E, it, mFl, (jint)0x10008000);   // FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK
+        if (mFl && mStart && !jx(E)) { (*E)->CallVoidMethod(E, a, mStart, it); if (!jx(E)) _exit(0); }   // at once: an activity made in this process would end with it, and the app would stay closed
+    }
+    (*g_act->vm)->DetachCurrentThread(g_act->vm); return NULL;
+}
+extern void mtl_drain(void);   // the backend's work done and its pipeline cache written
+void dm_app_relaunch(void) {   // returns only when the app could not start itself again; the caller ends it then
+    mtl_drain(); dm_perf_gpu_release();   // before the new activity is asked for: both can take a while, and the app ends in any case
+    pthread_t t; if (g_act && !pthread_create(&t, NULL, relaunch_body, NULL)) pthread_join(t, NULL);
 }
 static int romfs_readable(ANativeActivity *act, int sdk) {   // 0: the game cannot read its RomFS, and the app ends
     const char *r = getenv("DM_ROMFS"), *own[] = {g_root, act->internalDataPath}; char rr[4096], orr[4096];
